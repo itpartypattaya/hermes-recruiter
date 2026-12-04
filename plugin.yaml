@@ -13,7 +13,7 @@ license: MIT
 homepage: https://github.com/itpartypattaya/hermes-recruiter
 tags: [recruiting, hh.ru, jobs]
 # The floor this shell was written against. Before a catalog submission raise it to the first Hermes release
-# that honours `refresh_margin_s` in oauth: entries (see docs/setup/hermes.md).
+# that honours `refresh_margin_seconds` in oauth: entries (see docs/setup/hermes.md).
 requires_hermes: ">=0.23.6"
 provides_tools:
   - hh_vacancies
@@ -61,7 +61,7 @@ oauth:
     redirect_path: /callback
     # hh refuses to refresh a token before it expires and answers with invalid_grant: refresh at expiry, not
     # two minutes before. Needs a Hermes that honours this field; older ones ignore it.
-    refresh_margin_s: 0
+    refresh_margin_seconds: 0
 config_schema:
   allowed_user_ids:
     type: list

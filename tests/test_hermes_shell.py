@@ -331,7 +331,7 @@ class Manifest(unittest.TestCase):
     def test_oauth_entry_is_hermes_owned_and_refreshes_at_expiry(self):
         entry = self.text.split("\noauth:\n", 1)[1].split("\nconfig_schema:", 1)[0]
         for line in ("id: hh", f"token_url: {TOKEN_URL}", "hosts: [api.hh.ru]",
-                     "client_id_env: HH_CLIENT_ID", "client_secret_env: HH_CLIENT_SECRET", "refresh_margin_s: 0",
+                     "client_id_env: HH_CLIENT_ID", "client_secret_env: HH_CLIENT_SECRET", "refresh_margin_seconds: 0",
                      "redirect_port: 18765"):
             self.assertIn(line, entry)
         env = self.text.split("\noptional_env:\n", 1)[1].split("\noauth:", 1)[0]
