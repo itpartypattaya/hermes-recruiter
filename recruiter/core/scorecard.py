@@ -4,31 +4,38 @@ The user sets the criteria: a model may draft a card from the vacancy text and t
 but the card is checked here, and the score is computed here, so it means the same with any model.
 
 Criterion kinds:
-    knockout   a gate: clearly not met → the candidate is proposed for refusal; unclear → a human looks
+    knockout   a gate: clearly not met → the candidate is proposed for refusal; unclear → a human looks.
+               It fires by itself only with a professional basis (BASES: location, work permit, licence,
+               experience, education, language, schedule, salary); a free one ("other") always goes to a human.
     required   scored, with a weight
     preferred  scored, with a weight
     red_flag   not scored: present → shown to the human as a risk
 
-Age, gender, photo and appearance, marital status and children, nationality, race and religion are not criteria
-(the author's decision): a card that mentions them is refused. Age, when a resume states it, may sort a list;
-that happens outside the card.
+Age (also as a range: "до 35 лет", "от 25 до 40"), gender, photo and appearance, marital status and children,
+citizenship, nationality, race and religion are not criteria (the author's decisions): the same check refuses
+them in a card, in a model's draft of a card and in whatever the model writes back (recruiter.assess). The
+permission to work is a criterion. Age, when a resume states it, may sort a list; that happens outside the card.
 
-The status table (what the model says about a criterion → what the code does with it):
+Statuses: supported, partial, missing (the resume shows it is NOT met), conflicting (the resume contradicts it),
+not_mentioned (the resume says nothing on it), insufficient (something is said, too little to judge). A status
+that claims evidence counts only when EVERY quote the model gave was found in the source; the table:
 
-    status        quote found   scored criterion          knockout              red_flag
-    supported     yes           100 % of the weight       passed                present
-    partial       yes           50 % of the weight        human review          present
-    supported/    no            insufficient,             human review          human review
-      partial                     human review
-    missing       any           0, counted in coverage    fired only with a     absent
-                                                          quote, else review
-    conflicting   yes           0, counted in coverage    fired                 absent
-    conflicting   no            insufficient, review      human review          absent
-    insufficient  any           not in coverage           human review          absent
+    status          quotes found   scored criterion          knockout                    red_flag
+    supported       all            100 % of the weight       passed                      present
+    partial         all            50 % of the weight        human review                present
+    missing /       all            0, counted in coverage    fired when the basis is     absent
+      conflicting                                            professional and the quotes
+                                                             lie in one place and speak
+                                                             of the criterion; else review
+    missing         none given     = not_mentioned           human review                absent
+    any of above    not all        insufficient, review      human review                human review
+    not_mentioned   —              not in coverage           human review                absent
+    insufficient    —              not in coverage           human review                absent
 
-Coverage is the share of the scored weight with a usable status; under MIN_COVERAGE the score is null (there is
-too little to judge). Otherwise the score is the weighted mean of the covered criteria, 0..100. Weights are
-relative: 3 and 1 mean 75 % and 25 %.
+Coverage is the share of the scored weight the resume speaks to (not "not mentioned", not "insufficient"); under
+MIN_COVERAGE there is no score and the candidate goes to a human (the author's decision: silence is not a zero).
+Otherwise the score is the weighted mean of the covered criteria, 0..100. Weights are relative: 3 and 1 mean 75 %
+and 25 %.
 """
 from __future__ import annotations
 
@@ -40,9 +47,12 @@ from importlib import resources
 
 KINDS = ("knockout", "required", "preferred", "red_flag")
 SCORED = ("required", "preferred")
-STATUSES = ("supported", "partial", "missing", "conflicting", "insufficient")
+STATUSES = ("supported", "partial", "missing", "conflicting", "not_mentioned", "insufficient")
+EVIDENCED = ("supported", "partial", "missing", "conflicting")      # need quotes
 CREDIT = {"supported": 1.0, "partial": 0.5, "missing": 0.0, "conflicting": 0.0}
 MIN_COVERAGE = 0.5
+BASES = ("location", "work_permit", "license", "experience", "education", "language", "schedule", "salary", "other")
+AUTO_BASES = BASES[:-1]                                              # a knockout may fire by itself
 
 ID_RE = re.compile(r"[a-z][a-z0-9_]{0,63}")
 MAX_CRITERIA = 20
@@ -54,10 +64,14 @@ MAX_TITLE = 200
 # Topics that are not criteria. The patterns aim at the candidate's attribute, not at a product ("женская одежда",
 # "наливной пол", "товары для детей" pass), so a disguised wording can still slip by: the prompts say the same,
 # and the scoring never looks at these attributes.
+ORGANISATION = r"(?!\s+(компани|команд|рын|отрасл|направлени|бизнес|бренд|проект|сет|организаци|фирм|company|team))"
 FORBIDDEN = [
     ("age", re.compile(
-        r"возраст|лет от роду|не старше|не моложе|(старше|моложе)\s+\d|молод(ой|ая|ые|ого|ую|ежь|ёжь)\b|"
-        r"год(а)? рождения|дата рождения|\bг\.\s?р\.|пенсионер|\bage\b|\byoung\b|\bunder\s+\d\d\b", re.IGNORECASE)),
+        r"возраст|лет от роду|не старше|не моложе|(старше|моложе)\s+\d|молод(ой|ая|ые|ого|ую|ых)\b" + ORGANISATION
+        + r"|молод[её]жь\b|год(а)? рождения|дата рождения|\bг\.\s?р\.|пенсионер|\bage\b|\byoung\b" + ORGANISATION
+        + r"|\bunder\s+\d\d\b", re.IGNORECASE)),
+    ("citizenship", re.compile(
+        r"гражданств|\bграждан(ин|ка|е)\b|\bпаспорт\w*\s+(рф|росси)|\bcitizen", re.IGNORECASE)),
     ("gender", re.compile(
         r"\bпол(а)?\s+(кандидата|сотрудника|соискателя)|(мужск|женск)(ого|ой|ий)\s+пол|\bпол\s*[:—-]\s*(муж|жен)|"
         r"\b(мужчин|женщин)(а|ы|у|е|ам|ами|ой)?\b|\bдевушк|\bпар(ень|ня|ней|ни|ням)\b|\bgender\b|\b(male|female)\b",
@@ -82,12 +96,39 @@ class CardError(ValueError):
         super().__init__("; ".join(self.reasons))
 
 
+# "до 35 лет", "от 25 до 40": an age, unless the same clause is about experience, money, people or units.
+AGE_RANGE = re.compile(r"(?<!\d)(?:(?:до|от)\s*(\d{2})\s*(?:лет|года)\b|от\s*(\d{2})\s*до\s*(\d{2})(?!\d))",
+                       re.IGNORECASE)
+NOT_AN_AGE = re.compile(r"опыт|стаж|практик|зарплат|оклад|доход|тыс|руб|₽|\$|%|чел|сотрудник|клиент|менеджер|"
+                        r"аудитори|км|час|смен|дн|месяц|недел|заказ|сделк|объ[её]м|шт", re.IGNORECASE)
+
+
+def _age_range(text: str) -> bool:
+    for clause in re.split(r"[,.;:\n()]", text):
+        m = AGE_RANGE.search(clause)
+        if m and not NOT_AN_AGE.search(clause) and all(16 <= int(n) <= 75 for n in m.groups() if n):
+            return True
+    return False
+
+
 def forbidden_topic(text: str) -> str | None:
-    """The protected attribute a text is about, or None."""
+    """The protected attribute a text is about, or None. The one check for every place a criterion or a statement
+    about a candidate comes from: the user, a model's draft, a model's answer."""
+    text = text or ""
     for topic, pattern in FORBIDDEN:
-        if pattern.search(text or ""):
+        if pattern.search(text):
             return topic
-    return None
+    return "age" if _age_range(text) else None
+
+
+def forbidden_reasons(places: list[tuple[str, object]]) -> list[str]:
+    """Reasons for the strings among (where, text) that are about a protected attribute."""
+    reasons = []
+    for where, text in places:
+        topic = forbidden_topic(text) if isinstance(text, str) else None
+        if topic:
+            reasons.append(f"{where}: {topic} is not a selection criterion; leave it out")
+    return reasons
 
 
 @dataclass(frozen=True)
@@ -97,9 +138,11 @@ class Criterion:
     kind: str
     weight: int = 0
     hint: str = ""
+    basis: str = ""          # knockout only: one of BASES
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "label": self.label, "kind": self.kind, "weight": self.weight, "hint": self.hint}
+        return {"id": self.id, "label": self.label, "kind": self.kind, "weight": self.weight, "hint": self.hint,
+                "basis": self.basis}
 
 
 @dataclass(frozen=True)
@@ -198,23 +241,28 @@ def _criterion(item, prefix: str, errors: list) -> Criterion | None:
             errors.append(f"{prefix}.weight must be an integer 1..100 for a {kind} criterion")
     else:
         weight = 0                          # a gate or a flag has no weight
+    basis = ""
+    if kind == "knockout":
+        basis = item.get("basis") or "other"           # without a professional basis it never fires by itself
+        if basis not in BASES:
+            errors.append(f"{prefix}.basis must be one of {list(BASES)}")
     topic = forbidden_topic(f"{label}\n{hint}")
     if topic:
         errors.append(f"{prefix}: {topic} is not a selection criterion; remove it")
     if len(errors) > before:
         return None
-    return Criterion(id=cid, label=label, kind=kind, weight=weight, hint=hint)
+    return Criterion(id=cid, label=label, kind=kind, weight=weight, hint=hint, basis=basis)
 
 
 # ── edits ─────────────────────────────────────────────────────────────────────
 
-EDITABLE = ("label", "kind", "weight", "hint")
+EDITABLE = ("label", "kind", "weight", "hint", "basis")
 
 
 def apply_edits(card: Card, ops: list) -> Card:
     """A new card with the edits applied in order. An edit is one of:
         {"op": "add", "criterion": {...}}
-        {"op": "update", "id": "...", "set": {"label"|"kind"|"weight"|"hint": ...}}
+        {"op": "update", "id": "...", "set": {"label"|"kind"|"weight"|"hint"|"basis": ...}}
         {"op": "remove", "id": "..."}
         {"op": "title", "text": "..."}       {"op": "instructions", "text": "..."}
     Ids stay as they are, so results of different versions can be compared criterion by criterion."""
@@ -277,9 +325,34 @@ def template(template_id: str) -> Card:
 
 @dataclass(frozen=True)
 class Judgement:
-    """What the model said about one criterion, and whether any of its quotes was found in the source."""
+    """What the model said about one criterion, and what the code found of its quotes in the source."""
     status: str
-    grounded: bool
+    quotes: int = 0           # quotes the model gave
+    found: int = 0            # of them found in the source
+    one_place: bool = True    # the quotes found lie in one element of the source (one job, one section)
+    related: bool = True      # the quotes share a word with the label or the hint of the criterion
+
+    @property
+    def grounded(self) -> bool:
+        """Every quote the model gave was found; at least one was given."""
+        return self.quotes > 0 and self.found == self.quotes
+
+
+WORD = re.compile(r"[0-9a-zа-яё]+", re.IGNORECASE)
+# Stems of words every resume line or criterion may carry ("Опыт работы:", "Должность:", "Период:").
+NO_SIGNAL = {"опыт", "работ", "есть", "налич", "должн", "перио", "более", "менее"}
+
+
+def stems(text: str) -> set[str]:
+    """Crude stems: the first five letters of words of three letters or more (or with a digit)."""
+    words = (w.lower().replace("ё", "е") for w in WORD.findall(text or ""))
+    return {w[:5] for w in words if len(w) >= 3 or any(ch.isdigit() for ch in w)} - NO_SIGNAL
+
+
+def related(criterion: Criterion, quotes: list[str]) -> bool:
+    """The quotes speak of the criterion at least by one word. A proxy, not a proof of meaning: it keeps a refusal
+    from resting on a line about something else."""
+    return bool(stems(f"{criterion.label} {criterion.hint}") & stems(" ".join(quotes)))
 
 
 @dataclass(frozen=True)
@@ -304,18 +377,27 @@ class Scorecard:
     criteria: list[CriterionScore] = field(default_factory=list)
 
     @property
+    def low_coverage(self) -> bool:
+        """The resume speaks to less than MIN_COVERAGE of the scored weight: no score, a human looks."""
+        return self.coverage is not None and self.score is None
+
+    @property
     def outcome(self) -> str:
-        """knockout | review | insufficient | scored: a label to sort and filter by, not a decision."""
+        """knockout | review | scored | unscored (a card without weighted criteria): a label to sort and filter by,
+        not a decision."""
         if self.knocked_out:
             return "knockout"
-        if self.review:
+        if self.review or self.low_coverage:
             return "review"
-        return "insufficient" if self.score is None else "scored"
+        return "unscored" if self.score is None else "scored"
 
 
 # review reasons
-NO_QUOTE = "no_quote"                  # the model claims evidence the code did not find in the source
+NO_QUOTE = "no_quote"                  # the model claims evidence, and not all of it was found in the source
 UNCLEAR = "unclear"                    # a knockout that is neither clearly met nor clearly failed
+SCATTERED = "scattered"                # a knockout resting on quotes from different places of the source
+UNRELATED = "unrelated"                # a knockout resting on quotes that do not speak of the criterion
+FREE = "free_criterion"                # a knockout without a professional basis never fires by itself
 
 
 def score(card: Card, judgements: dict[str, Judgement]) -> Scorecard:
@@ -330,15 +412,25 @@ def score(card: Card, judgements: dict[str, Judgement]) -> Scorecard:
         if j.status not in STATUSES:
             raise ValueError(f"unknown status {j.status!r}")
         status, reason = j.status, None
-        if status in ("supported", "partial", "conflicting") and not j.grounded:
-            status, reason = "insufficient", NO_QUOTE
+        if status in EVIDENCED and not j.grounded:
+            if status == "missing" and j.quotes == 0:
+                status = "not_mentioned"                   # silence is not "explicitly not met"
+            else:
+                status, reason = "insufficient", NO_QUOTE
         if c.kind in SCORED:
             if status in CREDIT:
                 covered_weight += c.weight
                 earned += c.weight * CREDIT[status]
         elif c.kind == "knockout":
-            if status in ("missing", "conflicting") and j.grounded:
-                knocked_out.append(c.id)
+            if status in ("missing", "conflicting"):
+                if c.basis not in AUTO_BASES:
+                    reason = FREE
+                elif not j.one_place:
+                    reason = SCATTERED
+                elif not j.related:
+                    reason = UNRELATED
+                else:
+                    knocked_out.append(c.id)
             elif status != "supported":
                 reason = reason or UNCLEAR
         elif status in ("supported", "partial"):          # red_flag with a quote found

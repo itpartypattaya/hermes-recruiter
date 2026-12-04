@@ -3,7 +3,8 @@
 A model returns quotes cleaned up: line breaks of a PDF collapse, double spaces shrink, a hyphen comes back
 as an em dash, ё as е, «ёлочки» as straight quotes. A plain str.find() misses such a quote and an honest fact
 looks invented. Only formatting is ignored: the quoted words must be in the text, so an invented quote is not
-found. A match that would cut a number of the text in two (the quote "30" inside "300") is not a match.
+found. A match that would cut a number of the text in two (the quote "30" inside "300", "0,30" or "30,5", the
+"000" of "120 000") is not a match.
 
 locate() returns offsets in the original text. locate_within() looks only inside one span of it, such as one
 job of a resume: a company of one job and a period of another are each in the resume, but not in the same job,
@@ -42,10 +43,42 @@ def normalize(text: str) -> tuple[str, list[int]]:
     return "".join(chars), origin
 
 
+DECIMAL = ",."
+GROUP = "   "        # the space between digit groups of "120 000"
+
+
+def _digits(text: str, i: int, step: int) -> int:
+    """How many digits run from index i in the direction of step."""
+    n = 0
+    while 0 <= i < len(text) and text[i].isdigit():
+        n += 1
+        i += step
+    return n
+
+
 def _cuts_number(text: str, start: int, end: int) -> bool:
-    before = start > 0 and text[start - 1].isdigit() and text[start].isdigit()
-    after = end < len(text) and text[end].isdigit() and text[end - 1].isdigit()
-    return before or after
+    """True when the span starts or ends inside a number of the text: next to a digit ("30" of "300"), after or
+    before a decimal separator ("30" of "0,30", "План 30" of "30,5") or at a group boundary of a grouped number
+    ("000" of "120 000"). Two numbers apart ("2019 30 менеджеров") are not one number."""
+    if text[start].isdigit() and start > 0:
+        prev = text[start - 1]
+        if prev.isdigit():
+            return True
+        if start > 1 and text[start - 2].isdigit():
+            if prev in DECIMAL:
+                return True
+            if prev in GROUP and _digits(text, start, 1) == 3 and _digits(text, start - 2, -1) <= 3:
+                return True
+    if text[end - 1].isdigit() and end < len(text):
+        nxt = text[end]
+        if nxt.isdigit():
+            return True
+        if end + 1 < len(text) and text[end + 1].isdigit():
+            if nxt in DECIMAL:
+                return True
+            if nxt in GROUP and _digits(text, end + 1, 1) == 3 and _digits(text, end - 1, -1) <= 3:
+                return True
+    return False
 
 
 def locate(text: str, quote: str) -> tuple[int, int] | None:

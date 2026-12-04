@@ -5,7 +5,9 @@ any kind (the total, a criterion score, a section value), a ranking finding, a f
 "winner" or "recommendation"), or wording that names a winner ("лучший кандидат", "кандидат А предпочтительнее",
 "рекомендую нанять кандидата Б"). A difference on one theme ("Кандидат А: шесть лет; Кандидат Б: четыре года")
 is what the table is for and passes. For two or three finalists; ranking everyone is the matrix of fit scores.
-"""
+The themes are the model's, so they get the same check of protected attributes as a criteria card: a theme or a
+line about age, gender, citizenship and the like is refused. The whole answer is checked before anything in it
+is clipped."""
 from __future__ import annotations
 
 import re
@@ -15,6 +17,7 @@ from recruiter.assess import Rejected
 from recruiter.assess import comparison as C
 from recruiter.assess.source import Source
 from recruiter.assess.task import Prepared, Task, bind, check_echo, new_task
+from recruiter.core.scorecard import forbidden_reasons
 
 KIND = "resume_resume"
 FIELDS = {"schema_version", "kind", "task_id", "score", "score_is_advisory", "criteria", "sections", "verdict",
@@ -30,20 +33,29 @@ RANKING = re.compile(
     re.IGNORECASE)
 
 
-def ranking_wording(summary: dict) -> list[str]:
-    """Where the summary names a winner in words."""
+def model_text(summary: dict) -> list[tuple[str, object]]:
+    """What the model wrote in its own words: themes, verdict, notes, findings (not the quotes)."""
+    def items(key):
+        value = summary.get(key)
+        return enumerate(value if isinstance(value, list) else [])
+
     places = [("verdict", summary.get("verdict"))]
-    for i, c in enumerate(summary.get("criteria") or []):
+    for i, c in items("criteria"):
         if isinstance(c, dict):
             places += [(f"criteria[{i}].label", c.get("label")), (f"criteria[{i}].explanation", c.get("explanation"))]
-    for i, s in enumerate(summary.get("sections") or []):
+    for i, s in items("sections"):
         if isinstance(s, dict):
-            places.append((f"sections[{i}].note", s.get("note")))
-    for i, f in enumerate(summary.get("findings") or []):
+            places += [(f"sections[{i}].label", s.get("label")), (f"sections[{i}].note", s.get("note"))]
+    for i, f in items("findings"):
         if isinstance(f, dict):
             places += [(f"findings[{i}].{k}", f.get(k)) for k in ("title", "explanation", "recommended_question")]
+    return places
+
+
+def ranking_wording(summary: dict) -> list[str]:
+    """Where the summary names a winner in words."""
     return [f"{where} ranks the candidates; describe the difference without naming who is better"
-            for where, text in places if isinstance(text, str) and RANKING.search(text)]
+            for where, text in model_text(summary) if isinstance(text, str) and RANKING.search(text)]
 
 
 def prepare_pair(resume_a: Source, resume_b: Source) -> Prepared:
@@ -76,7 +88,6 @@ def submit_pair(task: Task, sources: list[Source], raw) -> PairResult:
     by_role = bind(task, "pair", sources)
     cmp_sources = {role: s.as_comparison() for role, s in by_role.items()}
     summary = C.parse_response(raw)
-    warnings = C.sanitize_summary(summary)
     errors = check_echo(summary, task, KIND)
     extra = sorted(set(summary) - FIELDS)
     if extra:
@@ -84,9 +95,11 @@ def submit_pair(task: Task, sources: list[Source], raw) -> PairResult:
     found, quality = C.validate_summary(summary, KIND, cmp_sources)
     errors += [e for e in found if not e.startswith("kind must be")]      # check_echo said it already
     errors += ranking_wording(summary)
+    errors += forbidden_reasons(model_text(summary))
     if errors:
         raise Rejected("invalid_output", errors)
-    warnings += quality + C.ground_summary(summary, cmp_sources)
+    warnings = quality + C.sanitize_summary(summary)          # clipping only after the whole answer was checked
+    warnings += C.ground_summary(summary, cmp_sources)
     return PairResult(task_id=task.id, prompt_version=task.prompt_version,
                       sources={role: {"ref": s.ref, "digest": s.digest} for role, s in by_role.items()},
                       summary=summary, warnings=warnings)

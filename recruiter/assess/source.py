@@ -46,9 +46,21 @@ class Source:
     def version(self) -> str:
         return self.digest[:16]
 
+    @property
+    def structured(self) -> bool:
+        """Cut into places (jobs, sections). A plain text is one element, and "inside one element" then proves
+        nothing: the checks of a fact ask for one continuous quote instead."""
+        return len(self.elements) > 1
+
     def element(self, element_id: str) -> Element | None:
         for e in self.elements:
             if e.id == element_id:
+                return e
+        return None
+
+    def element_at(self, offset: int) -> Element | None:
+        for e in self.elements:
+            if e.start <= offset < e.end:
                 return e
         return None
 
@@ -75,8 +87,8 @@ def from_blocks(role: str, ref: str, blocks: list[tuple[str, str]], kind: str = 
 
 
 def from_text(role: str, ref: str, text: str, kind: str = "resume") -> Source:
-    """A plain text (a vacancy, a resume file) as one element: the same-element check then covers the whole text,
-    so pass structured blocks (from_blocks) when the structure is known."""
+    """A plain text (a vacancy, a resume file) as one element. Facts about it are held to one continuous quote
+    (recruiter.assess.summary); pass structured blocks (from_blocks) when the structure is known."""
     return from_blocks(role, ref, [("Текст", text)], kind)
 
 

@@ -63,13 +63,17 @@ def load(state: State, employer: str, task_id: str, kind: str) -> Task:
 
 
 def bind(task: Task, kind: str, sources: list[Source], card: dict | None = None) -> dict[str, Source]:
-    """The sources by role, checked against the task: the same roles, the same texts, the same card version."""
+    """The sources by role, checked against the task: the same roles, the same documents (two resumes stripped of
+    names can have the same text, so the id counts too), the same texts, the same card version."""
     if task.kind != kind:
         raise Rejected("wrong_task", f"Task {task.id} is a {task.kind} task, not {kind}.")
     by_role = {s.role: s for s in sources}
     if set(by_role) != set(task.sources):
         raise Rejected("wrong_task", f"Task {task.id} was prepared for {sorted(task.sources)}, not {sorted(by_role)}.")
     for role, ref in task.sources.items():
+        if by_role[role].ref != ref["ref"]:
+            raise Rejected("wrong_task", f"Task {task.id} was prepared for {ref['ref']} as {role}, "
+                                         f"not {by_role[role].ref}.")
         if by_role[role].digest != ref["digest"]:
             raise Rejected("stale_task", f"The {role} changed since task {task.id} was prepared: prepare it again.")
     if task.card != card:

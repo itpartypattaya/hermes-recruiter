@@ -2,15 +2,17 @@
 
 Requirements (the author's decisions and the Codex review, finding 5):
 - the user sets the criteria; a card is checked as a whole and every problem is named at once;
-- age, gender, photo and appearance, marital status and children, nationality, race and religion are not
-  criteria: a card that mentions them is refused, while ordinary wording that only looks alike passes
-  ("женская одежда", "наливной пол", "опыт от 10 лет");
+- age (also "до 35 лет", "от 25 до 40"), gender, photo and appearance, marital status and children, citizenship,
+  nationality, race and religion are not criteria: a card that mentions them is refused, while ordinary wording
+  that only looks alike passes ("женская одежда", "наливной пол", "опыт от 10 лет", "разрешение на работу");
 - edits keep criterion ids, so versions can be compared, and the edited card is checked again;
 - the role templates in the package are valid cards;
 - the score follows the status table: supported 100 % of the weight, partial 50 %, missing/conflicting 0 and
-  counted in coverage, insufficient outside coverage; supported/partial/conflicting without a quote found become
-  insufficient and go to a human; under half the weight covered the score is null; a knockout fires only on
-  missing/conflicting with a quote, anything unclear goes to a human; a red flag is shown only with a quote.
+  counted in coverage; not_mentioned and insufficient outside coverage (Codex review 3, finding 11, the author's
+  decision); a status that claims evidence counts only when every quote was found, else insufficient and a human
+  looks; under half the weight covered there is no score and the candidate goes to a human; a knockout fires only
+  with a professional basis on missing/conflicting whose quotes are all found, in one place and about the
+  criterion (finding 4), anything else goes to a human; a red flag is shown only with its quotes found.
 """
 
 import unittest
@@ -25,15 +27,18 @@ def card(*criteria, **extra):
     return Card.from_dict(data)
 
 
-KO = {"id": "people_management", "label": "Есть опыт руководства людьми", "kind": "knockout"}
+KO = {"id": "people_management", "label": "Есть опыт руководства людьми", "kind": "knockout", "basis": "experience"}
 R1 = {"id": "sales_management", "label": "Руководство отделом продаж от 2 лет", "kind": "required", "weight": 40}
 R2 = {"id": "b2b_sales", "label": "Продажи компаниям", "kind": "required", "weight": 30}
 P1 = {"id": "crm", "label": "Работа с CRM", "kind": "preferred", "weight": 30}
 RF = {"id": "short_tenure", "label": "Меньше года на нескольких местах подряд", "kind": "red_flag"}
 
 
-def j(status, grounded=True):
-    return Judgement(status, grounded)
+def j(status, grounded=True, quotes=None, one_place=True, related=True):
+    """A judgement as the fit computes it: by default one quote given and found; quotes=0 means none given."""
+    if quotes is None:
+        quotes = 0 if status in ("not_mentioned", "insufficient") else 1
+    return Judgement(status, quotes, quotes if grounded else 0, one_place, related)
 
 
 class CardTest(unittest.TestCase):
@@ -82,6 +87,25 @@ class CardTest(unittest.TestCase):
                 card(P1, **where)
         with self.assertRaises(CardError):
             card(dict(P1, hint="лучше до 30 лет, возраст важен"))
+
+    def test_knockout_basis(self):
+        self.assertEqual(card(KO).criterion("people_management").basis, "experience")
+        self.assertEqual(card(dict(P1, basis="location")).criteria[0].basis, "")       # only a gate has a basis
+        with self.assertRaises(CardError) as ctx:
+            card(dict(KO, basis="astrology"))
+        self.assertIn("basis", ctx.exception.reasons[0])
+
+    def test_age_ranges_and_citizenship_are_not_criteria(self):
+        """Codex review 3, finding 5: a knock-out «До 35 лет» and «Гражданство РФ» were accepted."""
+        for label in ("До 35 лет", "от 25 до 40", "От 25 до 40 лет", "Опыт работы от 3 лет, до 35 лет",
+                      "Гражданство РФ", "Паспорт РФ", "Только граждане России"):
+            with self.subTest(label=label), self.assertRaises(CardError):
+                card(dict(KO, label=label))
+        for label in ("Опыт продаж от 3 лет", "Стаж от 20 лет", "Команда от 25 до 40 человек",
+                      "Зарплата от 25 до 40 тыс. руб.", "Разрешение на работу в РФ", "Опыт в молодой компании",
+                      "Договор гражданско-правового характера"):
+            with self.subTest(label=label):
+                self.assertEqual(card(dict(P1, label=label)).criteria[0].label, label)
 
     def test_lookalike_wording_passes(self):
         for label in ("Опыт продаж женской одежды", "Монтаж наливного пола", "Опыт продаж наливной пол",
@@ -138,6 +162,7 @@ class TemplateTest(unittest.TestCase):
                 c = S.template(template_id)
                 self.assertEqual(c.template, template_id)
                 self.assertTrue(any(x.kind in S.SCORED for x in c.criteria))
+                self.assertTrue(all(x.basis in S.AUTO_BASES for x in c.criteria if x.kind == "knockout"))
 
     def test_unknown_template(self):
         with self.assertRaises(CardError):
@@ -150,7 +175,7 @@ class ScoreTest(unittest.TestCase):
 
     def score(self, **judgements):
         base = {"people_management": j("supported"), "sales_management": j("supported"),
-                "b2b_sales": j("supported"), "crm": j("supported"), "short_tenure": j("missing", False)}
+                "b2b_sales": j("supported"), "crm": j("supported"), "short_tenure": j("not_mentioned")}
         base.update(judgements)
         return S.score(self.card, base)
 
@@ -161,27 +186,42 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual([c.share for c in sc.criteria], [None, 40.0, 30.0, 30.0, None])
 
     def test_status_credits(self):
-        sc = self.score(sales_management=j("partial"), b2b_sales=j("missing", False), crm=j("conflicting"))
+        sc = self.score(sales_management=j("partial"), b2b_sales=j("missing"), crm=j("conflicting"))
         self.assertEqual((sc.score, sc.coverage), (20, 1.0))          # 40 * 0.5 of 100 covered
 
-    def test_claim_without_quote_found_is_insufficient_and_reviewed(self):
+    def test_claim_without_all_quotes_found_is_insufficient_and_reviewed(self):
         sc = self.score(sales_management=j("supported", False))
         self.assertEqual(sc.coverage, 0.6)
         self.assertEqual(sc.score, 100)                                # the other 60 % are supported
         self.assertEqual(sc.review, ["sales_management"])
         row = sc.criteria[1]
         self.assertEqual((row.model_status, row.status, row.review), ("supported", "insufficient", S.NO_QUOTE))
-        for status in ("partial", "conflicting"):
-            with self.subTest(status=status):
-                self.assertEqual(self.score(b2b_sales=j(status, False)).criteria[2].status, "insufficient")
-        # absence needs no quote
-        self.assertEqual(self.score(b2b_sales=j("missing", False)).criteria[2].status, "missing")
+        for judgement in (j("partial", False), j("conflicting", False), j("missing", False),
+                          Judgement("supported", 2, 1)):                # one of two quotes is not in the resume
+            with self.subTest(judgement=judgement):
+                sc = self.score(b2b_sales=judgement)
+                self.assertEqual((sc.criteria[2].status, sc.review), ("insufficient", ["b2b_sales"]))
+
+    def test_silence_is_not_mentioned_and_outside_coverage(self):
+        """Codex review 3, finding 11, and the author's decision on it: criteria the resume says nothing about gave
+        0/100 at 100 % coverage. Requirement changed: an absence without a quote is "not mentioned", not "missing"
+        (explicitly not met); it stays outside the coverage; under half the weight mentioned there is no score and
+        the candidate goes to a human."""
+        row = self.score(b2b_sales=j("missing", quotes=0)).criteria[2]
+        self.assertEqual((row.status, row.review), ("not_mentioned", None))
+        for silent in (j("missing", quotes=0), j("not_mentioned")):
+            with self.subTest(judgement=silent):
+                sc = self.score(sales_management=silent, b2b_sales=silent, crm=silent)
+                self.assertEqual((sc.score, sc.coverage, sc.outcome), (None, 0.0, "review"))
+        sc = self.score(sales_management=j("not_mentioned"), b2b_sales=j("missing"))
+        self.assertEqual((sc.score, sc.coverage), (50, 0.6))           # 30 * 1 of the 60 % mentioned
 
     def test_null_score_under_half_of_the_weight(self):
-        sc = self.score(sales_management=j("insufficient"), b2b_sales=j("insufficient", False))
+        sc = self.score(sales_management=j("insufficient"), b2b_sales=j("not_mentioned"))
         self.assertEqual(sc.coverage, 0.3)
         self.assertIsNone(sc.score)
-        self.assertEqual(sc.outcome, "insufficient")
+        self.assertTrue(sc.low_coverage)
+        self.assertEqual(sc.outcome, "review")                         # was "insufficient"; the author's decision
         half = card(dict(R1, weight=50), dict(R2, weight=50))
         sc = S.score(half, {"sales_management": j("supported"), "b2b_sales": j("insufficient")})
         self.assertEqual((sc.score, sc.coverage), (100, 0.5))          # exactly half is enough
@@ -192,23 +232,40 @@ class ScoreTest(unittest.TestCase):
         self.assertEqual(sc.score, 63)                                 # (2 + 3) / 8 = 62.5
 
     def test_knockout(self):
+        """Codex review 3, finding 4: a knockout fires only on explicit negative evidence: every quote found, all in
+        one place of the resume, speaking of the criterion; anything else goes to a human."""
         cases = [
-            (j("missing"), ["people_management"], []),                 # clearly not met: proposed refusal
-            (j("conflicting"), ["people_management"], []),
-            (j("missing", False), [], ["people_management"]),          # not mentioned is not "has none"
-            (j("conflicting", False), [], ["people_management"]),
-            (j("partial"), [], ["people_management"]),
-            (j("insufficient", False), [], ["people_management"]),
-            (j("supported", False), [], ["people_management"]),
-            (j("supported"), [], []),
+            (j("missing"), ["people_management"], None),               # clearly not met: proposed refusal
+            (j("conflicting"), ["people_management"], None),
+            (j("missing", quotes=0), [], S.UNCLEAR),                   # not mentioned is not "has none"
+            (j("not_mentioned"), [], S.UNCLEAR),
+            (j("conflicting", False), [], S.NO_QUOTE),
+            (Judgement("conflicting", 2, 1), [], S.NO_QUOTE),          # one quote real, one not in the resume
+            (j("conflicting", one_place=False), [], S.SCATTERED),      # quotes from two jobs
+            (j("missing", related=False), [], S.UNRELATED),            # a real line about something else
+            (j("partial"), [], S.UNCLEAR),
+            (j("insufficient"), [], S.UNCLEAR),
+            (j("supported", False), [], S.NO_QUOTE),
+            (j("supported"), [], None),
         ]
-        for judgement, knocked, review in cases:
+        for judgement, knocked, reason in cases:
             with self.subTest(judgement=judgement):
                 sc = self.score(people_management=judgement)
-                self.assertEqual((sc.knocked_out, sc.review), (knocked, review))
+                self.assertEqual(sc.knocked_out, knocked)
+                self.assertEqual(sc.review, ["people_management"] if reason else [])
+                self.assertEqual(sc.criteria[0].review, reason)
                 self.assertEqual(sc.score, 100)                        # a gate never moves the score
         self.assertEqual(self.score(people_management=j("missing")).outcome, "knockout")
         self.assertEqual(self.score(people_management=j("partial")).outcome, "review")
+
+    def test_free_knockout_never_fires_by_itself(self):
+        """Codex review 3, finding 5: a free criterion is not an automatic refusal."""
+        free = card(dict(KO, basis="other"), R1)
+        no_basis = card({k: v for k, v in KO.items() if k != "basis"}, R1)
+        self.assertEqual(no_basis.criterion("people_management").basis, "other")
+        for c in (free, no_basis):
+            sc = S.score(c, {"people_management": j("conflicting"), "sales_management": j("supported")})
+            self.assertEqual((sc.knocked_out, sc.review, sc.criteria[0].review), ([], ["people_management"], S.FREE))
 
     def test_red_flag(self):
         self.assertEqual(self.score(short_tenure=j("supported")).flags, ["short_tenure"])
@@ -228,7 +285,14 @@ class ScoreTest(unittest.TestCase):
 
     def test_card_without_scored_criteria(self):
         sc = S.score(card(KO, RF), {"people_management": j("supported"), "short_tenure": j("missing")})
-        self.assertEqual((sc.score, sc.coverage, sc.outcome), (None, None, "insufficient"))
+        self.assertEqual((sc.score, sc.coverage, sc.outcome), (None, None, "unscored"))
+
+    def test_quotes_related_to_the_criterion(self):
+        location = card({"id": "location", "label": "Готов работать в Москве", "kind": "knockout",
+                         "basis": "location", "hint": "Город проживания или готовность к переезду."}).criteria[0]
+        self.assertTrue(S.related(location, ["Город: Ростов-на-Дону", "Переезд: не готов к переезду"]))
+        self.assertFalse(S.related(location, ["Должность: Руководитель отдела продаж"]))
+        self.assertFalse(S.related(location, ["Опыт работы: ООО «Альфа»"]))       # words every resume carries
 
 
 if __name__ == "__main__":
