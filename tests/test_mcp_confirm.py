@@ -209,5 +209,39 @@ class DoubleConfirm(Base):
         self.assertEqual(self.state.get_draft(d["draft_id"])["status"], "done")
 
 
+
+class AccountSwitch(Base):
+    def test_draft_of_another_employer_is_not_put_to_the_human(self):
+        """The owner signed in to another employer between draft and confirm: nobody is asked, nothing is sent."""
+        async def go():
+            d = await self.service.message_draft("4000000001", TEXT)
+            self.hh.me = {**self.hh.me, "employer": {**self.hh.me["employer"], "id": "900002"}}
+            async with Client(self.server(), client_info=Implementation(name="test-client", version="1.0"),
+                              elicitation_callback=self.answer("accept", {"send": True})) as client:
+                return await client.call_tool("hh_message_confirm", {
+                    "draft_id": d["draft_id"], "negotiation_id": "4000000001", "text": TEXT})
+
+        result = asyncio.run(go())
+        self.assertTrue(result.is_error)
+        self.assertIn("another hh employer", text_of(result))
+        self.assertEqual(self.asked, [])
+        self.assert_nothing_sent()
+
+    def test_draft_being_confirmed_is_not_put_to_the_human_a_second_time(self):
+        """A second confirm of a draft whose first confirmation is still asking the human gets no second dialog."""
+        async def go():
+            d = await self.service.message_draft("4000000001", TEXT)
+            self.assertTrue(self.state.move(d["draft_id"], "pending", "confirming"))   # the first one holds it
+            async with Client(self.server(), client_info=Implementation(name="test-client", version="1.0"),
+                              elicitation_callback=self.answer("accept", {"send": True})) as client:
+                return await client.call_tool("hh_message_confirm", {
+                    "draft_id": d["draft_id"], "negotiation_id": "4000000001", "text": TEXT})
+
+        result = asyncio.run(go())
+        self.assertTrue(result.is_error)
+        self.assertIn("being confirmed", text_of(result))
+        self.assertEqual(self.asked, [])
+        self.assert_nothing_sent()
+
 if __name__ == "__main__":
     unittest.main()

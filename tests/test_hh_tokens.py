@@ -73,7 +73,7 @@ class ClientRereadsTokenFile(TmpTokens):
     def setUp(self):
         super().setUp()
         write_tokens(self.tokens, "A1", "R1")
-        self.client = C.HHClient(self.cfg())
+        self.client = C.TokenFile(self.cfg())     # the auth of the MCP shell and the CLI
         self.client._load_tokens()
 
     def test_picks_up_tokens_rotated_by_another_process(self):

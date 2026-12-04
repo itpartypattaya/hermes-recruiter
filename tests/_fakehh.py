@@ -48,6 +48,7 @@ class FakeHH:
         self.fail_next: dict[tuple[str, str], tuple[int, dict]] = {}   # (method, path regex) → one answer
         self.expire_on_next_chat_post = False
         self.token_delay = 0.0                            # seconds before the /token answer arrives
+        self.me = fixture("me_employer.json")             # who is signed in; a test may switch the account
 
     # ── dispatch ──────────────────────────────────────────────────────────────
 
@@ -73,7 +74,7 @@ class FakeHH:
 
     def route(self, method, path, params, body):
         if method == "GET" and path == "/me":
-            return 200, fixture("me_employer.json")
+            return 200, copy.deepcopy(self.me)
         if method == "GET" and path == f"/employers/{EMPLOYER_ID}/vacancies/active":
             return 200, fixture("vacancies_active.json")
         if method == "GET" and path == "/negotiations":

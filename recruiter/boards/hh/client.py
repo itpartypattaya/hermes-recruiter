@@ -1,6 +1,11 @@
 """hh.ru employer API client (async, aiohttp).
 
-Tokens come from the shared token file (oauth.HHConfig.tokens_file) and are re-read whenever the file
+How a request gets the employer's authorization is pluggable (`Auth`): the client builds the request,
+checks that it goes to api.hh.ru and reads the answer; the auth sends it with the credentials and keeps
+access alive. The MCP shell and the CLI use `TokenFile`; the Hermes shell (v0.1.1) plugs in an auth
+backed by Hermes' own provider sign-in, with no token file of its own.
+
+`TokenFile`: tokens come from the shared token file (oauth.HHConfig.tokens_file) and are re-read whenever the file
 changes: other processes (the MCP server of another harness, the watch, `auth exchange`) rewrite it.
 An expired access token is refreshed once, under an asyncio lock (coroutines of this process) and the
 inter-process file lock (everyone else); after taking both, the file is read again, and if somebody
@@ -20,6 +25,7 @@ import re
 import time
 import uuid
 from pathlib import Path
+from typing import Protocol
 
 from recruiter.boards.hh import oauth
 from recruiter.core.home import ensure_dir
@@ -54,6 +60,22 @@ def error_codes(body: dict) -> list[str]:
         if isinstance(e, dict):
             found += [e.get("value"), e.get("reason"), e.get("type")]
     return list(dict.fromkeys(str(c) for c in found if c and oauth._SAFE.match(str(c))))
+
+
+def parse_body(raw: bytes) -> dict:
+    """An hh answer as a dict: a JSON object as is, a list under "items", anything else under "raw"/"value"."""
+    text = (raw or b"").decode("utf-8", errors="replace").strip()
+    if not text:
+        return {}
+    try:
+        parsed = json.loads(text)
+    except ValueError:
+        return {"raw": text}
+    if isinstance(parsed, dict):
+        return parsed
+    if isinstance(parsed, list):
+        return {"items": parsed}
+    return {"value": parsed}
 
 
 class HHError(RuntimeError):
@@ -98,17 +120,24 @@ class UnsafeId(ValueError):
     pass
 
 
-class HHClient:
+class Auth(Protocol):
+    async def send(self, method: str, url: str, headers: dict, **kwargs) -> tuple[int, bytes]:
+        """Send one request to `url` (always on api.hh.ru) with the employer's authorization added to `headers`;
+        return the status and the raw body. Keeping access alive is the auth's job: an expired token is refreshed
+        and the request repeated once. Redirects are not followed. kwargs: params, json, data.
+        Raises HHAuthError when access is lost and a new sign-in is needed."""
+
+
+class TokenFile:
+    """Auth from the shared token file, with the refresh rotation described in the module docstring."""
+
     def __init__(self, cfg: oauth.HHConfig):
         self.cfg = cfg
         self._token = ""
         self._refresh = ""
         self._tokens_mtime = None
-        self._employer_id = cfg.employer_id
         # one rotation at a time inside this process; FileLock orders the other processes
         self._refresh_lock = asyncio.Lock()
-
-    # ── token file ───────────────────────────────────────────────────────────
 
     def _load_tokens(self, force: bool = False) -> None:
         """Re-read the file if it changed (or always, with force: under the lock mtime may be too coarse)."""
@@ -131,9 +160,26 @@ class HHClient:
         oauth.save_tokens(self.cfg.tokens_file, self._token, self._refresh)
         self._tokens_mtime = os.stat(self.cfg.tokens_file).st_mtime_ns
 
-    @property
-    def _headers(self) -> dict:
-        return {"Authorization": f"Bearer {self._token}", "HH-User-Agent": self.cfg.user_agent}
+    async def send(self, method: str, url: str, headers: dict, **kwargs) -> tuple[int, bytes]:
+        try:
+            import aiohttp
+        except ModuleNotFoundError as exc:
+            raise RuntimeError("The aiohttp package is not installed.") from exc
+        self._load_tokens()
+        if not self._token:
+            raise HHAuthError("Not signed in to hh: run `hermes-recruiter auth url`, then "
+                              "`hermes-recruiter auth exchange <code>`.")
+        for attempt in (1, 2):
+            used_token = self._token
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_S)) as session, \
+                    session.request(method, url, headers={**headers, "Authorization": f"Bearer {used_token}"},
+                                    allow_redirects=False, **kwargs) as resp:
+                status, raw = resp.status, await resp.read()
+            if attempt == 1 and status in (401, 403) and EXPIRED_CODES & set(error_codes(parse_body(raw))):
+                await self._refresh_access_token(None, used_token)
+                continue
+            return status, raw
+        raise AssertionError("unreachable")
 
     async def _refresh_access_token(self, session, token_before: str) -> None:
         """token_before — the token of the refused request (not the current one: a sibling coroutine or
@@ -161,7 +207,7 @@ class HHClient:
             try:
                 async with session.post(f"{HH_BASE}/token", data=body, headers={"HH-User-Agent": self.cfg.user_agent},
                                         allow_redirects=False) as resp:
-                    status, data = resp.status, await self._read_body(resp)
+                    status, data = resp.status, parse_body(await resp.read())
             finally:
                 if own:
                     await session.close()
@@ -184,6 +230,17 @@ class HHClient:
                                   f"it is kept next to {self.cfg.tokens_file.name} as a .tmp file — rename it to "
                                   f"{self.cfg.tokens_file.name}, or sign in again.") from exc
 
+
+class HHClient:
+    def __init__(self, cfg: oauth.HHConfig, auth: Auth | None = None):
+        self.cfg = cfg
+        self.auth = auth or TokenFile(cfg)
+        self._employer_id = cfg.employer_id
+
+    @property
+    def _headers(self) -> dict:
+        return {"HH-User-Agent": self.cfg.user_agent}
+
     # ── requests ─────────────────────────────────────────────────────────────
 
     def _url(self, path_or_url: str) -> str:
@@ -193,47 +250,14 @@ class HHClient:
             return path_or_url
         raise UnsafeURL("refusing to send the hh token outside api.hh.ru")
 
-    async def _request(self, method: str, path_or_url: str, _retry: bool = True, **kwargs) -> tuple[int, dict]:
-        try:
-            import aiohttp
-        except ModuleNotFoundError as exc:
-            raise RuntimeError("The aiohttp package is not installed.") from exc
-        url = self._url(path_or_url)
-        self._load_tokens()
-        if not self._token:
-            raise HHAuthError("Not signed in to hh: run `hermes-recruiter auth url`, then "
-                              "`hermes-recruiter auth exchange <code>`.")
-        used_token = self._token
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_S)) as session, \
-                session.request(method, url, headers=self._headers, allow_redirects=False, **kwargs) as resp:
-            status, data = resp.status, await self._read_body(resp)
-        if status in (401, 403) and _retry and EXPIRED_CODES & set(error_codes(data)):
-            await self._refresh_access_token(None, used_token)
-            return await self._request(method, path_or_url, _retry=False, **kwargs)
+    async def _request(self, method: str, path_or_url: str, **kwargs) -> tuple[int, dict]:
+        status, raw = await self.auth.send(method, self._url(path_or_url), self._headers, **kwargs)
         if status >= 300:                   # redirects are not followed: the token stays on api.hh.ru
-            raise HHError(status, data)
-        return status, data
+            raise HHError(status, parse_body(raw))
+        return status, parse_body(raw)
 
     async def _request_json(self, method: str, path_or_url: str, **kwargs) -> dict:
         return (await self._request(method, path_or_url, **kwargs))[1]
-
-    @staticmethod
-    async def _read_body(resp) -> dict:
-        raw = await resp.read()
-        if not raw:
-            return {}
-        text = raw.decode("utf-8", errors="replace").strip()
-        if not text:
-            return {}
-        try:
-            parsed = json.loads(text)
-        except ValueError:
-            return {"raw": text}
-        if isinstance(parsed, dict):
-            return parsed
-        if isinstance(parsed, list):
-            return {"items": parsed}
-        return {"value": parsed}
 
     # ── read ─────────────────────────────────────────────────────────────────
 
@@ -241,13 +265,21 @@ class HHClient:
         return await self._request_json("GET", "/me")
 
     async def employer_id(self) -> str:
-        if not self._employer_id:
-            me = await self.me()
-            emp = str((me.get("employer") or {}).get("id") or "")
-            if not emp:
-                raise HHAuthError("The signed-in hh account is not an employer account.")
-            self._employer_id = emp
-        return self._employer_id
+        """The employer to read vacancies of: HH_EMPLOYER_ID, or the one of the signed-in account."""
+        return self._employer_id or await self.current_employer()
+
+    async def current_employer(self) -> str:
+        """The employer of the account signed in right now. Asks /me every time: the account may have been
+        switched (`auth exchange`) while the server runs."""
+        me = await self.me()
+        emp = str((me.get("employer") or {}).get("id") or "")
+        if not emp:
+            raise HHAuthError("The signed-in hh account is not an employer account.")
+        if self.cfg.employer_id and emp != self.cfg.employer_id:
+            raise HHAuthError(f"The signed-in hh account belongs to employer {emp}, not to HH_EMPLOYER_ID="
+                              f"{self.cfg.employer_id}: sign in again with the right account.")
+        self._employer_id = emp
+        return emp
 
     async def active_vacancies(self, page: int = 0, per_page: int = 50) -> dict:
         emp = await self.employer_id()
@@ -274,7 +306,6 @@ class HHClient:
 
     async def download_resume_pdf(self, resume_id: str, out_dir: Path, keep_days: int = 30) -> Path:
         """Save the resume PDF as resume-<id>.pdf (no names in file names); files older than keep_days go."""
-        import aiohttp
         resume = await self.resume(resume_id)
         pdf_url = ((resume.get("download") or {}).get("pdf") or {}).get("url") \
             or f"{HH_BASE}/resumes/{resume_id}/download?type=pdf"
@@ -284,10 +315,9 @@ class HHClient:
         for old in out_dir.glob("resume-*.pdf"):
             if old.stat().st_mtime < cutoff:
                 old.unlink(missing_ok=True)
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_S)) as session,                 session.get(url, headers=self._headers, allow_redirects=False) as resp:
-            if resp.status >= 300:
-                raise HHError(resp.status, await self._read_body(resp))
-            content = await resp.read()
+        status, content = await self.auth.send("GET", url, self._headers)
+        if status >= 300:
+            raise HHError(status, parse_body(content))
         path = out_dir / f"resume-{seg(resume_id)}.pdf"
         tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)     # a resume is personal data

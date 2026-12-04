@@ -8,7 +8,9 @@ Requirements:
   (the refresh token is already burnt by then);
 - requests carrying the token never follow a redirect: the bearer header must not reach another host;
 - ids from the model cannot steer a request to another hh endpoint;
-- error text shows hh's codes, never free text that might hold a token or a secret.
+- error text shows hh's codes, never free text that might hold a token or a secret;
+- the authorization is pluggable: with another auth (the Hermes shell has no token file) every request,
+  the resume PDF included, goes through that auth, only to api.hh.ru, and hh's refusals stay HHError.
 """
 
 import asyncio
@@ -162,6 +164,57 @@ class NoRedirects(unittest.TestCase):
         self.assertEqual(status, 302)
         self.assertEqual([p for p, _ in seen], ["/me"])
 
+
+
+class RecordingAuth:
+    """Another auth, as the Hermes shell will plug in: no token file, the shell adds the credentials."""
+
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.sent = []
+
+    async def send(self, method, url, headers, **kwargs):
+        self.sent.append((method, url, dict(headers)))
+        status, body = self.answers.pop(0)
+        return status, body if isinstance(body, bytes) else json.dumps(body).encode("utf-8")
+
+
+class PluggableAuth(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)                  # no hh_tokens.json here at all
+        self.cfg = H.HHConfig.from_settings(SETTINGS, self.home)
+        install(self, FakeHH())                     # a request that bypassed the auth would reach the fake and fail
+
+    def test_requests_go_through_the_plugged_auth(self):
+        me = {"id": "1", "employer": {"id": "900001", "name": "ООО «Пример»"}}
+        auth = RecordingAuth([(200, me)])
+        client = C.HHClient(self.cfg, auth=auth)
+        self.assertEqual(asyncio.run(client.current_employer()), "900001")
+        method, url, headers = auth.sent[0]
+        self.assertEqual((method, url), ("GET", "https://api.hh.ru/me"))
+        self.assertEqual(headers.get("HH-User-Agent"), SETTINGS["HH_USER_AGENT"])
+        self.assertNotIn("Authorization", headers)  # credentials are the auth's business
+
+    def test_refusal_from_hh_through_another_auth_is_an_hh_error(self):
+        auth = RecordingAuth([(403, {"errors": [{"type": "forbidden"}]})])
+        with self.assertRaises(C.HHError) as cm:
+            asyncio.run(C.HHClient(self.cfg, auth=auth).negotiation("4000000001"))
+        self.assertEqual((cm.exception.status, cm.exception.codes), (403, ["forbidden"]))
+
+    def test_resume_pdf_goes_through_the_auth_and_never_leaves_hh(self):
+        resume = {"id": "abc", "download": {"pdf": {"url": "https://api.hh.ru/resumes/abc/download/x.pdf"}}}
+        auth = RecordingAuth([(200, resume), (200, b"%PDF-1.4 x")])
+        path = asyncio.run(C.HHClient(self.cfg, auth=auth).download_resume_pdf("abc", self.home / "pdf"))
+        self.assertEqual(path.read_bytes(), b"%PDF-1.4 x")
+        self.assertEqual([u for _, u, _ in auth.sent], ["https://api.hh.ru/resumes/abc",
+                                                         "https://api.hh.ru/resumes/abc/download/x.pdf"])
+        resume["download"]["pdf"]["url"] = "https://files.example.com/x.pdf"
+        auth = RecordingAuth([(200, resume)])
+        with self.assertRaises(C.UnsafeURL):
+            asyncio.run(C.HHClient(self.cfg, auth=auth).download_resume_pdf("abc", self.home / "pdf"))
+        self.assertEqual(len(auth.sent), 1)
 
 if __name__ == "__main__":
     unittest.main()

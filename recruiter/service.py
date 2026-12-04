@@ -1,9 +1,10 @@
 """What the tools do, independent of the shell that exposes them (MCP now, Hermes in v0.1.1).
 
 Reads return compact views of hh answers. Writes are pairs: `*_draft` checks the request against hh and
-stores it (core.confirm.Gate); `*_confirm` must repeat the same values, is refused when the draft is
-unknown, foreign, used, expired or different, then asks the shell's `approve` (the human, through a channel
-the model cannot answer), and marks the draft done only after hh accepted the action.
+stores it under the employer signed in now (core.confirm.Gate); `*_confirm` must repeat the same values, is
+refused when the draft is unknown, foreign (session or employer), used, being confirmed, expired or
+different, then claims it, asks the shell's `approve` (the human, through a channel the model cannot
+answer), and marks the draft done only after hh accepted the action.
 """
 from __future__ import annotations
 
@@ -11,12 +12,11 @@ import sqlite3
 import time
 import uuid
 from collections.abc import Awaitable, Callable
-from contextlib import asynccontextmanager
 from pathlib import Path
 
 from recruiter.boards.hh import client as hh
 from recruiter.boards.hh.oauth import HHConfig
-from recruiter.core.confirm import TTL_SECONDS, ConfirmError, Draft, Gate
+from recruiter.core.confirm import OTHER_EMPLOYER, TTL_SECONDS, ConfirmError, Draft, Gate
 from recruiter.core.home import ensure_dir
 from recruiter.core.state import State
 
@@ -82,7 +82,6 @@ class RecruiterService:
         self._clock = clock
         self._gate: Gate | None = None
         self.client = client or hh.HHClient(cfg)
-        self._inflight: set[str] = set()
         self._done_unlogged: set[str] = set()   # done on hh, but the local log could not be updated
 
     @property
@@ -163,7 +162,8 @@ class RecruiterService:
             raise Refused(f"hh does not let you write in this response now (messaging_status: {status}).")
         draft = self.gate.draft(MESSAGE, {"negotiation_id": str(negotiation_id), "text": text},
                                 {"candidate": person(item.get("resume")),
-                                 "vacancy": (item.get("vacancy") or {}).get("name")})
+                                 "vacancy": (item.get("vacancy") or {}).get("name")},
+                                employer=await self.client.current_employer())
         return {"draft_id": draft.id, "negotiation_id": str(negotiation_id), "text": text,
                 "candidate": person(item.get("resume")), "vacancy": (item.get("vacancy") or {}).get("name"),
                 "expires_in_seconds": TTL_SECONDS,
@@ -173,13 +173,13 @@ class RecruiterService:
 
     async def message_confirm(self, draft_id: str, negotiation_id: str, text: str, approve: Approve) -> dict:
         payload = {"negotiation_id": str(negotiation_id), "text": normalize_text(text)}
-        async with self._exclusive(draft_id):
-            draft = self.gate.check(draft_id, MESSAGE, payload)
-            await self._approved(draft, approve)
+
+        async def send(draft: Draft) -> tuple[dict, dict]:
             key = hh.message_key(draft.id, payload["negotiation_id"])
             answer = await self.client.send_chat_message(payload["negotiation_id"], payload["text"], key)
-            out = {"sent": True, "negotiation_id": payload["negotiation_id"], "message_id": answer.get("id")}
-            return self._log_done(draft, {"message_id": answer.get("id"), "idempotency_key": key}, out)
+            return ({"message_id": answer.get("id"), "idempotency_key": key},
+                    {"sent": True, "negotiation_id": payload["negotiation_id"], "message_id": answer.get("id")})
+        return await self._confirm(draft_id, MESSAGE, payload, approve, send)
 
     # ── stage of a response ──────────────────────────────────────────────────
 
@@ -191,7 +191,8 @@ class RecruiterService:
                                  "vacancy": (item.get("vacancy") or {}).get("name"),
                                  "from_state_id": (item.get("employer_state") or {}).get("id"),
                                  "from_state": (item.get("employer_state") or {}).get("name"),
-                                 "to_state": (found.get("resulting_employer_state") or {}).get("name")})
+                                 "to_state": (found.get("resulting_employer_state") or {}).get("name")},
+                                employer=await self.client.current_employer())
         return {"draft_id": draft.id, "negotiation_id": str(negotiation_id), "action": action,
                 "action_name": found.get("name"), "candidate": person(item.get("resume")),
                 "vacancy": (item.get("vacancy") or {}).get("name"),
@@ -204,13 +205,50 @@ class RecruiterService:
 
     async def stage_confirm(self, draft_id: str, negotiation_id: str, action: str, approve: Approve) -> dict:
         payload = {"negotiation_id": str(negotiation_id), "action": action}
-        async with self._exclusive(draft_id):
-            draft = self.gate.check(draft_id, STAGE, payload)
-            await self._approved(draft, approve)
+
+        async def run(draft: Draft) -> tuple[dict, dict]:
             result = await self.client.change_stage(payload["negotiation_id"], action,
                                                     expected_state=draft.preview.get("from_state_id"))
-            out = {"done": True, "negotiation_id": payload["negotiation_id"], "action": action}
-            return self._log_done(draft, {"action": action, **result}, out)
+            return ({"action": action, **result},
+                    {"done": True, "negotiation_id": payload["negotiation_id"], "action": action})
+        return await self._confirm(draft_id, STAGE, payload, approve, run)
+
+    async def preview(self, draft_id: str, kind: str, payload: dict) -> str:
+        """What the human is asked to approve, for a draft that this confirmation may execute (ConfirmError otherwise)."""
+        if str(draft_id) in self._done_unlogged:
+            raise ConfirmError("used", "This draft was already confirmed and done.")
+        return preview_text(self.gate.check(draft_id, kind, payload, employer=await self.client.current_employer()))
+
+    async def _confirm(self, draft_id: str, kind: str, payload: dict, approve: Approve,
+                       act: Callable[[Draft], Awaitable[tuple[dict, dict]]]) -> dict:
+        """check → claim → the human → the employer signed in now → hh → done; see core.confirm for what happens
+        to the draft on each failure. The employer is asked after the human answered: the account may be switched
+        while the dialog is open."""
+        if str(draft_id) in self._done_unlogged:
+            raise ConfirmError("used", "This draft was already confirmed and done.")
+        draft = self.gate.check(draft_id, kind, payload)
+        self.gate.claim(draft)
+        try:
+            await self._approved(draft, approve)
+            if await self.client.current_employer() != draft.employer:
+                raise ConfirmError("other_employer", OTHER_EMPLOYER)
+        except BaseException as exc:
+            self._release(draft, exc, unclear=False)
+            raise
+        try:
+            result, out = await act(draft)
+        except BaseException as exc:
+            self._release(draft, exc, unclear=not refused_by_hh(exc))
+            raise
+        return self._log_done(draft, result, out)
+
+    def _release(self, draft: Draft, exc: BaseException, unclear: bool) -> None:
+        """Put the draft back. If the database fails here, the caller must still see why the confirmation stopped;
+        the draft then stays `confirming` — nobody can confirm it again, and a new draft is needed."""
+        try:
+            self.gate.release(draft, unclear=unclear, error=type(exc).__name__)
+        except sqlite3.Error as err:
+            exc.add_note(f"The draft could not be put back ({type(err).__name__}); make a new draft.")
 
     def _log_done(self, draft: Draft, result: dict, out: dict) -> dict:
         """hh already accepted: a failure of the local log must not turn the answer into an error."""
@@ -227,19 +265,14 @@ class RecruiterService:
             raise ConfirmError("not_approved", "Not sent: the human did not approve it (declined, cancelled or no "
                                                "answer). The draft stays; it can be confirmed again while it is fresh.")
 
-    @asynccontextmanager
-    async def _exclusive(self, draft_id: str):
-        """One confirmation of a draft at a time inside this process (drafts are bound to the process)."""
-        draft_id = str(draft_id)
-        if draft_id in self._done_unlogged:
-            raise ConfirmError("used", "This draft was already confirmed and done.")
-        if draft_id in self._inflight:
-            raise ConfirmError("in_progress", "This draft is being confirmed right now.")
-        self._inflight.add(draft_id)
-        try:
-            yield
-        finally:
-            self._inflight.discard(draft_id)
+
+def refused_by_hh(exc: BaseException) -> bool:
+    """True when the write surely did not happen: hh answered with a refusal (4xx, 429 included), or the request
+    never left (lost sign-in, no chat, the stage moved, an unsafe URL). Anything else — no answer, 5xx, a
+    cancelled call — may have gone through."""
+    if isinstance(exc, hh.HHError):
+        return exc.status < 500
+    return isinstance(exc, (hh.HHAuthError, hh.NoChatError, hh.StageActionError, hh.UnsafeURL, hh.UnsafeId))
 
 
 def setup_guide_text() -> str:

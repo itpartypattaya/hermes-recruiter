@@ -12,3 +12,4 @@ build/
 *.sqlite-wal
 *.sqlite-shm
 .env
+.manual/

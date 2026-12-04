@@ -22,7 +22,7 @@ from recruiter.core.home import load_settings
 from recruiter.core.locking import LockTimeout
 from recruiter.core.state import NewerSchema
 from recruiter.mcp.approval import SETTING, Approval, accepted, ask, parse_clients
-from recruiter.service import MESSAGE, STAGE, RecruiterService, Refused, normalize_text, preview_text, setup_guide_text
+from recruiter.service import MESSAGE, STAGE, RecruiterService, Refused, normalize_text, setup_guide_text
 
 INSTRUCTIONS = """\
 Recruiter tools for hh.ru (employer side). Reading vacancies, responses and resumes is free and safe.
@@ -67,11 +67,11 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
     # the event-loop thread.
     async def ask_message(draft_id: str, negotiation_id: str, text: str, ctx: Context) -> Elicit[Approval]:
         payload = {"negotiation_id": str(negotiation_id), "text": normalize_text(text)}
-        return ask(ctx, confirm_clients, lambda: preview_text(service.gate.check(draft_id, MESSAGE, payload)))
+        return await ask(ctx, confirm_clients, lambda: explained(service.preview(draft_id, MESSAGE, payload)))
 
     async def ask_stage(draft_id: str, negotiation_id: str, action: str, ctx: Context) -> Elicit[Approval]:
         payload = {"negotiation_id": str(negotiation_id), "action": action}
-        return ask(ctx, confirm_clients, lambda: preview_text(service.gate.check(draft_id, STAGE, payload)))
+        return await ask(ctx, confirm_clients, lambda: explained(service.preview(draft_id, STAGE, payload)))
 
     @server.tool(annotations=READ)
     async def hh_vacancies(page: int = 0) -> dict:

@@ -14,11 +14,11 @@ access. The draft is checked again after the answer: an answer that comes after 
 """
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+
 from mcp.server.mcpserver import Context, Elicit
 from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
-
-from recruiter.core.confirm import ConfirmError
 
 SETTING = "RECRUITER_MCP_CONFIRM_CLIENTS"
 
@@ -62,14 +62,11 @@ def require_channel(ctx: Context, enabled: frozenset[str]) -> None:
             "Do it in the hh account; the draft has the text.")
 
 
-def ask(ctx: Context, enabled: frozenset[str], check) -> Elicit[Approval]:
-    """The question for the human: the preview of the draft `check()` returns (ConfirmError → ToolError)."""
+async def ask(ctx: Context, enabled: frozenset[str], preview: Callable[[], Awaitable[str]]) -> Elicit[Approval]:
+    """The question for the human: the text `preview()` returns for the stored draft. preview() raises ToolError
+    when the draft cannot be confirmed (unknown, used, expired…), and then nobody is asked."""
     require_channel(ctx, enabled)
-    try:
-        preview = check()
-    except ConfirmError as exc:
-        raise ToolError(str(exc)) from exc
-    return Elicit(preview, Approval)
+    return Elicit(await preview(), Approval)
 
 
 def accepted(outcome) -> bool:
