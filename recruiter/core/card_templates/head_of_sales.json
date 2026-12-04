@@ -1,0 +1,18 @@
+{
+  "title": "Руководитель отдела продаж",
+  "instructions": "Смотри на результаты отдела, а не только личные продажи, и на длительность работы на последних местах.",
+  "criteria": [
+    {"id": "people_management", "label": "Есть опыт руководства людьми", "kind": "knockout",
+     "hint": "Руководил отделом, группой или направлением с подчинёнными."},
+    {"id": "sales_management", "label": "Руководство отделом продаж от 2 лет", "kind": "required", "weight": 30, "hint": ""},
+    {"id": "b2b_sales", "label": "Продажи компаниям (B2B)", "kind": "required", "weight": 20, "hint": ""},
+    {"id": "team_results", "label": "Результаты отдела: выполнение плана, рост выручки", "kind": "required", "weight": 20,
+     "hint": "Цифры по отделу в описании опыта."},
+    {"id": "sales_process", "label": "Построение процессов: CRM, воронка, регламенты, обучение", "kind": "preferred", "weight": 15, "hint": ""},
+    {"id": "team_size", "label": "Команда от 5 человек в подчинении", "kind": "preferred", "weight": 10, "hint": ""},
+    {"id": "industry_experience", "label": "Опыт в отрасли вакансии", "kind": "preferred", "weight": 5,
+     "hint": "Отрасль возьми из вакансии; смежная отрасль — partial."},
+    {"id": "short_tenure", "label": "Частая смена работы: меньше года на нескольких местах подряд", "kind": "red_flag",
+     "hint": "Считай только по датам в резюме."}
+  ]
+}

@@ -1,0 +1,303 @@
+{
+  "actions": {
+    "download": {
+      "pdf": {
+        "url": "https://api.hh.ru/resumes/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a001/download/resume.pdf?type=pdf"
+      },
+      "rtf": {
+        "url": "https://api.hh.ru/resumes/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a001/download/resume.rtf?type=rtf"
+      }
+    }
+  },
+  "age": 39,
+  "alternate_url": "https://hh.ru/resume/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a001",
+  "area": {
+    "id": "76",
+    "name": "Ростов-на-Дону",
+    "url": "https://api.hh.ru/areas/76"
+  },
+  "birth_date": "1987-11-02",
+  "business_trip_readiness": {
+    "id": "sometimes",
+    "name": "готов к редким командировкам"
+  },
+  "can_view_full_info": true,
+  "certificate": [],
+  "citizenship": [
+    {
+      "id": "113",
+      "name": "Россия",
+      "url": "https://api.hh.ru/areas/113"
+    }
+  ],
+  "complaint_status": {
+    "applicant_topics_are_hidden": false
+  },
+  "contact": [
+    {
+      "comment": null,
+      "contact_value": "+7 (000) 000-00-07",
+      "kind": "phone",
+      "need_verification": true,
+      "preferred": false,
+      "type": {
+        "id": "cell",
+        "name": "Мобильный телефон"
+      },
+      "verified": false
+    },
+    {
+      "contact_value": "candidate.b@example.com",
+      "kind": "email",
+      "preferred": true,
+      "type": {
+        "id": "email",
+        "name": "Эл. почта"
+      }
+    }
+  ],
+  "contact_view_status": "FULL",
+  "contacts_open_until_date": "2025-04-01",
+  "created_at": "2023-05-25T14:22:06+0300",
+  "download": {
+    "pdf": {
+      "url": "https://api.hh.ru/resumes/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a001/download/resume.pdf?type=pdf"
+    },
+    "rtf": {
+      "url": "https://api.hh.ru/resumes/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a001/download/resume.rtf?type=rtf"
+    }
+  },
+  "driver_license_types": [],
+  "education": {
+    "additional": [
+      {
+        "id": "2",
+        "name": "Управление отделом продаж",
+        "organization": "Школа примеров",
+        "result": "",
+        "year": 2021
+      }
+    ],
+    "attestation": [],
+    "elementary": [],
+    "level": {
+      "id": "higher",
+      "name": "Высшее"
+    },
+    "primary": [
+      {
+        "id": "1",
+        "name": "Университет примеров",
+        "name_id": null,
+        "organization": "Факультет управления",
+        "organization_id": null,
+        "result": "Маркетинг",
+        "result_id": null,
+        "year": 2009
+      }
+    ]
+  },
+  "employment": {
+    "id": "part",
+    "name": "Частичная занятость"
+  },
+  "employments": [
+    {
+      "id": "part",
+      "name": "Частичная занятость"
+    }
+  ],
+  "experience": [
+    {
+      "area": {
+        "id": "76",
+        "name": "Ростов-на-Дону",
+        "url": "https://api.hh.ru/areas/76"
+      },
+      "company": "  ООО \"Кровля-Демо\"  ",
+      "company_id": null,
+      "company_url": null,
+      "description": "Отдел из 7 менеджеров.\nРост выручки на 30 % за 2023 год.\n\n\nВнедрила CRM и регламент обработки заявок.",
+      "employer": null,
+      "end": null,
+      "id": "1",
+      "industries": [],
+      "industry": null,
+      "position": "Руководитель отдела продаж",
+      "start": "2022-03-01"
+    },
+    {
+      "area": {
+        "id": "76",
+        "name": "Ростов-на-Дону",
+        "url": "https://api.hh.ru/areas/76"
+      },
+      "company": "ООО «Альфа-Стройснаб»",
+      "company_id": null,
+      "company_url": null,
+      "description": "Продажи кровли и фасадов застройщикам. Выполнение плана 112 %, 15 новых клиентов-застройщиков.",
+      "employer": null,
+      "end": "2022-02-01",
+      "id": "2",
+      "industries": [],
+      "industry": null,
+      "position": "Ведущий менеджер по продажам",
+      "start": "2019-06-01"
+    },
+    {
+      "area": null,
+      "company": "ИП Примерный",
+      "company_id": null,
+      "company_url": null,
+      "description": null,
+      "employer": null,
+      "end": "2019-05-01",
+      "id": "3",
+      "industries": [],
+      "industry": null,
+      "position": "Менеджер по продажам",
+      "start": "2018-09-01"
+    },
+    {
+      "area": {
+        "id": "76",
+        "name": "Ростов-на-Дону",
+        "url": "https://api.hh.ru/areas/76"
+      },
+      "company": "ООО «Торговый дом Пример»",
+      "company_id": null,
+      "company_url": null,
+      "description": "  Холодные звонки,  работа с дилерами.  ",
+      "employer": null,
+      "end": "2018-08-01",
+      "id": "4",
+      "industries": [],
+      "industry": null,
+      "position": "Менеджер по работе с клиентами",
+      "start": "2016-9"
+    }
+  ],
+  "experience_group_by_company": [
+    {
+      "duration": 164,
+      "experience_ids": [
+        "1"
+      ]
+    },
+    {
+      "duration": 64,
+      "experience_ids": [
+        "2"
+      ]
+    }
+  ],
+  "favorited": false,
+  "first_name": "Ирина",
+  "gender": {
+    "id": "female",
+    "name": "Женский"
+  },
+  "has_medical_book": true,
+  "has_self_employment": false,
+  "has_vehicle": false,
+  "hidden_fields": [],
+  "id": "d0d0d0d0d0d0d0d0d0d0d0d0d0d0a101",
+  "language": [
+    {
+      "id": "rus",
+      "level": {
+        "id": "l1",
+        "name": "Родной"
+      },
+      "name": "Русский"
+    },
+    {
+      "id": "eng",
+      "level": {
+        "id": "b1",
+        "name": "B1 — Средний"
+      },
+      "name": "Английский"
+    }
+  ],
+  "last_name": "Образцова",
+  "metro": null,
+  "middle_name": null,
+  "negotiations_history": {
+    "url": "https://api.hh.ru/resumes/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a001/negotiations_history"
+  },
+  "owner": {
+    "comments": {
+      "counters": {
+        "total": 0
+      },
+      "url": "https://api.hh.ru/applicant_comments/700001"
+    },
+    "id": "700001"
+  },
+  "paid_services": [],
+  "photo": null,
+  "platform": {
+    "id": "headhunter"
+  },
+  "portfolio": [],
+  "professional_roles": [
+    {
+      "id": "124",
+      "name": "Тестировщик"
+    }
+  ],
+  "real_id": "d0d0d0d0d0d0d0d0d0d0d0d0d0d0a001",
+  "recommendation": [],
+  "relocation": {
+    "area": [],
+    "district": [],
+    "type": {
+      "id": "no_relocation",
+      "name": "не готов к переезду"
+    }
+  },
+  "resume_locale": {
+    "id": "RU",
+    "name": "Русский"
+  },
+  "salary": {
+    "amount": 150000,
+    "currency": "RUR"
+  },
+  "schedule": {
+    "id": "flexible",
+    "name": "Гибкий график"
+  },
+  "schedules": [
+    {
+      "id": "flexible",
+      "name": "Гибкий график"
+    }
+  ],
+  "site": [],
+  "skill_set": [
+    "B2B-продажи",
+    "CRM",
+    "Управление командой",
+    "  1С  ",
+    ""
+  ],
+  "skills": "Строю отделы продаж с нуля.",
+  "title": "Руководитель отдела продаж  ",
+  "total_experience": {
+    "months": 155
+  },
+  "travel_time": {
+    "id": "less_than_hour",
+    "name": "Не более часа"
+  },
+  "updated_at": "2023-05-25T14:22:06+0300",
+  "work_ticket": [
+    {
+      "id": "113",
+      "name": "Россия",
+      "url": "https://api.hh.ru/areas/113"
+    }
+  ]
+}

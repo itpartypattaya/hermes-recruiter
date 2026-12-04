@@ -1,0 +1,15 @@
+{
+  "title": "Руководитель направления логистики",
+  "instructions": "Смотри на направления перевозок и на то, вёл ли кандидат весь цикл поставки сам.",
+  "criteria": [
+    {"id": "logistics_experience", "label": "Опыт работы в логистике", "kind": "knockout", "hint": "Экспедирование, перевозки, ВЭД-логистика."},
+    {"id": "international_logistics", "label": "Международная логистика от 3 лет", "kind": "required", "weight": 30, "hint": ""},
+    {"id": "customs", "label": "Таможенное оформление и ВЭД", "kind": "required", "weight": 20, "hint": ""},
+    {"id": "transport_modes", "label": "Мультимодальные перевозки: море, авиа, ж/д, авто", "kind": "preferred", "weight": 15, "hint": ""},
+    {"id": "team_lead", "label": "Руководство группой или направлением", "kind": "preferred", "weight": 15, "hint": ""},
+    {"id": "foreign_partners", "label": "Работа с перевозчиками и агентами за рубежом", "kind": "preferred", "weight": 10, "hint": ""},
+    {"id": "english", "label": "Английский для деловой переписки", "kind": "preferred", "weight": 10, "hint": ""},
+    {"id": "short_tenure", "label": "Частая смена работы: меньше года на нескольких местах подряд", "kind": "red_flag",
+     "hint": "Считай только по датам в резюме."}
+  ]
+}
