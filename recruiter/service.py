@@ -33,10 +33,11 @@ Approve = Callable[[Draft, str], Awaitable[bool]]
 
 
 def preview_text(draft: Draft) -> str:
-    """What the human approves (Russian: the people who approve are recruiters on hh.ru)."""
+    """What the human approves (Russian: the people who approve are recruiters on hh.ru). The same for every
+    channel; how to answer is added by the channel (a box in the client's form, buttons in Telegram)."""
     p, v = draft.payload, draft.preview
     who = f"{v.get('candidate', '?')}, вакансия «{v.get('vacancy') or '?'}», отклик {p['negotiation_id']}"
-    tail = f"\n\nЧерновик {draft.digest[:8]}. Отметьте «Подтверждаю», чтобы выполнить; иначе ничего не произойдёт."
+    tail = f"\n\nЧерновик {draft.digest[:8]}."
     if draft.kind == MESSAGE:
         return f"Отправить сообщение кандидату — {who}:\n\n{p['text']}{tail}"
     return (f"Сменить стадию отклика — {who}: «{v.get('from_state') or '?'}» → «{v.get('to_state') or p['action']}» "

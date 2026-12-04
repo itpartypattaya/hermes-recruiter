@@ -5,14 +5,16 @@ import os
 import stat
 
 from recruiter.boards.hh import oauth
-from recruiter.core.home import ensure_dir
+from recruiter.core.home import ensure_dir, load_settings
 from recruiter.core.state import NewerSchema, State
 
 OK, WARN, FAIL = "✅", "⚠️", "❌"
 
 
-def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None = None) -> tuple[bool, list[str]]:
-    """confirm_clients — MCP clients the owner enabled for writes (None: not asked, e.g. outside MCP)."""
+def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None = None,
+        settings: dict[str, str] | None = None) -> tuple[bool, list[str]]:
+    """confirm_clients — MCP clients the owner enabled for writes (None: the write channels are not checked);
+    settings — where the Telegram setup is read from (default: RECRUITER_HOME/.env and the environment)."""
     get_me = get_me or oauth.get_me
     lines: list[str] = []
     failed = False
@@ -71,11 +73,20 @@ def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None
                 add(FAIL, f"hh не ответил ({status or oauth.why(body)}): проверьте сеть и повторите")
 
     if confirm_clients is not None:
+        from recruiter.mcp import telegram
+        bot = None
+        try:
+            bot = telegram.from_settings(load_settings(cfg.home) if settings is None else settings, cfg.home)
+        except telegram.SettingsError as e:
+            add(FAIL, f"подтверждение в Telegram настроено с ошибкой: {e} (docs/setup/telegram-confirm.md)")
         if confirm_clients:
             add(OK, f"запись через MCP (с вашим подтверждением в клиенте): {', '.join(sorted(confirm_clients))}")
-        else:
-            add(WARN, "запись через MCP выключена: ни один клиент не включён в RECRUITER_MCP_CONFIRM_CLIENTS "
-                      "(чтение работает; как включить — в README)")
+        if bot is not None:
+            add(OK, f"запись через MCP в остальных клиентах — с подтверждением кнопкой в Telegram (бот id {bot.bot_id}); "
+                    "токен и chat id проверяются при первом подтверждении")
+        elif not confirm_clients:
+            add(WARN, "запись через MCP выключена: ни один клиент не включён в RECRUITER_MCP_CONFIRM_CLIENTS и "
+                      "Telegram-бот не настроен (чтение работает; как включить — в README)")
 
     lines.append("doctor: FAIL" if failed else "doctor: OK")
     return not failed, lines
