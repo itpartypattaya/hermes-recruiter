@@ -1,0 +1,356 @@
+"""The Hermes shell end to end, on a fake Hermes (tests/_fakehermes.py) and the fake hh.
+
+Requirements (plan v0.1.1; Nous catalog rules 11 and 12):
+- A message to a candidate or a change of stage reaches hh only after a person approved that very
+  confirmation in Hermes, and the person saw the candidate, the vacancy and the exact text or stage. A refusal,
+  no answer, YOLO / approvals off (Hermes lets the call through without asking anyone and without the hooks),
+  and a call of the handler that skipped the hook send nothing. One approval sends once; the next
+  confirmation is asked again even after a "session"/"always" answer.
+- A changed text, an expired draft, a draft of another session are refused before anyone is asked.
+- hh is reached only through Hermes's `credentialed_provider_request`, called from the plugin's own file and
+  off the event loop; the shell opens no token file and never calls hh's /token. Not signed in → the answer
+  names `hermes auth add hermes-recruiter:hh`; a temporary refresh failure is not a lost sign-in.
+- Who: in a messaging platform only `allowed_user_ids`, by default only in a direct chat; locally — unless
+  turned off; never in cron, kanban or one-shot runs.
+"""
+import re
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import recruiter.hermes.plugin as P  # noqa: F401 - imported before the fakes, so they do not drop it
+from recruiter.boards.hh import client as C
+from recruiter.boards.hh import oauth
+from recruiter.core.confirm import TTL_SECONDS
+from tests._fakehermes import ROOT, AuthError, FakeHermes
+from tests._fakehh import FakeHH, install
+
+NID = "4000000001"
+TOKEN_URL = "https://api.hh.ru" + "/token"   # never spelled out in .py files: Hermes warns when plugin code names it
+TEXT = "Добрый день! Приглашаем на звонок завтра в 11:00."
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        self.hh = FakeHH()
+        install(self, self.hh)                      # aiohttp replaced: any request outside Hermes would show up
+        self.hermes = FakeHermes(self.hh, self.home)
+        self.hermes.install(self)
+        self.hermes.load()
+        self.now = [1_800_000_000.0]
+
+    def clock(self):
+        """Move the shell's clock (draft lifetime) for the test."""
+        shells = [cb.__self__ for cb in self.hermes.hooks["pre_tool_call"]]
+        for shell in shells:
+            shell.clock = lambda: self.now[0]
+
+    def draft(self, text=TEXT, session="s1"):
+        out = self.hermes.call("hh_message_draft", {"negotiation_id": NID, "text": text}, session)
+        self.assertIn("draft_id", out, out)
+        return out
+
+    def confirm(self, d, session="s1", **change):
+        args = {"draft_id": d["draft_id"], "negotiation_id": d["negotiation_id"], "text": d["text"], **change}
+        return self.hermes.call("hh_message_confirm", args, session)
+
+    def sent(self):
+        return self.hh.chat_writes()
+
+
+class Approval(Base):
+    def test_a_message_goes_out_only_after_a_person_approves_it(self):
+        d = self.draft()
+        self.assertEqual(self.sent(), [])
+        out = self.confirm(d)
+        self.assertTrue(out.get("sent"), out)
+        self.assertEqual(len(self.sent()), 1)
+        self.assertEqual(self.sent()[0][1]["text"], TEXT)
+        self.assertEqual(len(self.hermes.asked), 1)
+        shown = self.hermes.asked[0]
+        self.assertIn(TEXT, shown)
+        self.assertIn(d["candidate"], shown)
+        self.assertIn(d["vacancy"], shown)
+
+    def test_a_refusal_or_no_answer_sends_nothing_and_the_draft_stays(self):
+        d = self.draft()
+        for answer in ("deny", "timeout", "cancelled", "notify_failed"):
+            with self.subTest(answer=answer):
+                self.hermes.human = answer
+                out = self.confirm(d)
+                self.assertIn("blocked", out)
+                self.assertEqual(self.sent(), [])
+        self.hermes.human = "once"
+        self.assertTrue(self.confirm(d).get("sent"))
+        self.assertEqual(len(self.sent()), 1)
+
+    def test_yolo_or_approvals_off_send_nothing(self):
+        d = self.draft()
+        self.hermes.yolo = True
+        out = self.confirm(d)
+        self.assertEqual(self.hermes.asked, [])
+        self.assertIn("did not get a person's approval", out.get("error", ""))
+        self.assertEqual(self.sent(), [])
+
+    def test_a_handler_call_that_skipped_the_hook_sends_nothing(self):
+        d = self.draft()
+        out = self.hermes.dispatch("hh_message_confirm",
+                                   {"draft_id": d["draft_id"], "negotiation_id": NID, "text": d["text"]})
+        self.assertIn("did not get a person's approval", out.get("error", ""))
+        self.assertEqual(self.sent(), [])
+        self.assertTrue(self.confirm(d).get("sent"))        # the draft was not used up by the refused call
+
+    def test_one_approval_sends_once(self):
+        d = self.draft()
+        self.assertTrue(self.confirm(d).get("sent"))
+        again = self.hermes.dispatch("hh_message_confirm",
+                                     {"draft_id": d["draft_id"], "negotiation_id": NID, "text": d["text"]})
+        self.assertIn("error", again)
+        self.assertIn("blocked", self.confirm(d))           # used: refused before anyone is asked
+        self.assertEqual(len(self.sent()), 1)
+
+    def test_a_saved_answer_does_not_cover_the_next_confirmation(self):
+        self.hh.fail_next[("POST", r"/common/chats/7001/messages")] = (
+            403, {"request_id": "r", "errors": [{"type": "negotiations", "value": "chat_archived"}]})
+        d = self.draft()
+        self.hermes.human = "session"
+        first = self.confirm(d)
+        self.assertIn("403", first.get("error", ""))          # hh refused: the draft goes back to pending
+        self.hermes.human = "once"
+        second = self.confirm(d)
+        self.assertEqual(len(self.hermes.asked), 2)            # the person was asked again
+        self.assertTrue(second.get("sent"), second)
+        self.assertEqual(len(self.sent()), 2)                  # attempts: the refused one and the retry
+        self.assertEqual([m["text"] for m in self.hh.chats[7001]], [TEXT])   # delivered: one
+
+    def test_stage_change_waits_for_a_person_too(self):
+        d = self.hermes.call("hh_stage_draft", {"negotiation_id": NID, "action": "consider"})
+        self.assertIn("draft_id", d, d)
+        args = {"draft_id": d["draft_id"], "negotiation_id": NID, "action": "consider"}
+        self.hermes.human = "deny"
+        self.assertIn("blocked", self.hermes.call("hh_stage_confirm", args))
+        self.assertEqual([w for w in self.hh.writes if w[0] == "PUT"], [])
+        self.hermes.human = "once"
+        out = self.hermes.call("hh_stage_confirm", args)
+        self.assertTrue(out.get("done"), out)
+        self.assertEqual([w[1] for w in self.hh.writes if w[0] == "PUT"], [f"/negotiations/consider/{NID}"])
+        self.assertIn("Кандидат это увидит", self.hermes.asked[-1])
+
+    def test_a_changed_text_is_refused_before_anyone_is_asked(self):
+        d = self.draft()
+        out = self.confirm(d, text=TEXT + " И ещё одно.")
+        self.assertIn("does not match the draft", out.get("blocked", ""))
+        self.assertEqual(self.hermes.asked, [])
+        self.assertEqual(self.sent(), [])
+
+    def test_an_expired_draft_is_refused_before_anyone_is_asked(self):
+        self.clock()
+        d = self.draft()
+        self.now[0] += TTL_SECONDS + 1
+        out = self.confirm(d)
+        self.assertIn("older than", out.get("blocked", ""))
+        self.assertEqual(self.hermes.asked, [])
+        self.assertEqual(self.sent(), [])
+
+    def test_a_draft_of_another_session_is_refused(self):
+        d = self.draft(session="s1")
+        out = self.confirm(d, session="s2")
+        self.assertIn("another session", out.get("blocked", ""))
+        self.assertEqual(self.hermes.asked, [])
+        self.assertEqual(self.sent(), [])
+
+
+class SignInThroughHermes(Base):
+    def test_requests_go_through_hermes_with_hh_settings_and_paging(self):
+        out = self.hermes.call("hh_responses", {"vacancy_id": "900000101", "page": 2, "per_page": 5})
+        self.assertIn("items", out, out)
+        request = self.hermes.requests[-1]
+        self.assertEqual(request["path"], "/negotiations/response")
+        self.assertEqual(request["params"], {"vacancy_id": "900000101", "page": "2", "per_page": "5"})
+        self.assertEqual(request["headers"].get("HH-User-Agent"), self.hermes.secrets["HH_USER_AGENT"])
+        self.assertNotIn("Authorization", request["headers"])        # the token is Hermes's to attach
+
+    def test_no_token_file_and_no_token_endpoint_in_the_shell(self):
+        def forbidden(*a, **k):
+            raise AssertionError("the Hermes shell must not touch the token file or hh's /token")
+        with mock.patch.object(C.TokenFile, "send", forbidden), mock.patch.object(oauth, "read_tokens", forbidden), \
+                mock.patch.object(oauth, "save_tokens", forbidden), mock.patch.object(oauth, "post_token", forbidden):
+            self.assertIn("items", self.hermes.call("hh_vacancies", {}))
+            self.assertTrue(self.confirm(self.draft()).get("sent"))
+            self.hermes.call("recruiter_doctor", {})
+        self.assertEqual(self.hh.token_calls, [])
+        data = self.home / "plugin-data" / "hermes-recruiter"
+        self.assertEqual(sorted(p.name for p in data.iterdir() if "token" in p.name), [])
+        code = [ROOT / "__init__.py", *sorted((ROOT / "recruiter" / "hermes").glob("*.py"))]
+        for path in code:
+            text = path.read_text(encoding="utf-8")
+            for name in ("TokenFile", "tokens_file", "read_tokens", "save_tokens", "post_token", "hh_tokens",
+                         "/token"):
+                self.assertFalse(name in text, f"{path.name} names {name}")
+
+    def test_not_signed_in_tells_how_to_sign_in(self):
+        self.hermes.signed_in = False
+        out = self.hermes.call("hh_vacancies", {})
+        self.assertIn("hermes auth add hermes-recruiter:hh", out.get("error", ""))
+
+    def test_a_temporary_refresh_failure_is_not_a_lost_sign_in(self):
+        self.hermes.sign_in_error = AuthError("hh: the token endpoint failed with HTTP 503.", code="oauth_refresh_failed")
+        out = self.hermes.call("hh_vacancies", {})
+        self.assertIn("try again", out.get("error", ""))
+        self.assertNotIn("hermes auth add", out.get("error", ""))
+
+    def test_a_rejected_app_names_the_settings_and_the_sign_in(self):
+        self.hermes.sign_in_error = AuthError("hh: refused", code="invalid_client")
+        out = self.hermes.call("hh_vacancies", {})
+        self.assertIn("invalid_client", out.get("error", ""))
+        self.assertIn("hermes auth add hermes-recruiter:hh", out.get("error", ""))
+
+    def test_no_user_agent_is_explained(self):
+        del self.hermes.secrets["HH_USER_AGENT"]
+        out = self.hermes.call("hh_vacancies", {})
+        self.assertIn("HH_USER_AGENT", out.get("error", ""))
+        self.assertEqual(self.hermes.requests, [])
+
+
+class WhoMayUse(Base):
+    def gateway(self, actor="111", chat_type="dm", platform="telegram"):
+        self.hermes.policy_source = ""
+        self.hermes.session_env = {"HERMES_SESSION_PLATFORM": platform, "HERMES_SESSION_CHAT_TYPE": chat_type,
+                                   "HERMES_SESSION_ACTOR_ID": actor}
+
+    def assert_refused(self, why):
+        out = self.hermes.call("hh_vacancies", {})
+        self.assertIn(why, out.get("error", ""), out)
+        self.assertEqual(self.hermes.requests, [])
+
+    def test_a_person_not_in_the_allowlist_gets_nothing(self):
+        self.gateway(actor="555")
+        self.hermes.settings = {"allowed_user_ids": ["telegram:111"]}
+        self.assert_refused("allowed_user_ids")
+
+    def test_an_empty_allowlist_lets_nobody_in_from_a_messaging_platform(self):
+        self.gateway()
+        self.assert_refused("allowed_user_ids")
+
+    def test_an_allowed_person_in_a_direct_chat_works_and_in_a_group_does_not(self):
+        self.gateway()
+        self.hermes.settings = {"allowed_user_ids": ["telegram:111"]}
+        self.assertIn("items", self.hermes.call("hh_vacancies", {}))
+        self.gateway(chat_type="group")
+        self.hermes.requests.clear()
+        self.assert_refused("dm_only")
+        self.hermes.settings["dm_only"] = False
+        self.assertIn("items", self.hermes.call("hh_vacancies", {}))
+
+    def test_the_same_id_on_another_platform_is_another_person(self):
+        self.gateway(platform="discord")
+        self.hermes.settings = {"allowed_user_ids": ["telegram:111"]}
+        self.assert_refused("allowed_user_ids")
+
+    def test_settings_of_a_wrong_shape_let_nobody_in(self):
+        self.gateway()
+        for value in ([111], "111", {"telegram": "111"}, [["telegram:111"]]):
+            with self.subTest(value=value):
+                self.hermes.settings = {"allowed_user_ids": value}
+                self.assert_refused("allowed_user_ids")
+        self.hermes.settings = {"allowed_user_ids": ["telegram:111"], "dm_only": "false"}
+        self.gateway(chat_type="group")
+        self.assert_refused("dm_only")                         # only a real boolean widens access
+
+    def test_unattended_runs_never_use_the_tools(self):
+        for source, why in (("kanban", "kanban"), ("oneshot", "interactive"), ("tool", "interactive"),
+                            ("", "interactive")):
+            with self.subTest(source=source):
+                self.hermes.policy_source = source
+                self.assert_refused(why)
+        self.hermes.policy_source = "cli"
+        self.hermes.session_env = {"HERMES_CRON_SESSION": "1"}
+        self.assert_refused("scheduled")
+
+    def test_local_sessions_work_unless_turned_off(self):
+        for source in ("cli", "tui", "gui", "acp"):
+            with self.subTest(source=source):
+                self.hermes.policy_source = source
+                self.assertIn("items", self.hermes.call("hh_vacancies", {}))
+        self.hermes.settings = {"allow_local_sessions": False}
+        self.hermes.requests.clear()
+        self.assert_refused("allow_local_sessions")
+
+    def test_a_confirmation_from_a_person_not_allowed_is_blocked_before_anyone_is_asked(self):
+        d = self.draft()
+        self.gateway(actor="555")
+        self.hermes.settings = {"allowed_user_ids": ["telegram:111"]}
+        out = self.confirm(d)
+        self.assertIn("allowed_user_ids", out.get("blocked", ""))
+        self.assertEqual(self.hermes.asked, [])
+        self.assertEqual(self.sent(), [])
+
+
+class Doctor(Base):
+    def test_ready_setup(self):
+        out = self.hermes.call("recruiter_doctor", {})
+        self.assertTrue(out.endswith("doctor: OK"), out)
+        self.assertIn("id 900001", out)
+
+    def test_missing_settings_and_sign_in_are_reported_without_values(self):
+        self.hermes.secrets = {"HH_USER_AGENT": "test-agent/1.0 (dev@example.com)"}
+        self.hermes.signed_in = False
+        out = self.hermes.call("recruiter_doctor", {})
+        self.assertTrue(out.endswith("doctor: FAIL"), out)
+        self.assertIn("HH_CLIENT_ID, HH_CLIENT_SECRET", out)
+        self.assertIn("hermes auth add hermes-recruiter:hh", out)
+
+    def test_values_never_reach_the_output(self):
+        self.hermes.secrets["HH_CLIENT_SECRET"] = "SECRET-VALUE-42"
+        self.assertNotIn("SECRET-VALUE-42", self.hermes.call("recruiter_doctor", {}))
+
+
+class Manifest(unittest.TestCase):
+    """plugin.yaml must say what the plugin does (catalog rules 6, 11, 14); the shell has no YAML parser, so the
+    few keys checked here are read line by line."""
+
+    text = (ROOT / "plugin.yaml").read_text(encoding="utf-8")
+
+    def items(self, key: str) -> list[str]:
+        block = re.search(rf"^{key}:\n((?:  - .*\n)+)", self.text, re.MULTILINE)
+        return [line.strip()[2:] for line in block.group(1).splitlines()] if block else []
+
+    def test_declared_tools_and_hooks_are_what_register_registers(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        hermes = FakeHermes(FakeHH(), Path(tmp.name))
+        hermes.install(self)
+        hermes.load()
+        self.assertEqual(sorted(self.items("provides_tools")), sorted(hermes.tools))
+        self.assertEqual(sorted(self.items("provides_hooks")), sorted(hermes.hooks))
+
+    def test_oauth_entry_is_hermes_owned_and_refreshes_at_expiry(self):
+        entry = self.text.split("\noauth:\n", 1)[1].split("\nconfig_schema:", 1)[0]
+        for line in ("id: hh", f"token_url: {TOKEN_URL}", "hosts: [api.hh.ru]",
+                     "client_id_env: HH_CLIENT_ID", "client_secret_env: HH_CLIENT_SECRET", "refresh_margin_seconds: 0",
+                     "redirect_port: 18765"):
+            self.assertIn(line, entry)
+        env = self.text.split("\noptional_env:\n", 1)[1].split("\noauth:", 1)[0]
+        for name in ("HH_CLIENT_ID", "HH_CLIENT_SECRET", "HH_USER_AGENT", "HH_EMPLOYER_ID"):
+            self.assertIn(f"- name: {name}\n", env)
+
+    def test_versions_agree(self):
+        import recruiter
+        version = re.search(r"^version: (\S+)$", self.text, re.MULTILINE).group(1)
+        pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertEqual(version, recruiter.__version__)
+        self.assertIn(f'version = "{version}"', pyproject)
+
+    def test_plugin_code_never_names_the_token_url(self):
+        for path in ROOT.rglob("*.py"):
+            if any(part.startswith(".") for part in path.relative_to(ROOT).parts):
+                continue
+            self.assertFalse(TOKEN_URL in path.read_text(encoding="utf-8"), path)
+
+
+if __name__ == "__main__":
+    unittest.main()

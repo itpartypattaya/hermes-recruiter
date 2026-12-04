@@ -18,6 +18,34 @@
   numbers must all be found there; a fact glued from two jobs is removed.
 - Quote grounding (`recruiter.core.grounding`) tolerant to formatting, never to invented words or cut numbers.
 
+### Hermes plugin
+
+- The recruiter tools as a Hermes plugin (`plugin.yaml` manifest v2 and `__init__.py` at the repo root, code in
+  `recruiter.hermes`): the same reads and draft → confirm pairs as the MCP server.
+- Sign-in to hh through Hermes only: the `oauth:` entry `hh` (`hermes auth add hermes-recruiter:hh`, redirect
+  `http://127.0.0.1:18765/callback`, `refresh_margin_seconds: 0`), requests through `credentialed_provider_request`,
+  settings through `agent.secret_scope.get_secret`. The plugin has no token file and never refreshes a token.
+- Confirmation through Hermes's approval: the `pre_tool_call` hook sends `*_confirm` to the human-approval gate
+  with a preview of the stored draft, a rule key unique to each call; `post_approval_response` records the
+  answer; the tool acts only on that evidence, once. YOLO, approvals off, unattended runs and calls that skip
+  the hook change nothing on hh.
+- Access: `allowed_user_ids` (`"<platform>:<id>"`) and `dm_only` in messaging platforms, `allow_local_sessions`
+  for CLI, TUI, Desktop and ACP; never in cron, kanban or one-shot runs.
+- Setup guide `docs/setup/hermes.md` (Russian); tests on a fake Hermes.
+
+### Confirmation in Telegram (plan step v0.1.2)
+
+- MCP clients without an enabled form elicitation can confirm writes through the owner's own Telegram bot
+  (`RECRUITER_TELEGRAM_BOT_TOKEN`, `RECRUITER_TELEGRAM_CHAT_ID`; `docs/setup/telegram-confirm.md`). The server
+  sends the preview with ✅/❌ to the owner's private chat and acts only on a press it fetched itself
+  (`getUpdates`): from the owner, in that chat, on that message, carrying the one-time id of the confirmation and
+  the start of the draft digest, first answer only, before the draft expires.
+- Channel order: form elicitation of an enabled client → Telegram → read-only; a decline, cancel or timeout ends
+  the attempt in the channel that was asked.
+- One reader per bot: the bot is polled only while a confirmation waits, under an inter-process lock; while it is
+  held, another confirmation that needs the bot is refused at once. A 409 from Telegram stops the attempt.
+- `doctor` reports the Telegram setup; the preview text no longer carries the form's instruction (the form adds it).
+
 ## 0.1.0 — unreleased
 
 First release: the core package, hh.ru and the MCP server.
@@ -38,16 +66,3 @@ First release: the core package, hh.ru and the MCP server.
   confirmations; refusals reach the model with hh's error codes.
 - Vacancy drafts and publication on hh are off.
 - Setup guide (`docs/setup/hh.md`, Russian) and the `recruiter-setup` agent skill (`skills install`).
-
-### Confirmation in Telegram (plan step v0.1.2)
-
-- MCP clients without an enabled form elicitation can confirm writes through the owner's own Telegram bot
-  (`RECRUITER_TELEGRAM_BOT_TOKEN`, `RECRUITER_TELEGRAM_CHAT_ID`; `docs/setup/telegram-confirm.md`). The server
-  sends the preview with ✅/❌ to the owner's private chat and acts only on a press it fetched itself
-  (`getUpdates`): from the owner, in that chat, on that message, carrying the one-time id of the confirmation and
-  the start of the draft digest, first answer only, before the draft expires.
-- Channel order: form elicitation of an enabled client → Telegram → read-only; a decline, cancel or timeout ends
-  the attempt in the channel that was asked.
-- One reader per bot: the bot is polled only while a confirmation waits, under an inter-process lock; while it is
-  held, another confirmation that needs the bot is refused at once. A 409 from Telegram stops the attempt.
-- `doctor` reports the Telegram setup; the preview text no longer carries the form's instruction (the form adds it).
