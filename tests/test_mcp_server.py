@@ -24,8 +24,9 @@ SETTINGS = {"HH_CLIENT_ID": "cid", "HH_CLIENT_SECRET": "csecret", "HH_USER_AGENT
 READS = {"hh_vacancies", "hh_response_collections", "hh_responses", "hh_response", "hh_resume",
          "hh_dictionaries", "hh_message_draft", "hh_stage_draft", "recruiter_doctor", "recruiter_setup_guide",
          "recruiter_card", "recruiter_card_prepare", "recruiter_fit_prepare", "recruiter_pair_prepare",
-         "recruiter_summary_prepare", "recruiter_submit"}
-LOCAL_WRITES = {"hh_resume_pdf", "recruiter_card_save"}         # writes nothing a candidate sees
+         "recruiter_summary_prepare", "recruiter_score_queue", "recruiter_matrix", "recruiter_shortlist"}
+# write nothing a candidate sees: a PDF, a criteria card, the kept score of a response
+LOCAL_WRITES = {"hh_resume_pdf", "recruiter_card_save", "recruiter_submit"}
 WRITES = {"hh_message_confirm", "hh_stage_confirm"}
 
 

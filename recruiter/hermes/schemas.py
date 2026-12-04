@@ -143,8 +143,10 @@ RECRUITER_FIT = _tool(
     "recruiter_fit",
     "Assess a resume against the saved criteria card of the vacancy: every criterion with its status and quotes, "
     "knock-outs, red flags and a score computed by the program (none when the resume covers under half of the "
-    "weight)." + _MODEL_NOTE + _UNTRUSTED,
-    {"vacancy_id": _VACANCY, "resume_id": _RESUME}, ("vacancy_id", "resume_id"))
+    "weight). Pass negotiation_id (an hh response: its resume and vacancy are used, and the score is kept for "
+    "recruiter_matrix), or vacancy_id and resume_id." + _MODEL_NOTE + _UNTRUSTED,
+    {"negotiation_id": {"type": "string", "description": "hh response id (from hh_responses)."},
+     "vacancy_id": _VACANCY, "resume_id": _RESUME})
 
 RECRUITER_COMPARE = _tool(
     "recruiter_compare",
@@ -157,8 +159,46 @@ RECRUITER_SUMMARY = _tool(
     "vacancy's criteria card when vacancy_id is given." + _MODEL_NOTE + _UNTRUSTED,
     {"resume_id": _RESUME, "vacancy_id": _VACANCY}, ("resume_id",))
 
+RECRUITER_SCORE_RESPONSES = _tool(
+    "recruiter_score_responses",
+    "Score the responses to a vacancy not yet scored under the latest version of its criteria card, a few per call "
+    "(3 by default, up to 5; no new one after 15 minutes), each like recruiter_fit; every score is kept. Returns "
+    "the scored, the failed (resume gone from hh, no usable answer: not retried unless retry_failed) and how many "
+    "still wait — call again for them, then show recruiter_matrix. Each response takes up to a few minutes."
+    + _UNTRUSTED,
+    {"vacancy_id": _VACANCY,
+     "collection": {"type": "string", "description": "hh collection of responses (hh_response_collections); "
+                                                     "default response."},
+     "limit": {"type": "integer", "description": "Responses to score in this call, 1–5; default 3."},
+     "retry_failed": {"type": "boolean", "description": "Try the failed ones again."}},
+    ("vacancy_id",))
+
+RECRUITER_MATRIX = _tool(
+    "recruiter_matrix",
+    "The kept scores of a vacancy's responses as a table «candidates × criteria» of one card version (the latest "
+    "by default), plus the responses that failed and those scored only under an older card version. Show the "
+    "human the table as it is.",
+    {"vacancy_id": _VACANCY,
+     "sort": {"type": "string", "enum": ["score", "date", "experience", "age"],
+              "description": "score (default: without a score after, knock-outs last), response date, experience, "
+                             "age (shown only when sorting by it)."},
+     "order": {"type": "string", "enum": ["asc", "desc"], "description": "Default: desc, but asc for age."},
+     "card_version": {"type": "integer", "description": "A past card version; default the latest."}},
+    ("vacancy_id",))
+
+RECRUITER_SHORTLIST = _tool(
+    "recruiter_shortlist",
+    "The shortlist document (Markdown) of a vacancy from the kept scores: the responses named in negotiation_ids, "
+    "in that order, or the top by score without knock-outs (5 by default) — criteria with explanations, verdict, "
+    "interview questions. No contacts and no age.",
+    {"vacancy_id": _VACANCY,
+     "negotiation_ids": {"type": "array", "items": {"type": "string"}, "description": "hh response ids, in order."},
+     "top": {"type": "integer", "description": "How many of the best to take when no ids are given; default 5."},
+     "card_version": {"type": "integer", "description": "A past card version; default the latest."}},
+    ("vacancy_id",))
+
 ASSESS = (RECRUITER_CARD, RECRUITER_CARD_SAVE, RECRUITER_CARD_DRAFT, RECRUITER_FIT, RECRUITER_COMPARE,
-          RECRUITER_SUMMARY)
+          RECRUITER_SUMMARY, RECRUITER_SCORE_RESPONSES, RECRUITER_MATRIX, RECRUITER_SHORTLIST)
 
 ALL = (HH_VACANCIES, HH_RESPONSE_COLLECTIONS, HH_RESPONSES, HH_RESPONSE, HH_RESUME, HH_RESUME_PDF, HH_DICTIONARIES,
        HH_MESSAGE_DRAFT, HH_MESSAGE_CONFIRM, HH_STAGE_DRAFT, HH_STAGE_CONFIRM, RECRUITER_DOCTOR, RECRUITER_SETUP_GUIDE,

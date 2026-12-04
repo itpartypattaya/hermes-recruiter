@@ -44,6 +44,11 @@ AUX_TASK = "recruiter_assess"
 AUX_TIMEOUT = 240           # seconds: a fit answer is a long JSON; Hermes's default for a task is 60
 
 
+
+def _version(value) -> int | None:
+    """A card version the model passed: an integer, or none for the latest."""
+    return int(value) if value not in (None, "") else None
+
 class ModelError(RuntimeError):
     """The model of the assessment task did not answer, or answered twice with nothing the program could use."""
 
@@ -238,12 +243,27 @@ class Shell:
             vacancy = str(args.get("vacancy_id") or "")
             if name == "recruiter_card":
                 version = args.get("version")
-                return await a.card(vacancy, int(version) if version not in (None, "") else None)
+                return await a.card(vacancy, _version(version))
             if name == "recruiter_card_save":
                 return await a.card_save(vacancy, args.get("card"), args.get("edits"), args.get("note"))
+            if name == "recruiter_matrix":
+                return await a.matrix(vacancy, args.get("sort") or "score", args.get("order"),
+                                      _version(args.get("card_version")))
+            if name == "recruiter_shortlist":
+                ids = args.get("negotiation_ids")
+                return await a.shortlist(vacancy, [str(i) for i in ids] if isinstance(ids, list) else None,
+                                         args.get("top"), _version(args.get("card_version")))
+            if name == "recruiter_score_responses":
+                try:
+                    return await a.score_pass(vacancy, self.generate("fit"), str(args.get("collection") or "response"),
+                                              args.get("limit"), bool(args.get("retry_failed")))
+                except ModelError as exc:
+                    raise ModelError(f"{exc} The scores made before this stay kept; call again to go on.") from None
+            by_response = name == "recruiter_fit" and args.get("negotiation_id") not in (None, "")
             kind, required, optional = {
                 "recruiter_card_draft": ("card", ("vacancy_id",), ("template",)),
-                "recruiter_fit": ("fit", ("vacancy_id", "resume_id"), ()),
+                "recruiter_fit": (("fit", ("negotiation_id",), ("vacancy_id", "resume_id")) if by_response else
+                                  ("fit", ("vacancy_id", "resume_id"), ())),
                 "recruiter_compare": ("pair", ("resume_a_id", "resume_b_id"), ()),
                 "recruiter_summary": ("summary", ("resume_id",), ("vacancy_id",))}[name]
             missing = [f for f in required if args.get(f) in (None, "")]

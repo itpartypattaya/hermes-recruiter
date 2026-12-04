@@ -35,12 +35,14 @@ REPORT_CLAIM = ("Инструмент скрининга: балл, покрыт
                 "найденным в резюме цитатам; объяснения и находки — модели. Решение всегда за рекрутером.")
 
 
-def prepare_fit(stored: StoredCard, resume: Source, vacancy: Source | None = None) -> Prepared:
-    """A task for the model: judge the resume against the card (the vacancy text, when given, is context)."""
+def prepare_fit(stored: StoredCard, resume: Source, vacancy: Source | None = None,
+                negotiation: str | None = None) -> Prepared:
+    """A task for the model: judge the resume against the card (the vacancy text, when given, is context).
+    negotiation: the hh response this resume came with; the score of such a task is kept."""
     if resume.role != "resume" or (vacancy is not None and vacancy.role != "vacancy"):
         raise Rejected("wrong_task", "a fit needs a source with the role resume and, optionally, one with vacancy")
     sources = [resume] + ([vacancy] if vacancy else [])
-    task = new_task("fit", C.template_version(PROMPT), sources, stored.ref)
+    task = new_task("fit", C.template_version(PROMPT), sources, stored.ref, negotiation)
     card = stored.card
     card_json = json.dumps([{"criterion_id": c.id, "label": c.label, "kind": c.kind, "hint": c.hint}
                             for c in card.criteria], ensure_ascii=False, indent=2)

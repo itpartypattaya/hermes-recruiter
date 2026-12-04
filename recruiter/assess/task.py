@@ -26,15 +26,16 @@ class Task:
     prompt_version: str
     sources: dict                 # role → {"ref": ..., "digest": sha256 of the text}
     card: dict | None = None      # {"vacancy": ..., "version": ..., "digest": ...} for a fit or a summary
+    negotiation: str | None = None  # the hh response a fit scores: its score is kept (recruiter.assess.scoring)
 
     def to_dict(self) -> dict:
         return {"id": self.id, "kind": self.kind, "prompt_version": self.prompt_version, "sources": self.sources,
-                "card": self.card}
+                "card": self.card, "negotiation": self.negotiation}
 
     @classmethod
     def from_dict(cls, data: dict) -> Task:
         return cls(id=data["id"], kind=data["kind"], prompt_version=data["prompt_version"], sources=data["sources"],
-                   card=data.get("card"))
+                   card=data.get("card"), negotiation=data.get("negotiation"))
 
 
 @dataclass(frozen=True)
@@ -43,9 +44,12 @@ class Prepared:
     prompt: str
 
 
-def new_task(kind: str, prompt_version: str, sources: list[Source], card: dict | None = None) -> Task:
+def new_task(kind: str, prompt_version: str, sources: list[Source], card: dict | None = None,
+             negotiation: str | None = None) -> Task:
     body = {"kind": kind, "prompt_version": prompt_version, "card": card,
             "sources": {s.role: {"ref": s.ref, "digest": s.digest} for s in sources}}
+    if negotiation is not None:      # a task bound to a response is another task than the same resume alone
+        body["negotiation"] = negotiation
     canonical = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return Task(id=hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24], **body)
 

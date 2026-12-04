@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Scoring responses, the matrix and the shortlist
+
+- A fit made for an hh response (`negotiation_id`) takes the resume and the vacancy from the response, never from
+  ids the model passes, and its score is kept locally under the employer account and the card version (SQLite
+  schema 4): the statuses of the criteria, the model's explanations, verdict and interview questions, without
+  quotes from the resume; the name, response date, experience and age as hh shows them, for sorting. Rows older
+  than 180 days are deleted.
+- «Not yet scored» means no score under the card's latest version: a second pass asks the model nothing again;
+  after the card changes every response waits again. The whole hh list is read, page by page; a response listed
+  on two pages counts once.
+- A response whose resume hh no longer gives (403/404), or that the model twice failed to answer, is kept as
+  failed and skipped until a retry is asked. An hh limit (429) stops a pass without marking anyone.
+- MCP: `recruiter_score_queue`; `recruiter_fit_prepare` takes `negotiation_id`; `recruiter_submit` keeps the
+  score (now a local write: `readOnlyHint` false). Hermes: `recruiter_score_responses` (3 per call by default, up
+  to 5; no new candidate after 15 minutes, as the gateway ends a turn after 30 minutes without activity);
+  `recruiter_fit` takes `negotiation_id`.
+- Both: `recruiter_matrix` (candidates × criteria of one card version; by score with the unscored after and
+  knock-outs last, by response date, experience or age; age shown only when sorting by it; failed responses and
+  those scored only under an older card listed apart) and `recruiter_shortlist` (Markdown: the chosen responses
+  or the top by score without knock-outs; criteria with explanations, verdict, interview questions; no contacts,
+  no age). A branded PDF/DOCX comes with the resume renderer of v0.2.
+
 ### Candidate assessment in the MCP server and the Hermes plugin
 
 - MCP: `recruiter_card` and `recruiter_card_save` (the card as you set it, whole or by edits, every change a

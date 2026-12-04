@@ -42,6 +42,7 @@ class FakeHH:
         self.negotiations = {nid: fixture(f"negotiation_{nid}.json") for nid in ("4000000001", "4000000002", "4000000003")}
         self.resumes = {R1: fixture("resume_full.json"), R3: fixture("resume_hidden_names.json")}
         self.vacancies = {"900000101": fixture("vacancy_900000101.json")}
+        self.response_list = fixture("negotiations_response.json")   # the collection, paged like hh by page/per_page
         self.chats: dict[int, list[dict]] = {7001: [], 7003: []}
         self.calls: list[tuple[str, str]] = []          # every request but /token: (method, path)
         self.writes: list[tuple[str, str, object]] = []  # POST/PUT/DELETE: (method, path, body)
@@ -81,7 +82,7 @@ class FakeHH:
         if method == "GET" and path == "/negotiations":
             return 200, fixture("negotiations_collections.json")
         if method == "GET" and path == "/negotiations/response":
-            return 200, fixture("negotiations_response.json")
+            return 200, self.response_page(params)
         m = re.fullmatch(r"/negotiations/(\d+)", path)
         if method == "GET" and m:
             neg = self.negotiations.get(m.group(1))
@@ -105,6 +106,14 @@ class FakeHH:
         if method == "PUT" and m:
             return self.run_action(m.group(1), m.group(2))
         return 404, {"request_id": "req-404", "errors": [{"type": "not_found"}]}
+
+    def response_page(self, params: dict) -> dict:
+        per_page, page = int(params.get("per_page", 20)), int(params.get("page", 0))   # hh's default page is 20
+        items = self.response_list["items"]
+        out = {k: copy.deepcopy(v) for k, v in self.response_list.items() if k != "items"}
+        out.update(found=len(items), page=page, per_page=per_page, pages=-(-len(items) // per_page),
+                   items=copy.deepcopy(items[page * per_page:(page + 1) * per_page]))
+        return out
 
     def post_chat(self, chat_id: int, body):
         chat = self.chats.get(chat_id)

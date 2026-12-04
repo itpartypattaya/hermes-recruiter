@@ -6,7 +6,9 @@ human accepted the server's own question — in the client, if the owner enabled
 Telegram bot, if it is set up (recruiter.mcp.approval, recruiter.mcp.telegram); otherwise the server is read-only.
 
 Assessment (criteria cards, fit, comparison, summary) uses the harness's own model: `recruiter_*_prepare` gives
-it a task, `recruiter_submit` checks its answer and computes the score (recruiter.assess.service).
+it a task, `recruiter_submit` checks its answer and computes the score (recruiter.assess.service). A fit made for an
+hh response keeps its score locally: `recruiter_score_queue` lists the responses still to score, `recruiter_matrix`
+and `recruiter_shortlist` show the kept scores.
 """
 
 import asyncio
@@ -20,6 +22,7 @@ from mcp.types import ToolAnnotations
 from recruiter import __version__, doctor
 from recruiter.assess import Rejected
 from recruiter.assess.service import Assessments
+from recruiter.assess.scoring import ScoreError
 from recruiter.assess.service import explain as explain_rejected
 from recruiter.boards.hh import client as hh
 from recruiter.boards.hh.oauth import HHConfig
@@ -47,7 +50,11 @@ recruiter_card_prepare drafts one from the vacancy for the human to correct). re
 recruiter_pair_prepare and recruiter_summary_prepare give you a task: answer its prompt yourself with the JSON
 it asks for and pass it to recruiter_submit with the task_id. The program checks every quote against the resume
 and computes the score itself; show the human the report it returns. Age, gender, photo, family status and
-nationality are never criteria."""
+nationality are never criteria.
+
+Scoring responses: recruiter_score_queue lists the responses to a vacancy not yet scored under its card; for each,
+recruiter_fit_prepare with its negotiation_id, answer, recruiter_submit — the score is kept. recruiter_matrix shows
+the candidates × criteria table, sorted as the human asks; recruiter_shortlist writes the shortlist document."""
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
 LOCAL = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
@@ -58,7 +65,7 @@ WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint
 # Refusals the model must read to act on (wrong draft, hh limit, sign-in lost): their text is safe by
 # construction (no tokens, only hh codes). Anything else stays a generic "Error executing tool".
 EXPLAINED = (ConfirmError, Refused, hh.HHError, hh.HHAuthError, hh.NoChatError, hh.StageActionError,
-             hh.UnsafeId, hh.UnsafeURL, hh.VacancyWritesDisabled, LockTimeout, NewerSchema, CardError)
+             hh.UnsafeId, hh.UnsafeURL, hh.VacancyWritesDisabled, LockTimeout, NewerSchema, CardError, ScoreError)
 
 
 async def explained(coro):
@@ -200,10 +207,14 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         return await explained(assessing("prepare", "card", vacancy_id=vacancy_id, template=template))
 
     @server.tool(annotations=READ)
-    async def recruiter_fit_prepare(vacancy_id: str, resume_id: str) -> dict:
+    async def recruiter_fit_prepare(negotiation_id: str | None = None, vacancy_id: str | None = None,
+                                    resume_id: str | None = None) -> dict:
         """A task for you: judge a resume against the saved criteria card of the vacancy, criterion by criterion,
-        with verbatim quotes. Answer the prompt and pass the JSON to recruiter_submit."""
-        return await explained(assessing("prepare", "fit", vacancy_id=vacancy_id, resume_id=resume_id))
+        with verbatim quotes. Pass negotiation_id (an hh response: its resume and vacancy are used, and the score is
+        kept for recruiter_matrix), or vacancy_id and resume_id. Answer the prompt and pass the JSON to
+        recruiter_submit."""
+        return await explained(assessing("prepare", "fit", negotiation_id=negotiation_id, vacancy_id=vacancy_id,
+                                         resume_id=resume_id))
 
     @server.tool(annotations=READ)
     async def recruiter_pair_prepare(resume_a_id: str, resume_b_id: str) -> dict:
@@ -217,12 +228,37 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         vacancy's criteria card when vacancy_id is given. Answer the prompt and pass the JSON to recruiter_submit."""
         return await explained(assessing("prepare", "summary", resume_id=resume_id, vacancy_id=vacancy_id))
 
-    @server.tool(annotations=READ)
+    @server.tool(annotations=CARD)
     async def recruiter_submit(task_id: str, answer: dict | str) -> dict:
         """Your answer to a task from a recruiter_*_prepare tool: the JSON object it asked for. The program checks
         it (the task, the criteria, every quote against the resume) and returns the report with the score it
-        computed; a refusal lists what to fix — then submit the whole corrected answer again."""
+        computed; the score of a fit prepared for an hh response is kept locally. A refusal lists what to fix —
+        then submit the whole corrected answer again."""
         return await explained(assessing("submit", task_id, answer))
+
+    @server.tool(annotations=READ)
+    async def recruiter_score_queue(vacancy_id: str, collection: str = "response", limit: int = 20,
+                                    retry_failed: bool = False) -> dict:
+        """The responses to a vacancy not yet scored under the latest version of its criteria card (the whole hh
+        list of the collection is read). Score each with recruiter_fit_prepare(negotiation_id) and recruiter_submit.
+        Responses that could not be scored (resume gone from hh) are listed apart; retry_failed lists them again."""
+        return await explained(assessing("score_queue", vacancy_id, collection, limit, retry_failed))
+
+    @server.tool(annotations=READ)
+    async def recruiter_matrix(vacancy_id: str, sort: str = "score", order: str | None = None,
+                               card_version: int | None = None) -> dict:
+        """The kept scores of a vacancy's responses as a table «candidates × criteria» of one card version (the
+        latest by default). sort: score (default; without a score after, knock-outs last), date, experience, age;
+        order: asc or desc (each sort has its own default). Age is shown only when sorting by it."""
+        return await explained(assessing("matrix", vacancy_id, sort, order, card_version))
+
+    @server.tool(annotations=READ)
+    async def recruiter_shortlist(vacancy_id: str, negotiation_ids: list[str] | None = None, top: int | None = None,
+                                  card_version: int | None = None) -> dict:
+        """The shortlist document (Markdown) of a vacancy: the responses named in negotiation_ids, in that order,
+        or the top by score without knock-outs (5 by default): criteria with explanations, verdict, interview
+        questions. No contacts and no age."""
+        return await explained(assessing("shortlist", vacancy_id, negotiation_ids, top, card_version))
 
     @server.tool(annotations=LOCAL)
     async def recruiter_doctor() -> str:

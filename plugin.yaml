@@ -10,7 +10,9 @@ description: >
   (hermes auth add hermes-recruiter:hh); the plugin never holds the token.
   Assesses candidates against a criteria card the person sets: the model of the
   plugin's auxiliary task writes the judgement, the plugin checks every quote
-  against the resume and computes the score.
+  against the resume and computes the score. Scores the responses to a vacancy
+  and keeps the scores locally for a sortable candidates × criteria matrix and
+  a shortlist.
 author: itpartypattaya
 license: MIT
 homepage: https://github.com/itpartypattaya/hermes-recruiter
@@ -38,6 +40,9 @@ provides_tools:
   - recruiter_fit
   - recruiter_compare
   - recruiter_summary
+  - recruiter_score_responses
+  - recruiter_matrix
+  - recruiter_shortlist
 provides_hooks:
   - pre_tool_call
   - post_approval_response

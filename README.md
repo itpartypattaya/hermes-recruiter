@@ -18,9 +18,12 @@ stage **only after a human confirms**, with the confirmation enforced inside the
 | `recruiter_doctor`, `recruiter_setup_guide` | check the setup, walk the user through registering an hh app |
 | `recruiter_card`, `recruiter_card_save` | the criteria card of a vacancy, set by you and versioned (local, hh is not touched) |
 | `recruiter_card_prepare`, `recruiter_fit_prepare`, `recruiter_pair_prepare`, `recruiter_summary_prepare` → `recruiter_submit` | a task for your client's model (draft a card, fit to the card, two resumes side by side, a candidate summary); the server checks the answer, every quote against the resume, and computes the score itself |
+| `recruiter_score_queue` → `recruiter_fit_prepare` with `negotiation_id` → `recruiter_submit` | score the responses to a vacancy not yet scored under its card; each score is kept locally |
+| `recruiter_matrix`, `recruiter_shortlist` | the candidates × criteria table, sorted by score, response date, experience or age (age is never a criterion and is shown only when you sort by it); the shortlist as a Markdown document, without contacts and age |
 
 Publishing vacancies is off in this version. In the Hermes plugin the same assessment runs on Hermes's own model
-(`recruiter_card_draft`, `recruiter_fit`, `recruiter_compare`, `recruiter_summary`): see
+(`recruiter_card_draft`, `recruiter_fit`, `recruiter_compare`, `recruiter_summary`; `recruiter_score_responses`
+scores a few responses per call, `recruiter_matrix` and `recruiter_shortlist` as above): see
 [docs/setup/hermes.md](docs/setup/hermes.md).
 
 ## How confirmation works
@@ -93,7 +96,10 @@ Optional: `uvx hermes-recruiter watch` on a weekly schedule refreshes an idle to
 prints a line only when access is lost.
 
 Data lives in `RECRUITER_HOME` (default `~/.recruiter`): settings, the token file (mode 600), a small
-SQLite with drafts, a cache of downloaded resumes (deleted after 30 days). No candidate database is built.
+SQLite with drafts, criteria cards and the scores of responses (deleted after 180 days), a cache of downloaded
+resumes (deleted after 30 days). No candidate database is built: a score row holds the response and resume ids,
+the name, response date, experience and age as hh shows them, the statuses of the criteria and the model's
+explanations — no resume text and no quotes from it.
 
 ## Privacy and the hh.ru terms
 
