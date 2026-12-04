@@ -9,18 +9,25 @@
   refuses any origin but https://api.hh.ru, raises ProviderNotSignedIn when there is no sign-in, attaches the
   token itself and drops an Authorization header the plugin tried to set. It is synchronous, like the real
   one, and must not be called on a thread that runs an event loop.
-- A tool call goes as in tools/calls.py: `pre_tool_call` hooks → block | approve | nothing; an approve
-  goes to the approval gate: YOLO / approvals off → approved without a person and without hooks; a saved
-  "session"/"always" answer for the same pattern key → approved without a person and without hooks;
-  otherwise the person is asked and `post_approval_response` fires with `plugin_rule:<rule key>` and the
-  raw answer; only once/session/always (after Hermes's normalization) let the call through. Then the
-  handler runs with `task_id` and `session_id`, an async one on its own event loop in a worker thread.
+- A tool call goes as in tools/calls.py: each call has its own `tool_call_id`, which the hooks get and which
+  Hermes binds (approval.context `_approval_tool_call_id`) for the approval gate and the handler;
+  `pre_tool_call` hooks → block | approve | nothing; an approve goes to the approval gate: YOLO / approvals
+  off → approved without a person and without hooks; a saved "session"/"always" answer for the same pattern
+  key → approved without a person and without hooks; otherwise the person is asked and
+  `post_approval_response` fires with `plugin_rule:<rule key>`, the raw answer and the bound `tool_call_id`;
+  only once/session/always (after Hermes's normalization) let the call through. Then the handler runs with
+  `task_id` and `session_id`, an async one on its own event loop in a worker thread that carries the context.
+- `hermes_cli.plugin_oauth.OAuthClient` has `refresh_margin_seconds` only when `margin_supported` (0.23.6:
+  no).
 """
 from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextvars
+import dataclasses
 import importlib.util
+import itertools
 import json
 import sys
 import types
@@ -33,6 +40,7 @@ from recruiter.boards.hh import client as C
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_FILE = ROOT / "__init__.py"
 CONSENT = {"once", "session", "always"}
+TOOL_CALL_ID: contextvars.ContextVar[str] = contextvars.ContextVar("approval_tool_call_id", default="")
 ALIASES = {"approve": "once", "approved": "once", "allow": "once"}
 
 
@@ -76,6 +84,9 @@ class FakeHermes:
         self.sign_in_error: Exception | None = None    # raised by the resolver instead of a token
         self.requests: list[dict] = []                 # what the plugin asked Hermes to send
         self.yolo = False
+        self.margin_supported = False                  # Hermes 0.23.6 has no refresh_margin_seconds
+        self.answer_call_id: str | None = None         # tool_call_id the approval hook gets; None: the bound one
+        self._calls = itertools.count(1)
         self.saved: set[str] = set()                   # pattern keys a "session"/"always" answer saved
         self.asked: list[str] = []                     # what the person saw
         self.human = "once"                            # the person's raw answer, or a callable(message)
@@ -104,6 +115,10 @@ class FakeHermes:
         module("hermes_cli.plugin_provider_requests", ProviderNotSignedIn=ProviderNotSignedIn,
                ProviderResponse=ProviderResponse, credentialed_provider_request=self.credentialed_provider_request)
         module("hermes_cli.auth_constants", AuthError=AuthError)
+        fields = [("id", str), ("token_url", str)] + ([("refresh_margin_seconds", int)] if self.margin_supported else [])
+        module("hermes_cli.plugin_oauth", OAuthClient=dataclasses.make_dataclass("OAuthClient", fields, frozen=True))
+        package("approval")
+        module("approval.context", _approval_tool_call_id=TOOL_CALL_ID)
         module("agent.secret_scope", get_secret=lambda name, default=None: self.secrets.get(name, default))
         module("gateway.session_context", bound_session_env=lambda name: self.session_env.get(name, ""))
         module("gateway.session_policy",
@@ -166,30 +181,44 @@ class FakeHermes:
 
     # ── a tool call, as tools/calls.py runs it ─────────────────────────────────
 
-    def call(self, name: str, args: dict, session_id: str = "s1") -> dict | str:
+    def call(self, name: str, args: dict, session_id: str = "s1", call_id: str | None = None,
+             run: bool = True) -> dict | str | None:
+        """One tool call. run=False: the hooks and the approval gate only, as when the turn breaks off before the
+        handler runs."""
+        call_id = call_id or f"call_{next(self._calls)}"
         directive = None
         for hook in self.hooks.get("pre_tool_call", []):
-            result = hook(tool_name=name, args=dict(args), task_id="t1", session_id=session_id, tool_call_id="c1",
+            result = hook(tool_name=name, args=dict(args), task_id="t1", session_id=session_id, tool_call_id=call_id,
                           turn_id="u1", api_request_id="", middleware_trace=[], conversation_id="")
             if isinstance(result, dict) and result.get("action") == "block" and result.get("message"):
                 return {"blocked": result["message"]}
             if isinstance(result, dict) and result.get("action") == "approve" and directive is None:
                 directive = result
         if directive is not None:
-            refused = self._gate(name, directive)
+            token = TOOL_CALL_ID.set(call_id)          # Hermes binds the call's ids around the approval gate
+            try:
+                refused = self._gate(name, directive)
+            finally:
+                TOOL_CALL_ID.reset(token)
             if refused:
                 return {"blocked": refused}
-        return self.dispatch(name, args, session_id)
+        return self.dispatch(name, args, session_id, call_id=call_id) if run else None
 
-    def dispatch(self, name: str, args: dict, session_id: str = "s1") -> dict | str:
-        """The handler alone: what another plugin's ctx.dispatch_tool or a skipped hook would run."""
+    def dispatch(self, name: str, args: dict, session_id: str = "s1", call_id: str = "") -> dict | str:
+        """The handler alone: what another plugin's ctx.dispatch_tool or a skipped hook would run. `call_id`: the id
+        Hermes binds while it runs ("" — none bound)."""
         handler, is_async = self.tools[name]
-        if is_async:
-            with concurrent.futures.ThreadPoolExecutor(1) as pool:   # Hermes: run_async on a worker loop
-                out = pool.submit(lambda: asyncio.run(handler(dict(args), task_id="t1", session_id=session_id,
-                                                              conversation_id=""))).result()
-        else:
-            out = handler(dict(args), task_id="t1", session_id=session_id)
+        token = TOOL_CALL_ID.set(call_id)
+        try:
+            if is_async:
+                context = contextvars.copy_context()                 # Hermes: run_async carries the context
+                with concurrent.futures.ThreadPoolExecutor(1) as pool:
+                    out = pool.submit(context.run, lambda: asyncio.run(handler(
+                        dict(args), task_id="t1", session_id=session_id, conversation_id=""))).result()
+            else:
+                out = handler(dict(args), task_id="t1", session_id=session_id)
+        finally:
+            TOOL_CALL_ID.reset(token)
         try:
             return json.loads(out)
         except ValueError:
@@ -203,9 +232,11 @@ class FakeHermes:
         message = directive.get("message") or ""
         self.asked.append(message)
         raw = self.human(message) if callable(self.human) else self.human
+        answered_call = TOOL_CALL_ID.get() if self.answer_call_id is None else self.answer_call_id
         for hook in self.hooks.get("post_approval_response", []):
             hook(command=f"<{tool_name}> (plugin approval rule)", description=message, pattern_key=pattern_key,
-                 pattern_keys=[pattern_key], session_key="sk1", surface="cli", choice=raw)
+                 pattern_keys=[pattern_key], session_key="sk1", surface="cli", choice=raw, turn_id="u1",
+                 tool_call_id=answered_call)
         choice = ALIASES.get(str(raw).strip().lower(), str(raw).strip().lower()) if isinstance(raw, str) else ""
         if choice not in CONSENT:
             return f"BLOCKED: Tool '{tool_name}' requires approval ({message}) — {raw}"
