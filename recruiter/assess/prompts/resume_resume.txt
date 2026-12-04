@@ -41,7 +41,8 @@
 8. Verdict — нейтральная сводка различий, общих сильных сторон и вопросов для
    проверки. Не рекомендуй нанять одного из кандидатов без критериев вакансии.
 9. Верни ровно один техблок и ничего после него. JSON должен соответствовать
-   schema_version 1.0 и быть валидным, без markdown внутри блока.
+   schema_version 1.0 и быть валидным, без markdown внутри блока. task_id скопируй
+   как есть; других полей, кроме показанных в формате, не добавляй.
 
 Допустимые категории схемы: requirement_gap, contradiction, omission,
 clarification, unsupported_claim. Для этого вида используй только clarification
@@ -62,6 +63,7 @@ null, если дополнительного вопроса не нужно. Н
 {
   "schema_version": "1.0",
   "kind": "resume_resume",
+  "task_id": "{{TASK_ID}}",
   "score": null,
   "score_is_advisory": true,
   "criteria": [

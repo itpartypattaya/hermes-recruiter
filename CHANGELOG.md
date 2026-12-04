@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Candidate assessment core (not wired to the MCP server or Hermes yet)
+
+- Criteria cards per vacancy: knock-out, required, preferred and red-flag criteria with relative weights, free
+  instructions, role templates (sales manager, head of sales, logistics); every save is a new version; a model may
+  draft a card from the vacancy text, the user edits it. Age, gender, photo and appearance, marital status and
+  children, nationality, race and religion are refused as criteria.
+- Fit to the card: the model gives a status, an explanation and verbatim quotes per criterion; the code checks
+  that the answer is for this task (card version, resume snapshot, the exact set of criteria), looks every quote
+  up in the resume and computes the score, the coverage and the knock-outs itself. A criterion claimed without a
+  quote found goes to a human; under half of the weight covered there is no score.
+- Candidate against candidate: a neutral side-by-side table of two resumes; any number, a winner field or
+  wording that names a winner is refused.
+- Candidate summary: every fact names one job or section of the resume, and its company, period, quotes and
+  numbers must all be found there; a fact glued from two jobs is removed.
+- Quote grounding (`recruiter.core.grounding`) tolerant to formatting, never to invented words or cut numbers.
+
 ## 0.1.0 — unreleased
 
 First release: the core package, hh.ru and the MCP server.
