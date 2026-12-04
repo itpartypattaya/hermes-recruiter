@@ -120,9 +120,13 @@ class Gate:
         if self.clock() - row["created_at"] > TTL_SECONDS:
             raise ConfirmError("expired", f"The draft is older than {TTL_SECONDS // 60} minutes. Create a new "
                                           "draft and show it to the human again.")
-        stored, preview = json.loads(row["payload"]), json.loads(row["preview"] or "{}")
-        if row["digest"] != seal(row["kind"], stored, preview, row["session"], row["employer"], row["manager"],
-                                 row["created_at"]):
+        try:
+            stored, preview = json.loads(row["payload"]), json.loads(row["preview"] or "{}")
+            readable = True
+        except ValueError:                           # the row was written outside hermes-recruiter
+            stored, preview, readable = {}, {}, False
+        if not readable or row["digest"] != seal(row["kind"], stored, preview, row["session"], row["employer"],
+                                                 row["manager"], row["created_at"]):
             raise ConfirmError("corrupt", "The stored draft does not match its own digest: it was changed outside "
                                           "hermes-recruiter or made by an older version. Nothing was sent. Create "
                                           "a new draft and show it to the human again.")

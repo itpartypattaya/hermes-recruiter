@@ -98,12 +98,15 @@ class CardTest(unittest.TestCase):
     def test_age_ranges_and_citizenship_are_not_criteria(self):
         """Codex review 3, finding 5: a knock-out «До 35 лет» and «Гражданство РФ» were accepted."""
         for label in ("До 35 лет", "от 25 до 40", "От 25 до 40 лет", "Опыт работы от 3 лет, до 35 лет",
-                      "Гражданство РФ", "Паспорт РФ", "Только граждане России"):
+                      "Гражданство РФ", "Паспорт РФ", "Только граждане России",
+                      # Codex review 4: a unit word anywhere in the clause let the age through
+                      "До 35 лет и опыт продаж", "Менеджер от 25 до 40 лет", "Опыт продаж и до 35 лет"):
             with self.subTest(label=label), self.assertRaises(CardError):
                 card(dict(KO, label=label))
         for label in ("Опыт продаж от 3 лет", "Стаж от 20 лет", "Команда от 25 до 40 человек",
                       "Зарплата от 25 до 40 тыс. руб.", "Разрешение на работу в РФ", "Опыт в молодой компании",
-                      "Договор гражданско-правового характера"):
+                      "Договор гражданско-правового характера", "Опыт работы от 20 лет", "До 20 лет опыта в продажах",
+                      "От 20 до 30 менеджеров в подчинении", "Оклад от 30 до 50 тыс."):
             with self.subTest(label=label):
                 self.assertEqual(card(dict(P1, label=label)).criteria[0].label, label)
 

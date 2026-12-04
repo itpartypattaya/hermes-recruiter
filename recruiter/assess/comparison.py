@@ -254,6 +254,8 @@ def validate_summary(summary: dict, kind: str, sources: dict) -> tuple[list[str]
     if not isinstance(criteria, list):
         errors.append("criteria must be a list")
         criteria = []
+    if len(criteria) > LIMITS["criteria"]:          # clipping would leave weights that no longer add up to 100
+        errors.append(f"criteria: {len(criteria)} items, at most {LIMITS['criteria']}")
     seen = set()
     for index, criterion in enumerate(criteria):
         if not isinstance(criterion, dict):

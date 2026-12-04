@@ -96,18 +96,27 @@ class CardError(ValueError):
         super().__init__("; ".join(self.reasons))
 
 
-# "до 35 лет", "от 25 до 40": an age, unless the same clause is about experience, money, people or units.
+# "до 35 лет", "от 25 до 40": an age, unless the range itself counts experience, money, people or units: the unit
+# word is the next word ("до 20 лет опыта", "от 20 до 30 менеджеров") or one of the two words before it in the same
+# clause ("стаж от 20 лет", "оклад от 30 до 50"). A unit elsewhere in the clause does not count: "До 35 лет и опыт
+# продаж" is an age (Codex review 4).
 AGE_RANGE = re.compile(r"(?<!\d)(?:(?:до|от)\s*(\d{2})\s*(?:лет|года)\b|от\s*(\d{2})\s*до\s*(\d{2})(?!\d))",
                        re.IGNORECASE)
-NOT_AN_AGE = re.compile(r"опыт|стаж|практик|зарплат|оклад|доход|тыс|руб|₽|\$|%|чел|сотрудник|клиент|менеджер|"
+UNIT_AFTER = re.compile(r"опыт|стаж|практик|зарплат|оклад|доход|тыс|руб|₽|\$|%|чел|сотрудник|клиент|менеджер|"
                         r"аудитори|км|час|смен|дн|месяц|недел|заказ|сделк|объ[её]м|шт", re.IGNORECASE)
+UNIT_BEFORE = re.compile(r"опыт|стаж|практик|зарплат|оклад|доход|бюджет", re.IGNORECASE)
+NEXT_WORD = re.compile(r"\s*(?:(?:лет|года)\b)?\s*(\S*)", re.IGNORECASE)
 
 
 def _age_range(text: str) -> bool:
-    for clause in re.split(r"[,.;:\n()]", text):
-        m = AGE_RANGE.search(clause)
-        if m and not NOT_AN_AGE.search(clause) and all(16 <= int(n) <= 75 for n in m.groups() if n):
-            return True
+    for m in AGE_RANGE.finditer(text):
+        if not all(16 <= int(n) <= 75 for n in m.groups() if n):
+            continue
+        after = NEXT_WORD.match(text, m.end()).group(1)
+        before = re.split(r"[,.;:\n()]", text[:m.start()])[-1].split()[-2:]
+        if UNIT_AFTER.search(after) or any(UNIT_BEFORE.search(word) for word in before):
+            continue
+        return True
     return False
 
 

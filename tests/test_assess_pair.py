@@ -143,6 +143,14 @@ class PairTest(unittest.TestCase):
         answer["criteria"] = themes + [dict(themes[3])]                    # the 21st repeats the 4th
         self.assertIn("listed twice", " ".join(self.refused(answer).reasons))
 
+    def test_more_themes_than_the_schema_allows_are_refused_not_clipped(self):
+        """Codex review 4: 21 distinct themes weighing 100 in all came back clipped to 20 themes weighing 80 —
+        a result the check itself would refuse. Too many themes is a wrong answer, not a long one."""
+        answer = self.answer()
+        themes = [dict(answer["criteria"][0], criterion_id=f"t{i:02d}", weight=4) for i in range(20)]
+        answer["criteria"] = themes + [dict(themes[0], criterion_id="t20", weight=20)]
+        self.assertIn("at most 20", " ".join(self.refused(answer).reasons))
+
     def test_bound_to_the_task(self):
         self.assertIn("task_id", " ".join(self.refused(self.answer(task_id="0" * 24)).reasons))
         # another document is the wrong task (Codex review 3, finding 9: the id is checked, not only the text)

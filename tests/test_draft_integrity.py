@@ -108,6 +108,17 @@ class WhatTheHumanApprovesIsWhatGoesOut(Base):
         self.assertEqual(self.asked, [])
         self.assertEqual(self.hh.chat_writes(), [])
 
+    def test_a_stored_row_that_is_not_json_is_corrupt_too(self):
+        """Codex review 4: broken JSON in the stored payload or preview raised JSONDecodeError before the digest
+        check, so the human lost the «create a new draft» hint. Nothing is sent either way."""
+        for column in ("payload", "preview"):
+            with self.subTest(column=column):
+                d = self.draft()
+                self.edit_row(d, **{column: '{"negotiation_id": "' + NID})
+                self.refused("corrupt", self.svc.message_confirm(d, NID, TEXT, self.yes))
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.hh.chat_writes(), [])
+
     def test_a_draft_cannot_be_made_younger_or_moved_to_another_account(self):
         for column, value in (("created_at", 1_800_000_000.0 + 3600), ("session", "S2"), ("employer", "900002"),
                               ("manager", "800002")):
