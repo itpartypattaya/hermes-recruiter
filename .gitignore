@@ -1,5 +1,5 @@
 # Session journal: names of the pilot install and paths of the author's machine, not for a public repo.
-HANDOFF.md
+HANDOFF*.md
 __pycache__/
 *.pyc
 .venv/
