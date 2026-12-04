@@ -40,8 +40,17 @@
   with a preview of the stored draft, a rule key unique to each call; `post_approval_response` records the
   answer; the tool acts only on that evidence, once. YOLO, approvals off, unattended runs and calls that skip
   the hook change nothing on hh.
+- The evidence belongs to the call it was given for (`tool_call_id`, which Hermes hands to the approval hooks and
+  binds for the handler); with no call id nothing is approved. One open approval question per chat: a second
+  confirmation is refused until the first is answered, so `/approve all` cannot approve two writes at once.
+- A confirmation goes to the person only when Hermes will show the whole preview where they answer: Telegram keeps
+  500 UTF-16 units of HTML-escaped text, Discord 300, Slack 500, the local approval panel 10 rows; other platforms
+  get no writes. A longer text is refused before anyone is asked, and its draft says so.
 - Access: `allowed_user_ids` (`"<platform>:<id>"`) and `dm_only` in messaging platforms, `allow_local_sessions`
-  for CLI, TUI, Desktop and ACP; never in cron, kanban or one-shot runs.
+  for CLI, TUI, Desktop and ACP; never in cron, kanban or one-shot runs. Drafts and confirmations only in a
+  direct chat (or locally), whatever `dm_only` says: in a group another member could answer the approval.
+- `recruiter_doctor` warns when this Hermes has no `refresh_margin_seconds` (the hh sign-in may be dropped about
+  every 14 days; NousResearch/hermes-agent#164074).
 - Setup guide `docs/setup/hermes.md` (Russian); tests on a fake Hermes.
 
 ### Confirmation in Telegram (plan step v0.1.2)

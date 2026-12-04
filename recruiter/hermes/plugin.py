@@ -4,13 +4,16 @@ Every tool call first passes the access gate (access.py). Reads go to hh through
 (auth.py). A write is a pair, as in the MCP shell: `*_draft` stores the request (recruiter.core.confirm);
 `*_confirm` is escalated by the `pre_tool_call` hook to Hermes's human-approval gate with a preview of the
 stored draft, and the handler acts only on the approval evidence of that very call (approvals.py) — see
-recruiter.service for what happens to the draft on each outcome.
+recruiter.service for what happens to the draft on each outcome. A confirmation goes to the person only when
+the whole preview will be shown where they answer (display.py), and writing happens only in a direct chat or
+locally (access.py).
 
 Hermes runs tool handlers on worker threads and their own event loops, so each call opens its own SQLite
 handle and closes it before returning; only the approval evidence is shared, under a lock.
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import time
 from collections.abc import Callable
@@ -22,8 +25,8 @@ from recruiter.core.confirm import TTL_SECONDS, ConfirmError, Draft, Gate
 from recruiter.core.home import ensure_dir
 from recruiter.core.locking import LockTimeout
 from recruiter.core.state import NewerSchema, State
-from recruiter.hermes import access, schemas
-from recruiter.hermes.approvals import Approvals
+from recruiter.hermes import access, display, schemas
+from recruiter.hermes.approvals import Approvals, Busy, hermes_tool_call_id
 from recruiter.hermes.auth import SIGN_IN, HermesAuth, NotRouted, Request, SignInUnavailable
 from recruiter.service import MESSAGE, STAGE, RecruiterService, Refused, normalize_text
 
@@ -54,13 +57,19 @@ CONFIRMS: dict[str, tuple[str, Callable[[dict], dict]]] = {
     "hh_message_confirm": (MESSAGE, message_payload),
     "hh_stage_confirm": (STAGE, stage_payload),
 }
+DRAFTS: dict[str, tuple[str, Callable[[dict], dict]]] = {
+    "hh_message_draft": (MESSAGE, message_payload),
+    "hh_stage_draft": (STAGE, stage_payload),
+}
+WRITES = (*DRAFTS, *CONFIRMS)
+MARGIN_PR = "https://github.com/NousResearch/hermes-agent/pull/164074"
 
 
 def preview(draft: Draft) -> str:
     """What the person approves in Hermes (Russian: the people who approve are recruiters on hh.ru)."""
     p, v = draft.payload, draft.preview
     who = f"{v.get('candidate', '?')}, вакансия «{v.get('vacancy') or '?'}», отклик {p['negotiation_id']}"
-    tail = f"\n\nЧерновик {draft.digest[:8]}. Одобрите, чтобы выполнить; при отказе ничего не произойдёт."
+    tail = f"\n\nЧерновик {draft.digest[:8]}."
     if draft.kind == MESSAGE:
         return f"Отправить сообщение кандидату — {who}:\n\n{p['text']}{tail}"
     return (f"Сменить стадию отклика — {who}: «{v.get('from_state') or '?'}» → «{v.get('to_state') or p['action']}» "
@@ -70,6 +79,17 @@ def preview(draft: Draft) -> str:
 def hermes_secret(name: str) -> str:
     from agent.secret_scope import get_secret
     return str(get_secret(name) or "").strip()
+
+
+def refresh_margin_supported() -> bool | None:
+    """Does this Hermes refresh a plugin's OAuth grant at the margin its `oauth:` entry names? hh refuses an early
+    refresh with invalid_grant, and a Hermes without `refresh_margin_seconds` then drops the sign-in. None when it
+    cannot be told."""
+    try:
+        from hermes_cli.plugin_oauth import OAuthClient
+        return "refresh_margin_seconds" in {f.name for f in dataclasses.fields(OAuthClient)}
+    except (ImportError, TypeError):
+        return None
 
 
 def hermes_data_dir() -> Path:
@@ -109,9 +129,13 @@ class Shell:
     def open_state(self) -> State:
         return State(ensure_dir(Path(self.data_dir())) / STATE_FILE)
 
-    def refused_here(self) -> str | None:
-        reason = access.refusal(self.facts(), self.get_config)
+    def refused_here(self, writing: bool = False) -> str | None:
+        reason = access.refusal(self.facts(), self.get_config, writing=writing)
         return access.explain(reason) if reason else None
+
+    def platform(self) -> str:
+        """The messaging platform of this session ("" locally): where Hermes will ask the person."""
+        return str((self.facts() or {}).get("platform") or "")
 
     # ── tools ────────────────────────────────────────────────────────────────
 
@@ -120,34 +144,39 @@ class Shell:
             args = args if isinstance(args, dict) else {}
             if name == "recruiter_setup_guide":
                 return setup_guide_text()
-            refusal = self.refused_here()
-            if refusal:
-                return _error(refusal)
+            call = hermes_tool_call_id() if name in CONFIRMS else ""
             try:
-                result = await self.run(name, args, str(kwargs.get("session_id") or ""))
+                refusal = self.refused_here(writing=name in WRITES)
+                if refusal:
+                    return _error(refusal)
+                result = await self.run(name, args, str(kwargs.get("session_id") or ""), call)
             except EXPLAINED as exc:
                 return _error(str(exc))
             except OSError as exc:          # network failures (httpx errors arrive as ConnectionError) and files
                 return _error(f"Network or file error ({type(exc).__name__}); try again.")
+            finally:
+                self.approvals.close(call)  # the call is over, however it ended: what it asked no longer holds the session
             return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
         handle.__name__ = name
         return handle
 
-    async def run(self, name: str, args: dict, session: str):
+    async def run(self, name: str, args: dict, session: str, call: str = ""):
+        """`call`: the tool call id Hermes bound for a confirmation ("" when unknown: then nothing is approved)."""
         if name == "recruiter_doctor":
             return "\n".join(await self.doctor())
-        if name in ("hh_message_draft", "hh_stage_draft", *CONFIRMS) and not session:
+        if name in WRITES and not session:
             raise Refused(access.explain("no_session"))
-        if name not in ("hh_message_draft", "hh_stage_draft", *CONFIRMS):
+        if name not in WRITES:
             return await READS[name](self.service(session or "-"), args)
         state = self.open_state()
         try:
             service = self.service(session, state)
-            if name == "hh_message_draft":
-                return await service.message_draft(str(args.get("negotiation_id", "")), args.get("text", ""))
-            if name == "hh_stage_draft":
-                return await service.stage_draft(str(args.get("negotiation_id", "")), str(args.get("action", "")))
-            approve = self.evidence(session)
+            if name in DRAFTS:
+                return self.fit_note(state, session, name, await (
+                    service.message_draft(str(args.get("negotiation_id", "")), args.get("text", ""))
+                    if name == "hh_message_draft" else
+                    service.stage_draft(str(args.get("negotiation_id", "")), str(args.get("action", "")))))
+            approve = self.evidence(session, call)
             try:
                 if name == "hh_message_confirm":
                     return await service.message_confirm(str(args.get("draft_id", "")), args.get("negotiation_id", ""),
@@ -161,32 +190,48 @@ class Shell:
         finally:
             state.close()
 
-    def evidence(self, session: str):
-        """The service's `approve`: true only when the person approved this very draft in this session."""
+    def fit_note(self, state: State, session: str, name: str, out: dict) -> dict:
+        """A draft whose preview will not be shown whole where the person answers cannot be confirmed here: say so
+        now, so the model shortens it before asking."""
+        kind, payload_of = DRAFTS[name]
+        draft = Gate(state, session, clock=self.clock).check(out["draft_id"], kind, payload_of(out))
+        why = display.unfit(preview(draft), self.platform())
+        if why:
+            out["warning"] = why
+            out["next"] = "Do not confirm this draft here: " + why
+        return out
+
+    def evidence(self, session: str, call: str):
+        """The service's `approve`: true only when the person approved this very draft in this session, in answer
+        to this very tool call (`call`: the id Hermes bound for it, "" when unknown — then never)."""
         async def approve(draft: Draft, _preview: str) -> bool:
-            return self.approvals.consume(draft.id, session, draft.digest)
+            return self.approvals.consume(draft.id, session, draft.digest, call)
         return approve
 
     # ── hooks ────────────────────────────────────────────────────────────────
 
-    def pre_tool_call(self, tool_name: str = "", args=None, session_id: str = "", **kwargs):
+    def pre_tool_call(self, tool_name: str = "", args=None, session_id: str = "", tool_call_id: str = "", **kwargs):
         """A confirmation → Hermes's human-approval gate with the preview of the stored draft; anything else → None.
         Never raises: a failure blocks the call (a raising hook would let it through to the handler, which then
         refuses for lack of evidence, but with a less useful message)."""
         if tool_name not in CONFIRMS:
             return None
         try:
-            return self._ask(tool_name, args if isinstance(args, dict) else {}, str(session_id or ""))
+            return self._ask(tool_name, args if isinstance(args, dict) else {}, str(session_id or ""),
+                             str(tool_call_id or ""))
         except Exception as exc:  # noqa: BLE001 - see the docstring: any failure blocks the call
             return {"action": "block", "message": f"{PLUGIN}: the confirmation could not be prepared "
                                                   f"({type(exc).__name__}). Nothing was sent."}
 
-    def _ask(self, tool_name: str, args: dict, session: str) -> dict:
-        refusal = self.refused_here()
+    def _ask(self, tool_name: str, args: dict, session: str, call: str) -> dict:
+        refusal = self.refused_here(writing=True)
         if refusal:
             return {"action": "block", "message": refusal}
         if not session:
             return {"action": "block", "message": access.explain("no_session")}
+        if not call:
+            return {"action": "block", "message": "Hermes gave this call no id, so an approval could not be tied to "
+                                                  "it. Nothing was sent."}
         kind, payload_of = CONFIRMS[tool_name]
         state = self.open_state()
         try:
@@ -195,11 +240,18 @@ class Shell:
             return {"action": "block", "message": str(exc)}
         finally:
             state.close()
-        key = self.approvals.ask(draft.id, session, draft.digest)
-        return {"action": "approve", "message": preview(draft), "rule_key": key}
+        text = preview(draft)
+        why = display.unfit(text, self.platform())
+        if why:
+            return {"action": "block", "message": why}
+        try:
+            key = self.approvals.ask(draft.id, session, draft.digest, call)
+        except Busy as exc:
+            return {"action": "block", "message": str(exc)}
+        return {"action": "approve", "message": text, "rule_key": key}
 
-    def post_approval_response(self, pattern_key: str = "", choice: str = "", **kwargs):
-        self.approvals.record(pattern_key, choice)
+    def post_approval_response(self, pattern_key: str = "", choice: str = "", tool_call_id: str = "", **kwargs):
+        self.approvals.record(pattern_key, choice, tool_call_id)
 
     # ── doctor ───────────────────────────────────────────────────────────────
 
@@ -252,9 +304,22 @@ class Shell:
             except OSError as exc:
                 add(fail, f"hh не ответил ({type(exc).__name__}): проверьте сеть и повторите")
 
+        supported = refresh_margin_supported()
+        if supported:
+            add(ok, "Hermes продлевает вход в hh в момент истечения токена (refresh_margin_seconds)")
+        else:
+            known = "этот Hermes не знает" if supported is False else "не удалось проверить, знает ли этот Hermes"
+            add(warn, f"{known} refresh_margin_seconds: он продлевает вход за две минуты до истечения токена, hh такое "
+                      "продление отклоняет, и вход в hh может слетать примерно раз в 14 дней — тогда снова "
+                      f"`{SIGN_IN}`. Исправление в Hermes: {MARGIN_PR}")
+
         add(ok, "эта сессия может пользоваться тулами рекрутера")   # the gate let this doctor run
-        add(ok, f"запись в hh — только после одобрения человеком в Hermes (черновик живёт {TTL_SECONDS // 60} мин); "
-                "в режиме YOLO, с выключенными одобрениями и в фоновых запусках запись не выполняется")
+        if self.refused_here(writing=True):
+            add(warn, "в этом чате — только чтение: сообщения кандидатам и смены стадий готовятся и одобряются в "
+                      "личном чате с ботом или в Hermes на компьютере")
+        add(ok, f"запись в hh — только после одобрения человеком в Hermes (черновик живёт {TTL_SECONDS // 60} мин), "
+                "каждое действие отдельно и только если текст виден в окне одобрения целиком; в режиме YOLO, с "
+                "выключенными одобрениями и в фоновых запусках запись не выполняется")
         lines.append("doctor: FAIL" if failed else "doctor: OK")
         return lines
 

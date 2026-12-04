@@ -3,7 +3,9 @@
 The tools read candidates' personal data and act in the employer's hh account, so:
 - in a messaging platform (Telegram, Discord, …) only people the owner listed in `allowed_user_ids`
   (`"<platform>:<user id>"`, e.g. `"telegram:12345"`), and by default only in a direct chat with the bot
-  (`dm_only`), where nobody else reads the answers;
+  (`dm_only`), where nobody else reads the answers. Writing (a draft or a confirmation of a message or a
+  stage change) only in a direct chat, whatever `dm_only` says: in a group Hermes lets another member answer
+  the approval, and the plugin cannot check who answered — a group gets reads only;
 - locally (Hermes CLI, TUI, Desktop, an editor over ACP) — the owner of the machine, unless the owner turned
   it off (`allow_local_sessions: false`);
 - never in cron jobs, kanban workers, `hermes -z` one-shots or other runs without a person in the chat.
@@ -36,6 +38,9 @@ REASONS = {
     "not_dm": "only a direct chat with the bot can use the recruiter tools (dm_only)",
     "user_not_allowed": "this person is not in allowed_user_ids of the plugin settings",
     "no_session": "this session has no id",
+    "write_not_in_dm": "messages to candidates and stage changes are prepared and approved only in a direct chat "
+                       "with the bot, because in a group another member could answer the approval; reading works "
+                       "here. Nothing was sent",
 }
 
 
@@ -79,8 +84,8 @@ def session_facts() -> dict | None:
     return facts
 
 
-def refusal(facts: dict | None, get_config: Callable) -> str | None:
-    """None when the tools may run here; otherwise a reason code (REASONS)."""
+def refusal(facts: dict | None, get_config: Callable, *, writing: bool = False) -> str | None:
+    """None when the tools may run here; otherwise a reason code (REASONS). `writing`: a draft or a confirmation."""
     if facts is None:
         return "no_session_context"
     if facts["cron"]:
@@ -92,6 +97,8 @@ def refusal(facts: dict | None, get_config: Callable) -> str | None:
         actor = str(facts["actor_id"] or "").strip()
         if not actor or f"{platform}:{actor}" not in allowed_users(get_config("allowed_user_ids", default=[])):
             return "user_not_allowed"
+        if writing and facts["chat_type"] != "dm":
+            return "write_not_in_dm"
         return None
     source = facts["source"]
     if source not in LOCAL_CLIENTS:

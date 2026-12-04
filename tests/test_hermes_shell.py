@@ -11,9 +11,16 @@ Requirements (plan v0.1.1; Nous catalog rules 11 and 12):
   off the event loop; the shell opens no token file and never calls hh's /token. Not signed in → the answer
   names `hermes auth add hermes-recruiter:hh`; a temporary refresh failure is not a lost sign-in.
 - Who: in a messaging platform only `allowed_user_ids`, by default only in a direct chat; locally — unless
-  turned off; never in cron, kanban or one-shot runs.
+  turned off; never in cron, kanban or one-shot runs. Writing only in a direct chat, whatever `dm_only` says.
+- A write goes to the person only when the whole preview will be shown where they answer: Telegram keeps 500
+  UTF-16 units of HTML-escaped text, Discord 300, Slack 500, the local approval panel 10 rows; another platform
+  gets no writes. A longer one is refused before anyone is asked, and the draft already says so.
+- The approval counts only for the call it was given to (`tool_call_id`); a call that broke off leaves nothing
+  another call can use. One open question per session: a second confirmation waits until the first is answered.
+- recruiter_doctor warns when this Hermes cannot refresh at expiry (no `refresh_margin_seconds`).
 """
 import re
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -42,6 +49,14 @@ class Base(unittest.TestCase):
         self.hermes.install(self)
         self.hermes.load()
         self.now = [1_800_000_000.0]
+
+    def gateway(self, actor="111", chat_type="dm", platform="telegram"):
+        self.hermes.policy_source = ""
+        self.hermes.session_env = {"HERMES_SESSION_PLATFORM": platform, "HERMES_SESSION_CHAT_TYPE": chat_type,
+                                   "HERMES_SESSION_ACTOR_ID": actor}
+        allowed = self.hermes.settings.setdefault("allowed_user_ids", [])
+        if isinstance(allowed, list) and f"{platform}:111" not in allowed:
+            allowed.append(f"{platform}:111")
 
     def clock(self):
         """Move the shell's clock (draft lifetime) for the test."""
@@ -217,11 +232,6 @@ class SignInThroughHermes(Base):
 
 
 class WhoMayUse(Base):
-    def gateway(self, actor="111", chat_type="dm", platform="telegram"):
-        self.hermes.policy_source = ""
-        self.hermes.session_env = {"HERMES_SESSION_PLATFORM": platform, "HERMES_SESSION_CHAT_TYPE": chat_type,
-                                   "HERMES_SESSION_ACTOR_ID": actor}
-
     def assert_refused(self, why):
         out = self.hermes.call("hh_vacancies", {})
         self.assertIn(why, out.get("error", ""), out)
@@ -234,6 +244,7 @@ class WhoMayUse(Base):
 
     def test_an_empty_allowlist_lets_nobody_in_from_a_messaging_platform(self):
         self.gateway()
+        self.hermes.settings = {}
         self.assert_refused("allowed_user_ids")
 
     def test_an_allowed_person_in_a_direct_chat_works_and_in_a_group_does_not(self):
@@ -296,6 +307,29 @@ class Doctor(Base):
         self.assertTrue(out.endswith("doctor: OK"), out)
         self.assertIn("id 900001", out)
 
+    def test_a_hermes_that_refreshes_early_is_named(self):
+        out = self.hermes.call("recruiter_doctor", {})          # the fake is Hermes 0.23.6: no such field
+        line = next(x for x in out.splitlines() if "refresh_margin_seconds" in x)
+        self.assertTrue(line.startswith("⚠️"), line)
+        self.assertIn("NousResearch/hermes-agent/pull/164074", line)
+        self.assertIn("hermes auth add hermes-recruiter:hh", line)
+
+    def test_a_hermes_that_refreshes_at_expiry_gets_no_warning(self):
+        hermes = FakeHermes(self.hh, self.home)
+        hermes.margin_supported = True
+        hermes.install(self)
+        hermes.load()
+        out = hermes.call("recruiter_doctor", {})
+        line = next(x for x in out.splitlines() if "refresh_margin_seconds" in x)
+        self.assertTrue(line.startswith("✅"), line)
+        self.assertNotIn("164074", out)
+
+    def test_a_hermes_that_cannot_be_asked_is_a_warning_too(self):
+        with mock.patch.dict(sys.modules, {"hermes_cli.plugin_oauth": None}):
+            out = self.hermes.call("recruiter_doctor", {})
+        line = next(x for x in out.splitlines() if "refresh_margin_seconds" in x)
+        self.assertTrue(line.startswith("⚠️") and "не удалось проверить" in line, line)
+
     def test_missing_settings_and_sign_in_are_reported_without_values(self):
         self.hermes.secrets = {"HH_USER_AGENT": "test-agent/1.0 (dev@example.com)"}
         self.hermes.signed_in = False
@@ -350,6 +384,154 @@ class Manifest(unittest.TestCase):
             if any(part.startswith(".") for part in path.relative_to(ROOT).parts):
                 continue
             self.assertFalse(TOKEN_URL in path.read_text(encoding="utf-8"), path)
+
+
+SHORT = "Добрый день! Приглашаем на звонок завтра в 11:00."
+LONG = "Добрый день! " + "Расскажу подробнее о вакансии и команде. " * 12 + "Оклад — 300 000 ₽ на руки."
+MIDDLE = "Добрый день! " + "Расскажу подробнее о вакансии. " * 7          # ~230 characters
+SHORT2 = "Спасибо за отклик! Перезвоним сегодня до 18:00."
+
+
+class PreviewIsSeenWhole(Base):
+    """Hermes cuts a long approval text, but the whole text would go to hh: refuse before anyone is asked."""
+
+    def shown_framing(self) -> int:
+        """How much the preview adds to the text, from a confirmation that went through."""
+        d = self.draft(SHORT)
+        self.assertTrue(self.confirm(d).get("sent"))
+        return len(self.hermes.asked[-1]) - len(SHORT)
+
+    def assert_refused_before_asking(self, text, why, session="s1"):
+        asked, writes = len(self.hermes.asked), len(self.sent())
+        d = self.draft(text, session=session)
+        self.assertIn(why, d.get("warning", ""), d)
+        out = self.confirm(d, session=session)
+        self.assertIn(why, out.get("blocked", ""), out)
+        self.assertIn("Nothing was sent", out["blocked"])
+        self.assertEqual(len(self.hermes.asked), asked)
+        self.assertEqual(len(self.sent()), writes)
+
+    def test_telegram_a_long_message_with_the_offer_at_the_end_is_refused(self):
+        self.gateway()
+        self.assertGreater(len(LONG), 500)
+        self.assert_refused_before_asking(LONG, "Too long to approve in Telegram")
+
+    def test_telegram_counts_escaped_text(self):
+        self.gateway()
+        framing = self.shown_framing()
+        quoted = "Ответьте \"да\" или \"нет\": " + "\"да\" " * 40
+        self.assertLess(framing + len(quoted), 500)              # fits as typed, not after escaping the quotes
+        self.assert_refused_before_asking(quoted, "Too long to approve in Telegram")
+
+    def test_a_text_that_fits_telegram_does_not_fit_discord(self):
+        self.gateway()
+        d = self.draft(MIDDLE)
+        self.assertNotIn("warning", d)
+        self.assertTrue(self.confirm(d).get("sent"))
+        self.gateway(platform="discord")
+        self.assert_refused_before_asking(MIDDLE, "Too long to approve in Discord")
+
+    def test_a_platform_with_unknown_display_gets_no_writes_but_reads(self):
+        self.gateway(platform="matrix")
+        self.assertIn("items", self.hermes.call("hh_vacancies", {}))
+        self.assert_refused_before_asking(SHORT, "may show the approval text cut")
+
+    def test_local_panel_shows_ten_lines(self):
+        self.assert_refused_before_asking("\n".join(f"Пункт {i}." for i in range(1, 13)), "approval panel")
+        d = self.draft("\n".join(f"Пункт {i}." for i in range(1, 4)))
+        self.assertTrue(self.confirm(d).get("sent"))
+
+
+class GroupChatsOnlyRead(Base):
+    def test_no_drafts_and_no_confirmations_in_a_group_even_without_dm_only(self):
+        self.gateway()
+        d = self.draft()                                         # made in the direct chat
+        self.gateway(chat_type="group")
+        self.hermes.settings["dm_only"] = False
+        self.assertIn("items", self.hermes.call("hh_vacancies", {}))
+        out = self.hermes.call("hh_message_draft", {"negotiation_id": NID, "text": SHORT})
+        self.assertIn("direct chat", out.get("error", ""))
+        out = self.hermes.call("hh_stage_draft", {"negotiation_id": NID, "action": "consider"})
+        self.assertIn("direct chat", out.get("error", ""))
+        out = self.confirm(d)
+        self.assertIn("direct chat", out.get("blocked", ""))
+        self.assertEqual(self.hermes.asked, [])
+        self.assertEqual(self.sent(), [])
+        self.gateway()
+        self.assertTrue(self.confirm(d).get("sent"))
+
+
+class ApprovalBelongsToTheCall(Base):
+    def test_an_answer_given_for_another_call_sends_nothing(self):
+        d = self.draft()
+        for call in ("call_other", ""):
+            with self.subTest(call=call):
+                self.hermes.answer_call_id = call
+                out = self.confirm(d)
+                self.assertIn("did not get a person's approval", out.get("error", ""))
+                self.assertEqual(self.sent(), [])
+        self.hermes.answer_call_id = None
+        self.assertTrue(self.confirm(d).get("sent"))
+
+    def test_an_approval_left_by_a_call_that_broke_off_is_not_taken_by_another_call(self):
+        d = self.draft()
+        args = {"draft_id": d["draft_id"], "negotiation_id": NID, "text": d["text"]}
+        self.assertIsNone(self.hermes.call("hh_message_confirm", args, call_id="call_9", run=False))
+        self.assertEqual(len(self.hermes.asked), 1)              # the person approved call_9
+        for call in ("call_10", ""):
+            with self.subTest(call=call):
+                out = self.hermes.dispatch("hh_message_confirm", args, call_id=call)
+                self.assertIn("did not get a person's approval", out.get("error", ""))
+        self.assertEqual(self.sent(), [])
+        self.assertTrue(self.confirm(d).get("sent"))             # asked again, then sent once
+        self.assertEqual(len(self.hermes.asked), 2)
+        self.assertEqual(len(self.sent()), 1)
+
+    def test_a_hook_call_without_an_id_is_not_put_to_the_person(self):
+        d = self.draft()
+        for shell in [cb.__self__ for cb in self.hermes.hooks["pre_tool_call"]]:
+            out = shell.pre_tool_call(tool_name="hh_message_confirm", session_id="s1", tool_call_id="",
+                                      args={"draft_id": d["draft_id"], "negotiation_id": NID, "text": d["text"]})
+            self.assertEqual(out["action"], "block", out)
+
+
+class OneQuestionAtATime(Base):
+    def test_a_second_confirmation_waits_while_the_first_is_asked(self):
+        first, second = self.draft(SHORT), self.draft(SHORT2)
+        during = []
+
+        def person(message):
+            if not during:                                       # a parallel call arrives while the person reads
+                during.append(self.confirm(second))
+            return "once"
+        self.hermes.human = person
+        self.assertTrue(self.confirm(first).get("sent"))
+        self.assertIn("waiting for the person's answer", during[0].get("blocked", ""))
+        self.assertEqual(len(self.hermes.asked), 1)
+        self.assertTrue(self.confirm(second).get("sent"))        # answered: the session is free again
+        self.assertEqual([m["text"] for m in self.hh.chats[7001]], [SHORT, SHORT2])
+
+    def test_a_refusal_frees_the_session(self):
+        first, second = self.draft(SHORT), self.draft(SHORT2)
+        self.hermes.human = "deny"
+        self.assertIn("blocked", self.confirm(first))
+        self.hermes.human = "once"
+        self.assertTrue(self.confirm(second).get("sent"))
+
+    def test_calls_nobody_was_asked_about_do_not_hold_the_session(self):
+        first, second = self.draft(SHORT), self.draft(SHORT2)
+        self.hermes.yolo = True
+        for d in (first, second):
+            self.assertIn("did not get a person's approval", self.confirm(d).get("error", ""))
+        self.assertEqual(self.sent(), [])
+
+    def test_a_call_that_failed_before_looking_for_the_approval_does_not_hold_the_session(self):
+        first, second = self.draft(SHORT), self.draft(SHORT2)
+        self.hermes.yolo = True                                  # nobody is asked, so nobody answers
+        agent = self.hermes.secrets.pop("HH_USER_AGENT")
+        self.assertIn("HH_USER_AGENT", self.confirm(first).get("error", ""))
+        self.hermes.secrets["HH_USER_AGENT"] = agent
+        self.assertIn("did not get a person's approval", self.confirm(second).get("error", ""))
 
 
 if __name__ == "__main__":
