@@ -1,0 +1,77 @@
+name: hermes-recruiter
+version: 0.1.0.dev0
+manifest_version: 2
+api_version: 1
+label: "Recruiter for hh.ru"
+description: >
+  Recruiter tools for hh.ru (employer side): read vacancies, responses and
+  resumes; a message to a candidate or a change of stage of a response happens
+  only after a person approves it in Hermes. Signs in to hh through Hermes
+  (hermes auth add hermes-recruiter:hh); the plugin never holds the token.
+author: itpartypattaya
+license: MIT
+homepage: https://github.com/itpartypattaya/hermes-recruiter
+tags: [recruiting, hh.ru, jobs]
+# The floor this shell was written against. Before a catalog submission raise it to the first Hermes release
+# that honours `refresh_margin_s` in oauth: entries (see docs/setup/hermes.md).
+requires_hermes: ">=0.23.6"
+provides_tools:
+  - hh_vacancies
+  - hh_response_collections
+  - hh_responses
+  - hh_response
+  - hh_resume
+  - hh_resume_pdf
+  - hh_dictionaries
+  - hh_message_draft
+  - hh_message_confirm
+  - hh_stage_draft
+  - hh_stage_confirm
+  - recruiter_doctor
+  - recruiter_setup_guide
+provides_hooks:
+  - pre_tool_call
+  - post_approval_response
+# Optional, not required: an hh app is approved by hh in up to 15 working days, and until then the plugin still
+# loads, so recruiter_setup_guide and recruiter_doctor can walk the person through the setup.
+optional_env:
+  - name: HH_CLIENT_ID
+    description: "Client ID of your hh.ru app (dev.hh.ru). Hermes sends it to hh when it signs you in."
+    url: https://dev.hh.ru/admin
+  - name: HH_CLIENT_SECRET
+    description: "Client Secret of your hh.ru app. Hermes's sign-in sends it to hh; the plugin only checks that it is set."
+    url: https://dev.hh.ru/admin
+    secret: true
+  - name: HH_USER_AGENT
+    description: "Name of your app and a contact e-mail, e.g. \"MyAgencyBot/1.0 (hr@example.com)\": hh requires it in every request."
+  - name: HH_EMPLOYER_ID
+    description: "Optional: the hh employer id this profile must be signed in as; a sign-in of another employer is refused."
+oauth:
+  - id: hh
+    authorize_url: https://hh.ru/oauth/authorize
+    token_url: https://api.hh.ru/token
+    # hh has no OAuth scopes; Hermes requires a non-empty list and sends it as `scope`.
+    scopes: [employer]
+    client_id_env: HH_CLIENT_ID
+    client_secret_env: HH_CLIENT_SECRET
+    hosts: [api.hh.ru]
+    # hh accepts only the redirect URI registered in the app's settings: register exactly
+    # http://127.0.0.1:18765/callback (docs/setup/hermes.md).
+    redirect_port: 18765
+    redirect_path: /callback
+    # hh refuses to refresh a token before it expires and answers with invalid_grant: refresh at expiry, not
+    # two minutes before. Needs a Hermes that honours this field; older ones ignore it.
+    refresh_margin_s: 0
+config_schema:
+  allowed_user_ids:
+    type: list
+    default: []
+    description: "People who may use the recruiter tools in a messaging platform, as \"<platform>:<user id>\", e.g. \"telegram:12345\". Empty means nobody."
+  dm_only:
+    type: bool
+    default: true
+    description: "In a messaging platform, allow the tools only in a direct chat with the bot, where nobody else reads candidates' data."
+  allow_local_sessions:
+    type: bool
+    default: true
+    description: "Allow the tools in Hermes CLI, TUI, Desktop and editor (ACP) sessions on this machine. Scheduled jobs, kanban workers and `hermes -z` never use them."
