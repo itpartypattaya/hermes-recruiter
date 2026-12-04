@@ -59,7 +59,8 @@ def main(argv: list[str] | None = None) -> int:
         from recruiter.core.home import load_settings
         from recruiter.mcp.approval import SETTING, parse_clients
         cfg = HHConfig.load()
-        ok, lines = doctor.run(cfg, confirm_clients=parse_clients(load_settings(cfg.home).get(SETTING, "")))
+        settings = load_settings(cfg.home)
+        ok, lines = doctor.run(cfg, confirm_clients=parse_clients(settings.get(SETTING, "")), settings=settings)
         print("\n".join(lines))
         return 0 if ok else 1
     if command == "watch":

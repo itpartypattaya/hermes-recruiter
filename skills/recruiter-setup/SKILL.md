@@ -25,7 +25,8 @@ Russian job board), one step at a time, and wait for them to finish a step befor
 7. Writing (step 5 of the guide): to message candidates or change stages through you, the user enables this
    client in `RECRUITER_MCP_CONFIRM_CLIENTS` after checking that it shows the server's confirmation form to
    them. You cannot approve that form yourself, and you must not tell the user it is safe to enable a client
-   they have not checked.
+   they have not checked. A client without such a form can confirm through the user's own Telegram bot
+   (`docs/setup/telegram-confirm.md`): the user writes the bot token into `.env` **themselves**, never into the chat.
 8. Offer the weekly access watch (step 6 of the guide).
 
 ## Rules

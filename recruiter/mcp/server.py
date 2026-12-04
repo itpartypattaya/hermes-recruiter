@@ -2,8 +2,8 @@
 
 Reads carry `readOnlyHint`. Every action a candidate sees is a pair: `*_draft` (read-only, stores the
 request) and `*_confirm` (`destructiveHint`). The hint is not the safeguard: `*_confirm` acts only after the
-human accepted the server's own question in the client (recruiter.mcp.approval), and only in clients the
-owner enabled; elsewhere the server is read-only.
+human accepted the server's own question — in the client, if the owner enabled it, or else in the owner's
+Telegram bot, if it is set up (recruiter.mcp.approval, recruiter.mcp.telegram); otherwise the server is read-only.
 """
 
 import asyncio
@@ -21,7 +21,8 @@ from recruiter.core.confirm import ConfirmError
 from recruiter.core.home import load_settings
 from recruiter.core.locking import LockTimeout
 from recruiter.core.state import NewerSchema
-from recruiter.mcp.approval import SETTING, Approval, accepted, ask, parse_clients
+from recruiter.mcp import telegram as tg
+from recruiter.mcp.approval import SETTING, Approval, accepted, ask, client_identity, parse_clients, telegram_of
 from recruiter.service import MESSAGE, STAGE, RecruiterService, Refused, normalize_text, setup_guide_text
 
 INSTRUCTIONS = """\
@@ -29,7 +30,8 @@ Recruiter tools for hh.ru (employer side). Reading vacancies, responses and resu
 Anything the candidate sees — a message, a change of stage of a response (a refusal included) — is a pair:
 first the *_draft tool; show the human the candidate, the vacancy and the exact text or stage change; when the
 human wants it done, call the *_confirm tool with the same values. The server then asks the human to approve
-it in this client; nothing happens without that approval. In clients where confirmation is not enabled the
+it — in this client, or with buttons in the human's own Telegram bot; nothing happens without that approval, and
+a Telegram confirmation waits until the human presses a button. Where no confirmation channel is set up the
 server is read-only: give the human the draft to act on in the hh account. Drafts live 10 minutes.
 If hh tools fail with a sign-in or settings problem, call recruiter_doctor and follow recruiter_setup_guide."""
 
@@ -60,18 +62,31 @@ def decided(answer: bool):
     return approve
 
 
-def build_server(service: RecruiterService, confirm_clients: frozenset[str] = frozenset()) -> MCPServer:
+def approver(approval, ctx: Context):
+    """The service's `approve`: the elicitation answer the resolver collected, or — when the resolver picked
+    Telegram — a question to the owner's bot, asked after the service claimed the draft."""
+    channel = telegram_of(approval)
+    if channel is not None:
+        name, version = client_identity(ctx)
+        return channel.approver(f"{name} {version}".strip()[:60])
+    return decided(accepted(approval))
+
+
+def build_server(service: RecruiterService, confirm_clients: frozenset[str] = frozenset(),
+                 telegram: tg.TelegramChannel | None = None) -> MCPServer:
     server = MCPServer(name="hermes-recruiter", version=__version__, instructions=INSTRUCTIONS)
 
-    # Resolvers run before the confirm tools' bodies and ask the human; async, so the SQLite handle stays on
-    # the event-loop thread.
+    # Resolvers run before the confirm tools' bodies: they check the draft and ask the human in the client, or
+    # pick the Telegram channel; async, so the SQLite handle stays on the event-loop thread.
     async def ask_message(draft_id: str, negotiation_id: str, text: str, ctx: Context) -> Elicit[Approval]:
         payload = {"negotiation_id": str(negotiation_id), "text": normalize_text(text)}
-        return await ask(ctx, confirm_clients, lambda: explained(service.preview(draft_id, MESSAGE, payload)))
+        return await ask(ctx, confirm_clients, lambda: explained(service.preview(draft_id, MESSAGE, payload)),
+                         telegram)
 
     async def ask_stage(draft_id: str, negotiation_id: str, action: str, ctx: Context) -> Elicit[Approval]:
         payload = {"negotiation_id": str(negotiation_id), "action": action}
-        return await ask(ctx, confirm_clients, lambda: explained(service.preview(draft_id, STAGE, payload)))
+        return await ask(ctx, confirm_clients, lambda: explained(service.preview(draft_id, STAGE, payload)),
+                         telegram)
 
     @server.tool(annotations=READ)
     async def hh_vacancies(page: int = 0) -> dict:
@@ -116,10 +131,12 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
 
     @server.tool(annotations=WRITE)
     async def hh_message_confirm(draft_id: str, negotiation_id: str, text: str,
-                                 approval: Annotated[ElicitationResult[Approval], Resolve(ask_message)]) -> dict:
+                                 approval: Annotated[ElicitationResult[Approval], Resolve(ask_message)],
+                                 ctx: Context) -> dict:
         """Send a drafted message. Pass exactly the draft_id, negotiation_id and text that hh_message_draft
-        returned. The server asks the human to approve it in this client and sends only on approval."""
-        return await explained(service.message_confirm(draft_id, negotiation_id, text, decided(accepted(approval))))
+        returned. The server asks the human to approve it (in this client or in their Telegram bot) and sends
+        only on approval."""
+        return await explained(service.message_confirm(draft_id, negotiation_id, text, approver(approval, ctx)))
 
     @server.tool(annotations=READ)
     async def hh_stage_draft(negotiation_id: str, action: str) -> dict:
@@ -129,14 +146,16 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
 
     @server.tool(annotations=WRITE)
     async def hh_stage_confirm(draft_id: str, negotiation_id: str, action: str,
-                               approval: Annotated[ElicitationResult[Approval], Resolve(ask_stage)]) -> dict:
+                               approval: Annotated[ElicitationResult[Approval], Resolve(ask_stage)],
+                               ctx: Context) -> dict:
         """Apply a drafted stage change. Pass exactly the draft_id, negotiation_id and action that
-        hh_stage_draft returned. The server asks the human to approve it in this client first."""
-        return await explained(service.stage_confirm(draft_id, negotiation_id, action, decided(accepted(approval))))
+        hh_stage_draft returned. The server asks the human to approve it (in this client or in their Telegram
+        bot) first."""
+        return await explained(service.stage_confirm(draft_id, negotiation_id, action, approver(approval, ctx)))
 
     @server.tool(annotations=LOCAL)
     async def recruiter_doctor() -> str:
-        """Check the setup: data folder, hh settings, sign-in, access to hh, which clients may write. Read-only."""
+        """Check the setup: data folder, hh settings, sign-in, access to hh, how writes are confirmed. Read-only."""
         ok, lines = await asyncio.to_thread(doctor.run, service.cfg, None, confirm_clients)
         return "\n".join(lines)
 
@@ -150,6 +169,10 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
 
 def main() -> int:
     cfg = HHConfig.load()
-    confirm_clients = parse_clients(load_settings(cfg.home).get(SETTING, ""))
-    build_server(RecruiterService(cfg), confirm_clients).run("stdio")
+    settings = load_settings(cfg.home)
+    try:
+        telegram = tg.from_settings(settings, cfg.home)
+    except tg.SettingsError:
+        telegram = None            # recruiter_doctor names the setting to fix; writes stay off meanwhile
+    build_server(RecruiterService(cfg), parse_clients(settings.get(SETTING, "")), telegram).run("stdio")
     return 0
