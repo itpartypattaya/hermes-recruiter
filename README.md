@@ -16,8 +16,12 @@ stage **only after a human confirms**, with the confirmation enforced inside the
 | `hh_message_draft` → `hh_message_confirm` | message to a candidate in the chat of their response |
 | `hh_stage_draft` → `hh_stage_confirm` | change the stage of a response (invite, consider, refuse…) |
 | `recruiter_doctor`, `recruiter_setup_guide` | check the setup, walk the user through registering an hh app |
+| `recruiter_card`, `recruiter_card_save` | the criteria card of a vacancy, set by you and versioned (local, hh is not touched) |
+| `recruiter_card_prepare`, `recruiter_fit_prepare`, `recruiter_pair_prepare`, `recruiter_summary_prepare` → `recruiter_submit` | a task for your client's model (draft a card, fit to the card, two resumes side by side, a candidate summary); the server checks the answer, every quote against the resume, and computes the score itself |
 
-Publishing vacancies is off in this version.
+Publishing vacancies is off in this version. In the Hermes plugin the same assessment runs on Hermes's own model
+(`recruiter_card_draft`, `recruiter_fit`, `recruiter_compare`, `recruiter_summary`): see
+[docs/setup/hermes.md](docs/setup/hermes.md).
 
 ## How confirmation works
 

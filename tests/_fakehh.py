@@ -41,6 +41,7 @@ class FakeHH:
         self.refresh = "R1"
         self.negotiations = {nid: fixture(f"negotiation_{nid}.json") for nid in ("4000000001", "4000000002", "4000000003")}
         self.resumes = {R1: fixture("resume_full.json"), R3: fixture("resume_hidden_names.json")}
+        self.vacancies = {"900000101": fixture("vacancy_900000101.json")}
         self.chats: dict[int, list[dict]] = {7001: [], 7003: []}
         self.calls: list[tuple[str, str]] = []          # every request but /token: (method, path)
         self.writes: list[tuple[str, str, object]] = []  # POST/PUT/DELETE: (method, path, body)
@@ -89,6 +90,11 @@ class FakeHH:
         if method == "GET" and m:
             res = self.resumes.get(m.group(1))
             return (200, copy.deepcopy(res)) if res else error("resume_not_found")
+        m = re.fullmatch(r"/vacancies/(\d+)", path)
+        if method == "GET" and m:
+            vac = self.vacancies.get(m.group(1))
+            return (200, copy.deepcopy(vac)) if vac else (404, {"request_id": "req-404",
+                                                               "errors": [{"type": "not_found"}]})
         m = re.fullmatch(r"/resumes/(\w+)/download/[^/]+", path)
         if method == "GET" and m:
             return (200, b"%PDF-1.4 synthetic resume\n") if m.group(1) in self.resumes else error("resume_not_found")

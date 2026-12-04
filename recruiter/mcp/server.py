@@ -4,6 +4,9 @@ Reads carry `readOnlyHint`. Every action a candidate sees is a pair: `*_draft` (
 request) and `*_confirm` (`destructiveHint`). The hint is not the safeguard: `*_confirm` acts only after the
 human accepted the server's own question — in the client, if the owner enabled it, or else in the owner's
 Telegram bot, if it is set up (recruiter.mcp.approval, recruiter.mcp.telegram); otherwise the server is read-only.
+
+Assessment (criteria cards, fit, comparison, summary) uses the harness's own model: `recruiter_*_prepare` gives
+it a task, `recruiter_submit` checks its answer and computes the score (recruiter.assess.service).
 """
 
 import asyncio
@@ -15,11 +18,15 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 from recruiter import __version__, doctor
+from recruiter.assess import Rejected
+from recruiter.assess.service import Assessments
+from recruiter.assess.service import explain as explain_rejected
 from recruiter.boards.hh import client as hh
 from recruiter.boards.hh.oauth import HHConfig
 from recruiter.core.confirm import ConfirmError
 from recruiter.core.home import load_settings
 from recruiter.core.locking import LockTimeout
+from recruiter.core.scorecard import CardError
 from recruiter.core.state import NewerSchema
 from recruiter.mcp import telegram as tg
 from recruiter.mcp.approval import SETTING, Approval, accepted, ask, client_identity, parse_clients, telegram_of
@@ -33,22 +40,32 @@ human wants it done, call the *_confirm tool with the same values. The server th
 it — in this client, or with buttons in the human's own Telegram bot; nothing happens without that approval, and
 a Telegram confirmation waits until the human presses a button. Where no confirmation channel is set up the
 server is read-only: give the human the draft to act on in the hh account. Drafts live 10 minutes.
-If hh tools fail with a sign-in or settings problem, call recruiter_doctor and follow recruiter_setup_guide."""
+If hh tools fail with a sign-in or settings problem, call recruiter_doctor and follow recruiter_setup_guide.
+
+Assessing candidates: a vacancy's criteria card is set by the human (recruiter_card, recruiter_card_save;
+recruiter_card_prepare drafts one from the vacancy for the human to correct). recruiter_fit_prepare,
+recruiter_pair_prepare and recruiter_summary_prepare give you a task: answer its prompt yourself with the JSON
+it asks for and pass it to recruiter_submit with the task_id. The program checks every quote against the resume
+and computes the score itself; show the human the report it returns. Age, gender, photo, family status and
+nationality are never criteria."""
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
 LOCAL = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 DOWNLOAD = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=True)
+CARD = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True)
 
 # Refusals the model must read to act on (wrong draft, hh limit, sign-in lost): their text is safe by
 # construction (no tokens, only hh codes). Anything else stays a generic "Error executing tool".
 EXPLAINED = (ConfirmError, Refused, hh.HHError, hh.HHAuthError, hh.NoChatError, hh.StageActionError,
-             hh.UnsafeId, hh.UnsafeURL, hh.VacancyWritesDisabled, LockTimeout, NewerSchema)
+             hh.UnsafeId, hh.UnsafeURL, hh.VacancyWritesDisabled, LockTimeout, NewerSchema, CardError)
 
 
 async def explained(coro):
     try:
         return await coro
+    except Rejected as exc:                # an answer or a task the assessment checks refused, with what to do
+        raise ToolError(explain_rejected(exc)) from exc
     except EXPLAINED as exc:
         raise ToolError(str(exc)) from exc
     except OSError as exc:                 # network failures of aiohttp and timeouts are OSError
@@ -152,6 +169,60 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         hh_stage_draft returned. The server asks the human to approve it (in this client or in their Telegram
         bot) first."""
         return await explained(service.stage_confirm(draft_id, negotiation_id, action, approver(approval, ctx)))
+
+    async def assessing(method: str, *args, **kwargs):
+        # The state is opened inside the coroutine, so a broken database is explained like any other refusal.
+        return await getattr(Assessments(service.client, service.state), method)(*args, **kwargs)
+
+    @server.tool(annotations=READ)
+    async def recruiter_card(vacancy_id: str, version: int | None = None) -> dict:
+        """The criteria card of a vacancy (the latest version, or the one given) with its version history; without a
+        card, the role templates to start from. Cards are kept per hh employer account, locally."""
+        return await explained(assessing("card", vacancy_id, version))
+
+    @server.tool(annotations=CARD)
+    async def recruiter_card_save(vacancy_id: str, card: dict | None = None, edits: list[dict] | None = None,
+                                  note: str | None = None) -> dict:
+        """Save the criteria card of a vacancy as the human set it; every save is a new version. Pass either
+        `card` — {"title", "instructions", "criteria": [{"id": "snake_case", "label", "kind": "knockout" |
+        "required" | "preferred" | "red_flag", "weight": 1-100 (required and preferred only), "hint",
+        "basis" (knockout only: location, work_permit, license, experience, education, language, schedule,
+        salary, other)}]} — or `edits` to the latest version: {"op": "add", "criterion": {...}},
+        {"op": "update", "id", "set": {...}}, {"op": "remove", "id"}, {"op": "title" | "instructions", "text"}.
+        Age, gender, photo, family status and nationality are refused as criteria. Local only: hh is not touched."""
+        return await explained(assessing("card_save", vacancy_id, card, edits, note))
+
+    @server.tool(annotations=READ)
+    async def recruiter_card_prepare(vacancy_id: str, template: str | None = None) -> dict:
+        """A task for you: draft a criteria card from the hh vacancy (optionally from a role template listed by
+        recruiter_card). Answer the prompt and pass the JSON to recruiter_submit; the result is a proposal the
+        human corrects before recruiter_card_save."""
+        return await explained(assessing("prepare", "card", vacancy_id=vacancy_id, template=template))
+
+    @server.tool(annotations=READ)
+    async def recruiter_fit_prepare(vacancy_id: str, resume_id: str) -> dict:
+        """A task for you: judge a resume against the saved criteria card of the vacancy, criterion by criterion,
+        with verbatim quotes. Answer the prompt and pass the JSON to recruiter_submit."""
+        return await explained(assessing("prepare", "fit", vacancy_id=vacancy_id, resume_id=resume_id))
+
+    @server.tool(annotations=READ)
+    async def recruiter_pair_prepare(resume_a_id: str, resume_b_id: str) -> dict:
+        """A task for you: compare two resumes side by side, without a score and without naming who is better.
+        Answer the prompt and pass the JSON to recruiter_submit."""
+        return await explained(assessing("prepare", "pair", resume_a_id=resume_a_id, resume_b_id=resume_b_id))
+
+    @server.tool(annotations=READ)
+    async def recruiter_summary_prepare(resume_id: str, vacancy_id: str | None = None) -> dict:
+        """A task for you: a grounded summary of a candidate (who, strengths, risks, questions), in the light of the
+        vacancy's criteria card when vacancy_id is given. Answer the prompt and pass the JSON to recruiter_submit."""
+        return await explained(assessing("prepare", "summary", resume_id=resume_id, vacancy_id=vacancy_id))
+
+    @server.tool(annotations=READ)
+    async def recruiter_submit(task_id: str, answer: dict | str) -> dict:
+        """Your answer to a task from a recruiter_*_prepare tool: the JSON object it asked for. The program checks
+        it (the task, the criteria, every quote against the resume) and returns the report with the score it
+        computed; a refusal lists what to fix — then submit the whole corrected answer again."""
+        return await explained(assessing("submit", task_id, answer))
 
     @server.tool(annotations=LOCAL)
     async def recruiter_doctor() -> str:

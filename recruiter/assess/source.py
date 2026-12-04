@@ -11,12 +11,17 @@ against the same text.
 A resume from hh.ru is rendered without what is not a selection criterion and that the model need not see:
 names, contacts, photo, age and birth date, gender, citizenship, recommenders. Location, relocation, the
 permission to work, the salary expectation, experience, education, skills and languages stay.
+
+A vacancy from hh.ru keeps what a criteria card is made of: the title, the city, the required experience, the
+conditions, the description (its HTML turned into plain lines), key skills, languages and driving licences.
+The contacts, the manager, the address and the age restriction of the vacancy stay out.
 """
 from __future__ import annotations
 
 import hashlib
 import re
 from dataclasses import dataclass
+from html.parser import HTMLParser
 
 # The label the code puts at the start of every element; it is not part of the document.
 MARKER = re.compile(r"(?m)^\[e\d+\] ")
@@ -185,3 +190,84 @@ def from_hh_resume(resume: dict, role: str = "resume") -> Source:
     blocks.append(("О себе", (resume.get("skills") or "").strip()))
     blocks = [(label, body) for label, body in blocks if body.strip()]
     return from_blocks(role, f"hh-resume:{resume.get('id', '')}", blocks, "resume")
+
+
+# ── a vacancy of hh.ru ────────────────────────────────────────────────────────
+
+BLOCK_TAGS = {"p", "div", "br", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "tr", "table", "blockquote",
+              "section", "article", "header", "footer"}
+SKIP_TAGS = {"script", "style", "template"}
+
+
+class _HTMLText(HTMLParser):
+    """Text of an HTML fragment: block tags end a line, a list item starts with "- ", scripts and styles drop."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self.skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in SKIP_TAGS:
+            self.skip += 1
+        elif tag == "li":
+            self.parts.append("\n- ")
+        elif tag in BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_startendtag(self, tag, attrs):
+        if tag in BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in SKIP_TAGS:
+            self.skip = max(0, self.skip - 1)
+        elif tag in BLOCK_TAGS:
+            self.parts.append("\n")
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.parts.append(data)
+
+
+def html_text(html) -> str:
+    """Plain lines of an hh description (HTML): entities decoded, spaces collapsed, empty lines dropped."""
+    parser = _HTMLText()
+    parser.feed(str(html or ""))
+    parser.close()
+    lines = (re.sub(r"\s+", " ", line).strip() for line in "".join(parser.parts).split("\n"))
+    return "\n".join(line for line in lines if line and line != "-")
+
+
+def _salary(salary: dict) -> str:
+    low, high = salary.get("from"), salary.get("to")
+    if not low and not high:
+        return ""
+    amount = " ".join(filter(None, [f"от {low}" if low else "", f"до {high}" if high else ""]))
+    tax = {True: "до вычета налогов", False: "на руки"}.get(salary.get("gross"), "")
+    return ", ".join(filter(None, [f"{amount} {salary.get('currency') or ''}".strip(), tax]))
+
+
+def from_hh_vacancy(vacancy: dict) -> Source:
+    """GET /vacancies/{id} of hh.ru as the source of a criteria card (or the context of a fit)."""
+    languages = [f"{_name(lang)} — {_name(lang.get('level'))}" for lang in vacancy.get("languages") or []
+                 if isinstance(lang, dict)]
+    blocks = [
+        ("Вакансия", _lines(
+            ("Должность", _clean(vacancy.get("name"))),
+            ("Город", _name(vacancy.get("area"))),
+            ("Опыт", _name(vacancy.get("experience"))),
+            ("Занятость", _name(vacancy.get("employment_form")) or _name(vacancy.get("employment"))),
+            ("Формат работы", _names(vacancy.get("work_format"))),
+            ("График", _names(vacancy.get("work_schedule_by_days")) or _name(vacancy.get("schedule"))),
+            ("Часы в день", _names(vacancy.get("working_hours"))),
+            ("Зарплата", _salary(vacancy.get("salary_range") or vacancy.get("salary") or {})),
+        )),
+        ("Описание", html_text(vacancy.get("description"))),
+        ("Ключевые навыки", _names(vacancy.get("key_skills"))),
+        ("Языки", "; ".join(languages)),
+        ("Водительские права", ", ".join(_clean(d.get("id")) for d in vacancy.get("driver_license_types") or []
+                                         if isinstance(d, dict))),
+    ]
+    blocks = [(label, body) for label, body in blocks if body.strip()]
+    return from_blocks("vacancy", f"hh-vacancy:{vacancy.get('id', '')}", blocks, "vacancy")

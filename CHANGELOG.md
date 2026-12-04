@@ -2,7 +2,22 @@
 
 ## Unreleased
 
-### Candidate assessment core (not wired to the MCP server or Hermes yet)
+### Candidate assessment in the MCP server and the Hermes plugin
+
+- MCP: `recruiter_card` and `recruiter_card_save` (the card as you set it, whole or by edits, every change a
+  version); `recruiter_card_prepare`, `recruiter_fit_prepare`, `recruiter_pair_prepare`,
+  `recruiter_summary_prepare` give the client's model a task, and one `recruiter_submit` checks the answer. The
+  task is kept under the hh employer account without any resume text, so `recruiter_submit` reads the resume and
+  the vacancy from hh again: a task of another account is unknown, a resume changed on hh makes the task stale.
+  A refusal says what to fix and to submit again.
+- Hermes: `recruiter_card`, `recruiter_card_save`, `recruiter_card_draft`, `recruiter_fit`, `recruiter_compare`,
+  `recruiter_summary`. The model is the plugin's own auxiliary task `recruiter_assess` (`ctx.llm`; the profile's
+  main model until the person picks another one; 240 s per answer); an answer refused for its content goes back
+  once with the reasons, then the tool reports them. The provider's error text is not passed on.
+- A vacancy of hh (`GET /vacancies/{id}`) is the source of a card draft: its HTML description as plain lines;
+  the contacts, the address and the age restriction of the vacancy are left out.
+
+### Candidate assessment core
 
 - Criteria cards per vacancy: knock-out, required, preferred and red-flag criteria with relative weights, free
   instructions, role templates (sales manager, head of sales, logistics); every save is a new version; a model may

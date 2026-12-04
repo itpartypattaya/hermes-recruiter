@@ -87,6 +87,80 @@ RECRUITER_SETUP_GUIDE = _tool(
     "recruiter_setup_guide",
     "Step-by-step guide (Russian) to register an hh.ru app and sign in through Hermes; walk the user through it.")
 
+# ── assessment: the model is Hermes's auxiliary task recruiter_assess; the program checks and scores ──────────
+
+_VACANCY = {"type": "string", "description": "hh vacancy id (from hh_vacancies)."}
+_RESUME = {"type": "string", "description": "Resume id from hh_responses."}
+_MODEL_NOTE = (" The resume goes to the model of Hermes's auxiliary task recruiter_assess without names and "
+               "contacts; the program checks every quote against the resume and computes any score itself. Takes "
+               "up to a few minutes. Show the human the returned report as it is.")
+_CRITERION = {
+    "type": "object",
+    "properties": {
+        "id": {"type": "string", "description": "snake_case, stable across versions."},
+        "label": {"type": "string"},
+        "kind": {"type": "string", "enum": ["knockout", "required", "preferred", "red_flag"]},
+        "weight": {"type": "integer", "description": "1–100, for required and preferred only."},
+        "hint": {"type": "string", "description": "What counts as meeting it."},
+        "basis": {"type": "string", "enum": ["location", "work_permit", "license", "experience", "education",
+                                             "language", "schedule", "salary", "other"],
+                  "description": "knockout only: what it rests on; `other` never refuses by itself."},
+    },
+    "required": ["id", "label", "kind"],
+}
+
+RECRUITER_CARD = _tool(
+    "recruiter_card",
+    "The criteria card of a vacancy (the latest version, or the one given) with its version history; without a "
+    "card, the role templates to start from. Cards are kept per hh employer account, in the plugin's data folder.",
+    {"vacancy_id": _VACANCY, "version": {"type": "integer", "description": "A past version; default the latest."}},
+    ("vacancy_id",))
+
+RECRUITER_CARD_SAVE = _tool(
+    "recruiter_card_save",
+    "Save the criteria card of a vacancy as the human set it; every save is a new version. Pass either `card` "
+    "(the whole card) or `edits` to the latest version. Age, gender, photo, family status and nationality are "
+    "refused as criteria. Local only: hh is not touched.",
+    {"vacancy_id": _VACANCY,
+     "card": {"type": "object", "properties": {
+         "title": {"type": "string"}, "instructions": {"type": "string", "description": "Free instruction."},
+         "criteria": {"type": "array", "items": _CRITERION}}, "required": ["title", "criteria"]},
+     "edits": {"type": "array", "description": "Changes to the latest version, in order: {\"op\": \"add\", "
+               "\"criterion\": {...}}, {\"op\": \"update\", \"id\": ..., \"set\": {label|kind|weight|hint|basis}}, "
+               "{\"op\": \"remove\", \"id\": ...}, {\"op\": \"title\" | \"instructions\", \"text\": ...}.",
+               "items": {"type": "object"}},
+     "note": {"type": "string", "description": "Why it changed, in the human's words."}},
+    ("vacancy_id",))
+
+RECRUITER_CARD_DRAFT = _tool(
+    "recruiter_card_draft",
+    "Draft a criteria card from the hh vacancy (optionally from a role template listed by recruiter_card). Not "
+    "saved: show it to the human, apply their corrections and save with recruiter_card_save." + _MODEL_NOTE,
+    {"vacancy_id": _VACANCY, "template": {"type": "string", "description": "Role template id from recruiter_card."}},
+    ("vacancy_id",))
+
+RECRUITER_FIT = _tool(
+    "recruiter_fit",
+    "Assess a resume against the saved criteria card of the vacancy: every criterion with its status and quotes, "
+    "knock-outs, red flags and a score computed by the program (none when the resume covers under half of the "
+    "weight)." + _MODEL_NOTE + _UNTRUSTED,
+    {"vacancy_id": _VACANCY, "resume_id": _RESUME}, ("vacancy_id", "resume_id"))
+
+RECRUITER_COMPARE = _tool(
+    "recruiter_compare",
+    "Compare two resumes side by side, without a score and without naming who is better." + _MODEL_NOTE + _UNTRUSTED,
+    {"resume_a_id": _RESUME, "resume_b_id": _RESUME}, ("resume_a_id", "resume_b_id"))
+
+RECRUITER_SUMMARY = _tool(
+    "recruiter_summary",
+    "A grounded summary of a candidate: who, strengths, risks, questions for the interview; in the light of the "
+    "vacancy's criteria card when vacancy_id is given." + _MODEL_NOTE + _UNTRUSTED,
+    {"resume_id": _RESUME, "vacancy_id": _VACANCY}, ("resume_id",))
+
+ASSESS = (RECRUITER_CARD, RECRUITER_CARD_SAVE, RECRUITER_CARD_DRAFT, RECRUITER_FIT, RECRUITER_COMPARE,
+          RECRUITER_SUMMARY)
+
 ALL = (HH_VACANCIES, HH_RESPONSE_COLLECTIONS, HH_RESPONSES, HH_RESPONSE, HH_RESUME, HH_RESUME_PDF, HH_DICTIONARIES,
-       HH_MESSAGE_DRAFT, HH_MESSAGE_CONFIRM, HH_STAGE_DRAFT, HH_STAGE_CONFIRM, RECRUITER_DOCTOR, RECRUITER_SETUP_GUIDE)
+       HH_MESSAGE_DRAFT, HH_MESSAGE_CONFIRM, HH_STAGE_DRAFT, HH_STAGE_CONFIRM, RECRUITER_DOCTOR, RECRUITER_SETUP_GUIDE,
+       *ASSESS)
 NAMES = tuple(s["name"] for s in ALL)

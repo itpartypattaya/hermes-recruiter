@@ -54,11 +54,13 @@ def issue(state: State, employer: str, task: Task, now: float | None = None) -> 
     state.insert_task(employer, task.id, task.kind, task.to_dict(), time.time() if now is None else now)
 
 
-def load(state: State, employer: str, task_id: str, kind: str) -> Task:
-    """The task issued under this employer account, or Rejected: an answer without a prepared task is not taken."""
+def load(state: State, employer: str, task_id: str, kind: str | None = None) -> Task:
+    """The task issued under this employer account, or Rejected: an answer without a prepared task is not taken.
+    kind None: a task of any kind (the task itself says what it is)."""
     row = state.get_task(employer, task_id) if isinstance(task_id, str) else None
-    if row is None or row["kind"] != kind:
-        raise Rejected("unknown_task", f"No {kind} task {task_id!r} was prepared under this account: prepare it first.")
+    if row is None or (kind is not None and row["kind"] != kind):
+        raise Rejected("unknown_task", f"No {kind or 'assessment'} task {task_id!r} was prepared under this account: "
+                                       "prepare it first.")
     return Task.from_dict(json.loads(row["payload"]))
 
 

@@ -8,6 +8,9 @@ description: >
   resumes; a message to a candidate or a change of stage of a response happens
   only after a person approves it in Hermes. Signs in to hh through Hermes
   (hermes auth add hermes-recruiter:hh); the plugin never holds the token.
+  Assesses candidates against a criteria card the person sets: the model of the
+  plugin's auxiliary task writes the judgement, the plugin checks every quote
+  against the resume and computes the score.
 author: itpartypattaya
 license: MIT
 homepage: https://github.com/itpartypattaya/hermes-recruiter
@@ -29,6 +32,12 @@ provides_tools:
   - hh_stage_confirm
   - recruiter_doctor
   - recruiter_setup_guide
+  - recruiter_card
+  - recruiter_card_save
+  - recruiter_card_draft
+  - recruiter_fit
+  - recruiter_compare
+  - recruiter_summary
 provides_hooks:
   - pre_tool_call
   - post_approval_response

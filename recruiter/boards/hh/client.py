@@ -313,6 +313,10 @@ class HHClient:
     async def resume(self, resume_id: str) -> dict:
         return await self._request_json("GET", f"/resumes/{seg(resume_id)}")
 
+    async def vacancy(self, vacancy_id: str) -> dict:
+        """GET /vacancies/{id}: the full vacancy, with its description as HTML."""
+        return await self._request_json("GET", f"/vacancies/{seg(vacancy_id)}")
+
     async def dictionaries(self) -> dict:
         return await self._request_json("GET", "/dictionaries")
 

@@ -92,6 +92,9 @@ class FakeHermes:
         self.human = "once"                            # the person's raw answer, or a callable(message)
         self.tools: dict[str, tuple[object, bool]] = {}
         self.hooks: dict[str, list] = {}
+        self.aux_tasks: dict[str, dict] = {}            # ctx.register_auxiliary_task: key → entry
+        self.model = None                               # ctx.llm's model: callable(messages) → text, or an exception
+        self.llm_calls: list[dict] = []                 # what the plugin asked ctx.llm
         self.module = None
 
     # ── Hermes modules the plugin imports ─────────────────────────────────────
@@ -261,6 +264,49 @@ class _Ctx:
 
     def register_hook(self, hook_name, callback, *, hold_stream=False):
         self._h.hooks.setdefault(hook_name, []).append(callback)
+
+    def register_auxiliary_task(self, key, *, display_name, description, defaults=None, inherit_from=None):
+        """hermes_cli/plugins_aux_tasks.py of 0.23.6: alphanumerics and underscores, not a built-in key; the
+        defaults are merged over Hermes's own (timeout 60)."""
+        if not key or not all(c.isalnum() or c == "_" for c in key):
+            raise ValueError(f"auxiliary task key {key!r} must contain only alphanumeric characters and underscores")
+        if key in BUILTIN_AUX_TASKS:
+            raise ValueError(f"auxiliary task {key!r} is reserved for a built-in task")
+        self._h.aux_tasks[key] = {"display_name": display_name, "description": description,
+                                  "defaults": {"provider": "auto", "model": "", "timeout": 60, **(defaults or {})}}
+
+    @property
+    def llm(self):
+        return _Llm(self._h)
+
+
+BUILTIN_AUX_TASKS = {"vision", "compression", "approval", "mcp", "title_generation", "review", "memory_query_rewrite",
+                     "tts_audio_tags", "voice_chat", "triage_specifier", "kanban_decomposer", "profile_describer",
+                     "curator", "group_router"}
+
+
+class _Llm:
+    """agent/plugin_llm.py PluginLlm.acomplete of 0.23.6: the trust gate (no provider, model, agent or profile of
+    the plugin's choosing without the operator's grant — none is granted here; a task only if this plugin
+    registered it), then the user's model. PluginLlmTrustError is a PermissionError."""
+
+    def __init__(self, hermes: FakeHermes):
+        self._h = hermes
+
+    async def acomplete(self, messages, *, provider=None, model=None, temperature=None, max_tokens=None,
+                        timeout=None, agent_id=None, profile=None, purpose=None, task=None):
+        for name, value in (("provider", provider), ("model", model), ("agent_id", agent_id), ("profile", profile)):
+            if value is not None:
+                raise PermissionError(f"plugin 'hermes-recruiter' may not choose the {name}")
+        if task not in (None, "", "auto") and task not in self._h.aux_tasks:
+            raise PermissionError(f"plugin 'hermes-recruiter' cannot route through auxiliary task {task!r}")
+        entry = self._h.aux_tasks.get(task or "", {"defaults": {"timeout": 60}})
+        self._h.llm_calls.append({"messages": [dict(m) for m in messages], "task": task, "purpose": purpose,
+                                  "timeout": timeout if timeout is not None else entry["defaults"]["timeout"]})
+        answer = self._h.model(messages) if callable(self._h.model) else self._h.model
+        if isinstance(answer, BaseException):
+            raise answer
+        return types.SimpleNamespace(text=answer, provider="fake", model="fake-model")
 
 
 def _json_bytes(body) -> bytes:

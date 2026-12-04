@@ -1,0 +1,204 @@
+{
+  "accept_handicapped": false,
+  "accept_incomplete_resumes": false,
+  "accept_kids": false,
+  "accept_labor_contract": false,
+  "accept_temporary": false,
+  "address": {
+    "building": "1",
+    "can_edit": true,
+    "city": "Ростов-на-Дону",
+    "description": null,
+    "id": "900000301",
+    "lat": 47.2,
+    "lng": 39.7,
+    "metro": null,
+    "metro_stations": [],
+    "raw": "Ростов-на-Дону, Тестовая улица, 1",
+    "street": "Тестовая улица"
+  },
+  "age_restriction": {
+    "id": "AGE_14_PLUS",
+    "name": "От 14 лет"
+  },
+  "allow_messages": true,
+  "alternate_url": "https://hh.ru/vacancy/900000101",
+  "apply_alternate_url": "https://hh.ru/applicant/vacancy_response?vacancyId=900000101",
+  "approved": false,
+  "archived": false,
+  "area": {
+    "id": "76",
+    "name": "Ростов-на-Дону",
+    "url": "https://api.hh.ru/areas/76"
+  },
+  "auto_response": {
+    "accept_auto_response": false
+  },
+  "billing_type": {
+    "id": "standard",
+    "name": "Стандарт"
+  },
+  "branded_description": null,
+  "branded_template": null,
+  "can_upgrade_billing_type": true,
+  "civil_law_contracts": [],
+  "closed_for_applicants": false,
+  "code": "TEST-101",
+  "contacts": {
+    "name": "Вера Тестова",
+    "phones": [
+      {
+        "city": "000",
+        "comment": null,
+        "country": "7",
+        "number": "000-00-01"
+      }
+    ]
+  },
+  "created_at": "2012-10-11T13:27:16+0400",
+  "department": null,
+  "description": "<p><strong>ООО&nbsp;&laquo;Пример Логистик&raquo;</strong> &mdash; поставщик кровли и фасадов.</p><p><strong>Обязанности:</strong></p><ul><li>Продажи кровельных и фасадных материалов застройщикам и подрядчикам (B2B);</li><li>ведение клиентской базы в CRM<br />и отчётность по воронке;</li><li>выезды на объекты по <em>Ростову-на-Дону</em> и области.</li></ul><p><strong>Требования:</strong></p><ul><li>Опыт продаж B2B от 2 лет;</li><li>знание стройматериалов &mdash; плюс;</li><li>водительские права категории B.</li></ul><p><strong>Условия:</strong></p><ul><li>Оклад 80&nbsp;000 ₽ + процент от продаж;</li><li>график 5/2, офис у метро.</li></ul>",
+  "driver_license_types": [
+    {
+      "id": "B"
+    }
+  ],
+  "employer": {
+    "alternate_url": "https://hh.ru/employer/900001",
+    "badges": [],
+    "blacklisted": false,
+    "country_id": 1,
+    "id": "900001",
+    "is_identified_by_esia": false,
+    "logo_urls": null,
+    "name": "ООО «Пример Логистик»",
+    "trusted": true,
+    "url": "https://api.hh.ru/employers/900001",
+    "vacancies_url": "https://api.hh.ru/vacancies?employer_id=900001"
+  },
+  "employment": {
+    "id": "full",
+    "name": "Полная занятость"
+  },
+  "experience": {
+    "id": "between1And3",
+    "name": "От 1 года до 3 лет"
+  },
+  "expires_at": "2013-07-08T16:17:21+0400",
+  "has_test": true,
+  "hidden": false,
+  "id": "900000101",
+  "inclusiveness_description": null,
+  "inclusiveness_types": [],
+  "initial_created_at": "2012-10-11T13:27:16+0400",
+  "insider_interview": null,
+  "internship": false,
+  "key_skills": [
+    {
+      "name": "Продажи B2B"
+    },
+    {
+      "name": "Работа с CRM"
+    },
+    {
+      "name": "Холодные звонки"
+    }
+  ],
+  "languages": [],
+  "manager": {
+    "id": "800001"
+  },
+  "name": "Менеджер по продажам стройматериалов",
+  "night_shifts": true,
+  "premium": true,
+  "previous_id": null,
+  "professional_roles": [
+    {
+      "id": "70",
+      "name": "Менеджер по продажам, менеджер по работе с клиентами"
+    }
+  ],
+  "published_at": "2013-07-08T16:17:21+0400",
+  "response_letter_required": true,
+  "response_notifications": true,
+  "response_url": null,
+  "salary": {
+    "currency": "RUR",
+    "from": 80000,
+    "gross": true,
+    "to": 150000
+  },
+  "salary_range": {
+    "currency": "RUR",
+    "frequency": {
+      "id": "MONTHLY",
+      "name": "Раз в месяц"
+    },
+    "from": 80000,
+    "gross": true,
+    "mode": {
+      "id": "MONTH",
+      "name": "За месяц"
+    },
+    "to": 150000
+  },
+  "schedule": {
+    "id": "fullDay",
+    "name": "Полный день"
+  },
+  "test": {
+    "required": false
+  },
+  "type": {
+    "id": "open",
+    "name": "Открытая"
+  },
+  "url": "https://api.hh.ru/vacancies/900000101?host=hh.ru",
+  "vacancy_properties": {
+    "properties": [
+      {
+        "end_time": "2024-10-14T02:51:16.061+03:00",
+        "parameters": [],
+        "property_type": "HH_PAY_FOR_PERFORMANCE",
+        "start_time": "2024-09-14T02:51:16.061+03:00"
+      }
+    ]
+  },
+  "video_vacancy": null,
+  "work_format": [
+    {
+      "id": "ON_SITE",
+      "name": "На месте работодателя"
+    }
+  ],
+  "work_schedule_by_days": [
+    {
+      "id": "FIVE_ON_TWO_OFF",
+      "name": "5/2"
+    }
+  ],
+  "working_days": [
+    {
+      "id": "only_saturday_and_sunday",
+      "name": "Работа только по сб и вс"
+    }
+  ],
+  "working_hours": [
+    {
+      "id": "HOURS_8",
+      "name": "8 часов"
+    }
+  ],
+  "working_time_intervals": [
+    {
+      "id": "from_four_to_six_hours_in_a_day",
+      "name": "Можно работать сменами по 4-6 часов в день"
+    }
+  ],
+  "working_time_modes": [
+    {
+      "id": "start_after_sixteen",
+      "name": "Можно начинать работать после 16:00"
+    }
+  ]
+}

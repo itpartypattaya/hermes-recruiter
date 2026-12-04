@@ -28,4 +28,5 @@ Phones are `+7 (000) 000-00-0X`, e-mails are on `example.com`.
 | `negotiations_response.json` | `GET /negotiations/response?vacancy_id=`: a response with a chat, one without a chat, one with hidden names (archive older than 180 days) and `messaging_status: in_a_row_limit` |
 | `negotiation_<id>.json` | `GET /negotiations/{id}`; `4000000001` has an `offer` action whose `message` argument is required |
 | `resume_full.json`, `resume_hidden_names.json` | `GET /resumes/{id}`: full view with contacts; names hidden |
+| `vacancy_900000101.json` | `GET /vacancies/{id}` as the manager sees it (`VacanciesVacancyForManager`, built on the spec's own example on 2026-12-05): description as HTML with entities, a `<br />` inside a list item and nested markup, contacts, an address and an age restriction that must not reach the model |
 | `errors/*.json` | `{"status": …, "body": …}`: expired and revoked token, deactivated refresh, deleted resume (404), view limit (429), captcha, `in_a_row_limit`, chat refusals |

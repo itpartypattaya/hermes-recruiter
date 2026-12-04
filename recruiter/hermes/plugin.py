@@ -8,6 +8,10 @@ recruiter.service for what happens to the draft on each outcome. A confirmation 
 the whole preview will be shown where they answer (display.py), and writing happens only in a direct chat or
 locally (access.py).
 
+Assessment tools ask the model of the plugin's own auxiliary task (`recruiter_assess`: the profile's main model
+until the person picks another one in Hermes) through `ctx.llm`, and the program checks and scores its answer
+(recruiter.assess.service). They read hh and write only the plugin's own database, so they pass the gate as reads.
+
 Hermes runs tool handlers on worker threads and their own event loops, so each call opens its own SQLite
 handle and closes it before returning; only the approval evidence is shared, under a lock.
 """
@@ -19,11 +23,14 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from recruiter.assess import Rejected
+from recruiter.assess.service import Assessments
 from recruiter.boards.hh import client as hh
 from recruiter.boards.hh.oauth import HHConfig
 from recruiter.core.confirm import TTL_SECONDS, ConfirmError, Draft, Gate
 from recruiter.core.home import ensure_dir
 from recruiter.core.locking import LockTimeout
+from recruiter.core.scorecard import CardError
 from recruiter.core.state import NewerSchema, State
 from recruiter.hermes import access, display, schemas
 from recruiter.hermes.approvals import Approvals, Busy, hermes_tool_call_id
@@ -33,10 +40,21 @@ from recruiter.service import MESSAGE, STAGE, RecruiterService, Refused, normali
 PLUGIN = "hermes-recruiter"
 SETTINGS = ("HH_CLIENT_ID", "HH_CLIENT_SECRET", "HH_USER_AGENT")
 STATE_FILE = "state.sqlite"
+AUX_TASK = "recruiter_assess"
+AUX_TIMEOUT = 240           # seconds: a fit answer is a long JSON; Hermes's default for a task is 60
+
+
+class ModelError(RuntimeError):
+    """The model of the assessment task did not answer, or answered twice with nothing the program could use."""
+
 
 # Refusals the model must read to act on; their text is safe by construction (no tokens, only hh codes).
 EXPLAINED = (ConfirmError, Refused, hh.HHError, hh.HHAuthError, hh.NoChatError, hh.StageActionError, hh.UnsafeId,
-             hh.UnsafeURL, hh.VacancyWritesDisabled, LockTimeout, NewerSchema, SignInUnavailable, NotRouted)
+             hh.UnsafeURL, hh.VacancyWritesDisabled, LockTimeout, NewerSchema, SignInUnavailable, NotRouted,
+             CardError, ModelError)
+ASSESS = {s["name"] for s in schemas.ASSESS}
+MODEL_HINT = (f"pick another model for the auxiliary task {AUX_TASK} (`hermes model` → auxiliary models, or "
+              f"auxiliary.{AUX_TASK} in config.yaml) or try again")
 
 NO_EVIDENCE = (
     "Not done: Hermes did not get a person's approval for this call — approvals are off or in YOLO mode, nobody "
@@ -102,13 +120,14 @@ class Shell:
     def __init__(self, get_config: Callable, request: Request, *, approvals: Approvals | None = None,
                  facts: Callable[[], dict | None] = access.session_facts,
                  secret: Callable[[str], str] = hermes_secret, data_dir: Callable[[], Path] = hermes_data_dir,
-                 clock=time.time):
+                 llm: Callable[[], object] | None = None, clock=time.time):
         self.get_config = get_config
         self.request = request
         self.approvals = approvals or Approvals()
         self.facts = facts
         self.secret = secret
         self.data_dir = data_dir
+        self.llm = llm              # → ctx.llm, read at call time
         self.clock = clock
 
     # ── setup ────────────────────────────────────────────────────────────────
@@ -164,6 +183,8 @@ class Shell:
         """`call`: the tool call id Hermes bound for a confirmation ("" when unknown: then nothing is approved)."""
         if name == "recruiter_doctor":
             return "\n".join(await self.doctor())
+        if name in ASSESS:
+            return await self.assess(name, args)
         if name in WRITES and not session:
             raise Refused(access.explain("no_session"))
         if name not in WRITES:
@@ -207,6 +228,52 @@ class Shell:
         async def approve(draft: Draft, _preview: str) -> bool:
             return self.approvals.consume(draft.id, session, draft.digest, call)
         return approve
+
+    # ── assessment ───────────────────────────────────────────────────────────
+
+    async def assess(self, name: str, args: dict):
+        state = self.open_state()
+        try:
+            a = Assessments(self.service("-", state).client, state, clock=self.clock)
+            vacancy = str(args.get("vacancy_id") or "")
+            if name == "recruiter_card":
+                version = args.get("version")
+                return await a.card(vacancy, int(version) if version not in (None, "") else None)
+            if name == "recruiter_card_save":
+                return await a.card_save(vacancy, args.get("card"), args.get("edits"), args.get("note"))
+            kind, required, optional = {
+                "recruiter_card_draft": ("card", ("vacancy_id",), ("template",)),
+                "recruiter_fit": ("fit", ("vacancy_id", "resume_id"), ()),
+                "recruiter_compare": ("pair", ("resume_a_id", "resume_b_id"), ()),
+                "recruiter_summary": ("summary", ("resume_id",), ("vacancy_id",))}[name]
+            missing = [f for f in required if args.get(f) in (None, "")]
+            if missing:
+                raise Refused(f"{name} needs {', '.join(missing)}.")
+            try:
+                return await a.run(kind, self.generate(kind), **{f: str(args[f]) for f in required + optional
+                                                                 if args.get(f) not in (None, "")})
+            except Rejected as exc:
+                if exc.code == "invalid_output":
+                    raise ModelError("The model gave no answer the program could use, twice: " + "; ".join(exc.reasons)
+                                     + f". Nothing was saved; {MODEL_HINT}.") from None
+                raise Refused(f"{exc.code}: " + "; ".join(exc.reasons)) from None
+        finally:
+            state.close()
+
+    def generate(self, kind: str):
+        """recruiter.assess.service's `generate`: one answer of the model of the plugin's auxiliary task."""
+        async def ask(messages: list[dict]) -> str:
+            llm = self.llm() if self.llm else None
+            if llm is None:
+                raise ModelError("This Hermes gives plugins no model to call (ctx.llm): assessment needs Hermes "
+                                 "0.23.6 or newer.")
+            try:
+                result = await llm.acomplete(messages=messages, task=AUX_TASK, purpose=f"{PLUGIN}.{kind}")
+            except Exception as exc:  # noqa: BLE001 - whatever the provider raised, the person learns which model
+                raise ModelError(f"The model of the auxiliary task {AUX_TASK} did not answer ({type(exc).__name__}); "
+                                 f"{MODEL_HINT}.") from exc
+            return str(getattr(result, "text", "") or "")
+        return ask
 
     # ── hooks ────────────────────────────────────────────────────────────────
 
@@ -320,6 +387,9 @@ class Shell:
         add(ok, f"запись в hh — только после одобрения человеком в Hermes (черновик живёт {TTL_SECONDS // 60} мин), "
                 "каждое действие отдельно и только если текст виден в окне одобрения целиком; в режиме YOLO, с "
                 "выключенными одобрениями и в фоновых запусках запись не выполняется")
+        add(ok, f"оценку кандидатов пишет модель вспомогательной задачи {AUX_TASK} (пока её не выбрали — основная "
+                "модель профиля; сменить — `hermes model` → вспомогательные модели); ей уходит резюме без имени и "
+                "контактов, балл и проверку цитат считает программа")
         lines.append("doctor: FAIL" if failed else "doctor: OK")
         return lines
 
@@ -351,7 +421,13 @@ def setup_guide_text() -> str:
 
 
 def register(ctx, request: Request) -> Shell:
-    shell = Shell(ctx.get_config, request)
+    shell = Shell(ctx.get_config, request, llm=lambda: ctx.llm)
+    # The assessment model is a slot of its own, so the person can give it another model than the chat's.
+    ctx.register_auxiliary_task(AUX_TASK, display_name="Recruiter: assessing candidates",
+                                description="Judges resumes against a vacancy's criteria card, compares and "
+                                            "summarises candidates for hermes-recruiter; the plugin checks every "
+                                            "answer and computes the score.",
+                                defaults={"timeout": AUX_TIMEOUT})
     for schema in schemas.ALL:
         ctx.register_tool(name=schema["name"], toolset=PLUGIN, schema=schema, handler=shell.handler(schema["name"]),
                           is_async=True)

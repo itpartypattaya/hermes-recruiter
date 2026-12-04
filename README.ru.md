@@ -15,8 +15,12 @@ Codewhale или другого MCP-клиента — а пишите канд�
 | `hh_message_draft` → `hh_message_confirm` | сообщение кандидату в чат отклика |
 | `hh_stage_draft` → `hh_stage_confirm` | смена стадии отклика (приглашение, «подумать», отказ…) |
 | `recruiter_doctor`, `recruiter_setup_guide` | проверка настройки, проводник по регистрации приложения hh |
+| `recruiter_card`, `recruiter_card_save` | карточка критериев вакансии: задаёте вы, каждая правка — новая версия (локально, в hh ничего не уходит) |
+| `recruiter_card_prepare`, `recruiter_fit_prepare`, `recruiter_pair_prepare`, `recruiter_summary_prepare` → `recruiter_submit` | задание модели вашего клиента (черновик карточки, соответствие карточке, два резюме рядом, саммари кандидата); сервер проверяет ответ и каждую цитату по резюме, балл считает сам |
 
-Публикация вакансий в этой версии выключена.
+Публикация вакансий в этой версии выключена. В плагине Hermes та же оценка идёт на модели самого Hermes
+(`recruiter_card_draft`, `recruiter_fit`, `recruiter_compare`, `recruiter_summary`) — см.
+[docs/setup/hermes.md](docs/setup/hermes.md).
 
 ## Как устроено подтверждение
 

@@ -20,6 +20,7 @@ USED = [  # (method, path as written in the specification)
     ("put", "/negotiations/{collection_name}/{nid}"),
     ("post", "/common/chats/{chat_id}/messages"),
     ("get", "/resumes/{resume_id}"),
+    ("get", "/vacancies/{vacancy_id}"),
     ("get", "/dictionaries"),
 ]
 
