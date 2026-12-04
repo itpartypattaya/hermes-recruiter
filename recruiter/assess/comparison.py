@@ -105,6 +105,10 @@ def read_template(name: str) -> bytes:
     return resources.files("recruiter.assess").joinpath("prompts", name).read_bytes()
 
 
+def template_version(name: str) -> str:
+    return hashlib.sha256(read_template(name)).hexdigest()
+
+
 def fill(template: str, values: dict[str, str]) -> str:
     """Substitute {{MARKERS}} in ONE pass over the template: a substituted value is never scanned again, so
     "{{RIGHT_TEXT}}" typed in a resume stays letters of the resume instead of pulling the other source in (and
@@ -116,12 +120,13 @@ def fill(template: str, values: dict[str, str]) -> str:
     return prompt
 
 
-def build_prompt(kind: str, sources: dict) -> tuple[str, str, str]:
-    """(prompt, prompt_id, prompt_version); the version is the sha256 of the template bytes."""
+def build_prompt(kind: str, sources: dict, extra: dict[str, str] | None = None) -> tuple[str, str, str]:
+    """(prompt, prompt_id, prompt_version); the version is the sha256 of the template bytes. `extra` fills
+    markers beyond the two sources, such as {{TASK_ID}}."""
     name = PROMPT_FILES[kind]
     template_bytes = read_template(name)
     left, right = KINDS[kind][0][0], KINDS[kind][1][0]
-    values = {}
+    values = dict(extra or {})
     for side, role in (("LEFT", left), ("RIGHT", right)):
         src = sources[role]
         values[f"{{{{{side}_DOC_ID}}}}"] = str(src["document_id"])
@@ -199,20 +204,23 @@ def sanitize_summary(summary: dict) -> list[str]:
             return True
         return False
 
+    def items(value):          # a wrong type here is reported by the validation, not crashed on
+        return value if isinstance(value, list) else []
+
     clipped = clip(summary, "verdict")
-    for c in summary.get("criteria") or []:
+    for c in items(summary.get("criteria")):
         if isinstance(c, dict):
             clipped = clip(c, "label") or clipped
             clipped = clip(c, "explanation") or clipped
-    for f in summary.get("findings") or []:
+    for f in items(summary.get("findings")):
         if not isinstance(f, dict):
             continue
         for key in ("title", "explanation", "recommended_question"):
             clipped = clip(f, key) or clipped
-        for ev in f.get("evidence") or []:
+        for ev in items(f.get("evidence")):
             if isinstance(ev, dict):
                 clipped = clip(ev, "absence_reason") or clipped
-    for item in summary.get("insufficient_evidence") or []:
+    for item in items(summary.get("insufficient_evidence")):
         if isinstance(item, dict):
             clipped = clip(item, "reason") or clipped
     if clipped:
@@ -486,9 +494,6 @@ def build_report(kind: str, inputs: list[dict], summary: dict, warnings: list[st
     """A plain-text report built ONLY from the checked and grounded summary: free text of the model around the
     summary block may hold conclusions without quotes and does not get here. The model's name is not written
     (the report goes outside); the prompt version is, so the result can be reproduced."""
-    ungrounded = {w.split(":", 1)[1] for w in warnings if isinstance(w, str) and w.startswith("ungrounded_quote:")}
-    from_interviewer = {w.split(":", 1)[1] for w in warnings
-                        if isinstance(w, str) and w.startswith("interviewer_quote:")}
     lines = ["СВЕРКА — " + KIND_LABELS.get(kind, kind)]
     for item in inputs:
         role = ROLE_LABELS.get(item["role"], item["role"])
@@ -514,9 +519,19 @@ def build_report(kind: str, inputs: list[dict], summary: dict, warnings: list[st
             lines.append(f"- {c.get('label')} (вес {c.get('weight')}): {cs}, {st}. {c.get('explanation')}")
     if summary.get("verdict"):
         lines += ["", "ВЕРДИКТ: " + str(summary["verdict"])]
+    lines += report_findings(summary, warnings)
+    lines += ["", "—" * 3, REPORT_CLAIM, f"Промт: {prompt_id}@{(prompt_version or '')[:12]}"]
+    return "\n".join(lines) + "\n"
 
+
+def report_findings(summary: dict, warnings: list[str]) -> list[str]:
+    """Findings with their quotes and marks, facts without evidence and quality warnings: the part of a report
+    every kind shares."""
+    ungrounded = {w.split(":", 1)[1] for w in warnings if isinstance(w, str) and w.startswith("ungrounded_quote:")}
+    from_interviewer = {w.split(":", 1)[1] for w in warnings
+                        if isinstance(w, str) and w.startswith("interviewer_quote:")}
+    lines = [""]
     findings = summary.get("findings") or []
-    lines.append("")
     if findings:
         lines.append(f"НАХОДКИ ({len(findings)}):")
         for n, f in enumerate(findings, 1):
@@ -550,5 +565,4 @@ def build_report(kind: str, inputs: list[dict], summary: dict, warnings: list[st
     model_warnings = [w for w in (summary.get("warnings") or []) if isinstance(w, str)]
     if quality or model_warnings:
         lines += ["", "ПРЕДУПРЕЖДЕНИЯ КАЧЕСТВА: " + "; ".join(model_warnings + quality)]
-    lines += ["", "—" * 3, REPORT_CLAIM, f"Промт: {prompt_id}@{(prompt_version or '')[:12]}"]
-    return "\n".join(lines) + "\n"
+    return lines
