@@ -35,6 +35,13 @@ enable it for a client** you have checked: put its name into `RECRUITER_MCP_CONF
 enabled names it. Without an enabled client the server reads, drafts, and leaves the action to you in the hh
 account.
 
+Checked by hand (December 2026, a fake hh behind the real server):
+
+| Client | Name for the setting | What was checked |
+|---|---|---|
+| Claude Code 2.1.325 (desktop app) | `claude-code` | in the bypass-permissions mode the form still appears; accept with the box sends once, decline and accept without the box send nothing |
+| Codex CLI 0.169 | `codex-mcp-client` | the form appears; accept with the box sends once |
+
 What this does not cover: a model that has a shell in a no-questions mode can read the token file and call
 hh directly, around the server. No local tool protects against that; do not combine such modes with write
 access.
