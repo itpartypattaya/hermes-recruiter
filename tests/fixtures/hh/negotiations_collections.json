@@ -1,0 +1,157 @@
+{
+ "collections": [
+  {
+   "counters": {
+    "total": 5,
+    "with_updates": 4
+   },
+   "description": "Описание коллекции",
+   "hidden": false,
+   "id": "somecollection",
+   "name": "Название коллекции",
+   "order_types": [
+    {
+     "id": "last_change_time_except_employer_inbox",
+     "name": "По дате создания и активности соискателя",
+     "url": "https://api.hh.ru/negotiations/somecollection?vacancy_id=900000101&order_by=last_change_time_except_employer_inbox"
+    },
+    {
+     "id": "relevance",
+     "name": "лучшие",
+     "url": "https://api.hh.ru/negotiations/somecollection?vacancy_id=900000101&order_by=relevance"
+    }
+   ],
+   "sub_collections": [
+    {
+     "counters": {
+      "total": 2,
+      "with_updates": 2
+     },
+     "id": "somecollection_1",
+     "name": "Остальные",
+     "order_types": [
+      {
+       "id": "last_change_time_except_employer_inbox",
+       "name": "По дате создания и активности соискателя",
+       "url": "https://api.hh.ru/negotiations/somecollection_1?vacancy_id=900000101&order_by=last_change_time_except_employer_inbox"
+      },
+      {
+       "id": "created_at",
+       "name": "По дате отклика",
+       "url": "https://api.hh.ru/negotiations/somecollection_1?vacancy_id=900000101&order_by=created_at"
+      }
+     ],
+     "root_collection": true,
+     "url": "https://api.hh.ru/negotiations/somecollection_1?vacancy_id=900000101"
+    },
+    {
+     "counters": {
+      "total": 3,
+      "with_updates": 2
+     },
+     "id": "somecollection_2",
+     "name": "Название сабколлекции",
+     "order_types": [
+      {
+       "id": "last_change_time_except_employer_inbox",
+       "name": "По дате создания и активности соискателя",
+       "url": "https://api.hh.ru/negotiations/somecollection_2?vacancy_id=900000101&order_by=last_change_time_except_employer_inbox"
+      },
+      {
+       "id": "created_at",
+       "name": "По дате отклика",
+       "url": "https://api.hh.ru/negotiations/somecollection_2?vacancy_id=900000101&order_by=created_at"
+      }
+     ],
+     "root_collection": false,
+     "url": "https://api.hh.ru/negotiations/somecollection_2?vacancy_id=900000101"
+    }
+   ],
+   "url": "https://api.hh.ru/negotiations/somecollection?vacancy_id=900000101"
+  },
+  {
+   "counters": {
+    "total": 1,
+    "with_updates": 0
+   },
+   "description": "Описание другой коллекции",
+   "hidden": false,
+   "id": "anothercollection",
+   "name": "Название другой коллекции",
+   "order_types": [
+    {
+     "id": "last_change_time_except_employer_inbox",
+     "name": "По дате создания и активности соискателя",
+     "url": "https://api.hh.ru/negotiations/anothercollection?vacancy_id=900000101&order_by=last_change_time_except_employer_inbox"
+    }
+   ],
+   "sub_collections": [
+    {
+     "counters": {
+      "total": 1,
+      "with_updates": 0
+     },
+     "id": "anothercollection_1",
+     "name": "Остальные",
+     "order_types": [
+      {
+       "id": "last_change_time_except_employer_inbox",
+       "name": "По дате создания и активности соискателя",
+       "url": "https://api.hh.ru/negotiations/anothercollection_1?vacancy_id=900000101&order_by=last_change_time_except_employer_inbox"
+      },
+      {
+       "id": "created_at",
+       "name": "По дате отклика",
+       "url": "https://api.hh.ru/negotiations/anothercollection_1?vacancy_id=900000101&order_by=created_at"
+      }
+     ],
+     "root_collection": true,
+     "url": "https://api.hh.ru/negotiations/anothercollection_1?vacancy_id=900000101"
+    }
+   ],
+   "url": "https://api.hh.ru/negotiations/anothercollection?vacancy_id=900000101"
+  }
+ ],
+ "employer_states": [
+  {
+   "id": "response",
+   "name": "Отклик"
+  },
+  {
+   "id": "invitation",
+   "name": "Приглашение"
+  },
+  {
+   "id": "discard",
+   "name": "Отказ"
+  },
+  {
+   "id": "discard_after_interview",
+   "name": "Отказ после интервью"
+  }
+ ],
+ "generated_collections": [
+  {
+   "counters": {
+    "total": 5,
+    "with_updates": 4
+   },
+   "description": "Описание сгенерированной коллекции",
+   "id": "some_generated_collection",
+   "name": "Название сгенерированной коллекции",
+   "order_types": [
+    {
+     "id": "last_change_time_except_employer_inbox",
+     "name": "По дате создания и активности соискателя",
+     "url": "https://api.hh.ru/negotiations/some_generated_collection?vacancy_id=900000101&order_by=last_change_time_except_employer_inbox"
+    },
+    {
+     "id": "relevance",
+     "name": "лучшие",
+     "url": "https://api.hh.ru/negotiations/some_generated_collection?vacancy_id=900000101&order_by=relevance"
+    }
+   ],
+   "url": "https://api.hh.ru/negotiations/some_generated_collection?vacancy_id=900000101"
+  }
+ ]
+}

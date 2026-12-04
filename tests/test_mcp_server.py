@@ -1,0 +1,118 @@
+"""The MCP shell: which tools exist, how they are annotated, and that the stdio server really runs.
+
+Requirements: every tool that changes anything on hh is a `*_confirm` tool marked `destructiveHint` and has a
+read-only `*_draft` pair; there is no other way to write to hh. The resume PDF download says it writes locally
+(not read-only, not destructive). The tools are wired to the same draft → confirm logic (a confirm with a
+changed text is refused through MCP too). `hermes-recruiter mcp` speaks MCP over stdio from a clean data folder.
+"""
+
+import asyncio
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from recruiter.boards.hh.oauth import HHConfig
+from recruiter.core.state import State
+from recruiter.mcp.server import build_server
+from recruiter.service import RecruiterService
+from tests._fakehh import FakeHH, install
+
+SETTINGS = {"HH_CLIENT_ID": "cid", "HH_CLIENT_SECRET": "csecret", "HH_USER_AGENT": "test-agent/1.0 (dev@example.com)"}
+READS = {"hh_vacancies", "hh_response_collections", "hh_responses", "hh_response", "hh_resume",
+         "hh_dictionaries", "hh_message_draft", "hh_stage_draft", "recruiter_doctor", "recruiter_setup_guide"}
+LOCAL_WRITES = {"hh_resume_pdf"}
+WRITES = {"hh_message_confirm", "hh_stage_confirm"}
+
+
+def text_of(result) -> str:
+    return "\n".join(getattr(c, "text", "") for c in result.content)
+
+
+class ServerTools(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = Path(tmp.name)
+        (home / "hh_tokens.json").write_text(json.dumps({"access_token": "A1", "refresh_token": "R1"}), encoding="utf-8")
+        self.hh = FakeHH()
+        install(self, self.hh)
+        state = State(home / "state.sqlite")
+        self.addCleanup(state.close)
+        self.service = RecruiterService(HHConfig.from_settings(SETTINGS, home), state=state)
+        self.server = build_server(self.service)
+
+    def test_only_confirm_tools_write_and_they_are_destructive(self):
+        tools = {t.name: t for t in asyncio.run(self.server.list_tools())}
+        self.assertEqual(set(tools), READS | WRITES | LOCAL_WRITES)
+        for name, tool in tools.items():
+            ann = tool.annotations.model_dump(by_alias=True)       # what the client receives
+            if name in WRITES:
+                self.assertIs(ann["readOnlyHint"], False, name)
+                self.assertIs(ann["destructiveHint"], True, name)
+            elif name in LOCAL_WRITES:
+                self.assertIs(ann["readOnlyHint"], False, name)
+                self.assertIs(ann["destructiveHint"], False, name)
+            else:
+                self.assertIs(ann["readOnlyHint"], True, name)
+        for name in WRITES:
+            self.assertIn(name.replace("_confirm", "_draft"), tools)
+
+    def test_confirm_through_mcp_sends_the_approved_text_and_refuses_a_changed_one(self):
+        from mcp.client import Client
+        from mcp.types import ElicitResult, Implementation
+
+        async def approve(context, params):
+            return ElicitResult(action="accept", content={"send": True})
+
+        server = build_server(self.service, confirm_clients=frozenset({"test-client"}))
+
+        async def flow():
+            async with Client(server, elicitation_callback=approve,
+                              client_info=Implementation(name="test-client", version="1")) as client:
+                draft = await client.call_tool("hh_message_draft", {"negotiation_id": "4000000001", "text": "Добрый день!"})
+                d = json.loads(text_of(draft))
+                bad = await client.call_tool("hh_message_confirm", {"draft_id": d["draft_id"],
+                                                                     "negotiation_id": "4000000001", "text": "Другой"})
+                good = await client.call_tool("hh_message_confirm", {"draft_id": d["draft_id"],
+                                                                      "negotiation_id": "4000000001",
+                                                                      "text": "Добрый день!"})
+                return bad, good
+        bad, good = asyncio.run(flow())
+        self.assertTrue(bad.is_error)
+        self.assertIn("does not match", text_of(bad))
+        self.assertFalse(good.is_error, text_of(good))
+        self.assertEqual([m["text"] for m in self.hh.chats[7001]], ["Добрый день!"])
+
+
+class StdioServer(unittest.TestCase):
+    def test_server_starts_over_stdio_and_answers(self):
+        from mcp.client.session import ClientSession
+        from mcp.client.stdio import StdioServerParameters, stdio_client
+
+        with tempfile.TemporaryDirectory() as home:
+            env = {**os.environ, "RECRUITER_HOME": home, "PYTHONIOENCODING": "utf-8"}
+            for key in [k for k in env if k.startswith("HH_")]:
+                del env[key]
+            params = StdioServerParameters(command=sys.executable, args=["-m", "recruiter", "mcp"], env=env)
+
+            async def talk():
+                async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
+                    await session.initialize()
+                    tools = await session.list_tools()
+                    doc = await session.call_tool("recruiter_doctor", {})
+                    vac = await session.call_tool("hh_vacancies", {})
+                    return {t.name: t for t in tools.tools}, text_of(doc), vac
+            tools, doctor_text, vac = asyncio.run(asyncio.wait_for(talk(), 60))
+            self.assertTrue(tools["hh_message_confirm"].annotations.model_dump(by_alias=True)["destructiveHint"])
+            self.assertTrue(vac.is_error)
+            self.assertIn("recruiter auth url", text_of(vac))     # the model learns how to fix it
+            self.assertIn("doctor: FAIL", doctor_text)
+            self.assertIn("HH_CLIENT_ID", doctor_text)
+            self.assertTrue((Path(home) / "state.sqlite").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

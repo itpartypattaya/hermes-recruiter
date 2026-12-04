@@ -1,0 +1,201 @@
+"""A fake hh.ru employer API that behaves like the specification, plus an aiohttp stand-in for it.
+
+Answers come from tests/fixtures/hh. It checks the bearer token (a wrong one gets the "token expired"
+answer of the spec), accepts a chat message only as the spec's ChatsCommonMessagePostText (text and a
+UUID idempotency key, nothing else), answers a repeated idempotency key with 409 and keeps one message
+(what hh does with a repeat is not documented; 409 is the harder case for the client), refuses the
+deprecated negotiation messages, and runs stage actions only by their `actions[].url`.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import re
+import sys
+import types
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from recruiter.boards.hh import client as C
+
+FIXTURES = Path(__file__).parent / "fixtures" / "hh"
+UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+CHAT_FIELDS = {"text", "idempotency_key", "is_automated", "reply_to_message_id"}
+R1, R2, R3 = ("d0d0d0d0d0d0d0d0d0d0d0d0d0d0a001", "d0d0d0d0d0d0d0d0d0d0d0d0d0d0a002",
+              "d0d0d0d0d0d0d0d0d0d0d0d0d0d0a003")
+EMPLOYER_ID = "900001"
+
+
+def fixture(name: str):
+    return json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+
+
+def error(name: str) -> tuple[int, dict]:
+    data = fixture(f"errors/{name}.json")
+    return data["status"], data["body"]
+
+
+class FakeHH:
+    def __init__(self):
+        self.valid_token = "A1"
+        self.refresh = "R1"
+        self.negotiations = {nid: fixture(f"negotiation_{nid}.json") for nid in ("4000000001", "4000000002", "4000000003")}
+        self.resumes = {R1: fixture("resume_full.json"), R3: fixture("resume_hidden_names.json")}
+        self.chats: dict[int, list[dict]] = {7001: [], 7003: []}
+        self.calls: list[tuple[str, str]] = []          # every request but /token: (method, path)
+        self.writes: list[tuple[str, str, object]] = []  # POST/PUT/DELETE: (method, path, body)
+        self.token_calls: list[dict] = []
+        self.fail_next: dict[tuple[str, str], tuple[int, dict]] = {}   # (method, path regex) → one answer
+        self.expire_on_next_chat_post = False
+        self.token_delay = 0.0                            # seconds before the /token answer arrives
+
+    # ── dispatch ──────────────────────────────────────────────────────────────
+
+    def handle(self, method: str, url: str, headers: dict, params=None, json_body=None, data=None):
+        parts = urlsplit(url)
+        assert f"{parts.scheme}://{parts.netloc}" == C.HH_BASE, url
+        path = parts.path
+        self.calls.append((method, path))
+        if method in ("POST", "PUT", "DELETE"):
+            self.writes.append((method, path, json_body if json_body is not None else data))
+            if self.expire_on_next_chat_post and path.startswith("/common/chats/"):
+                self.expire_on_next_chat_post = False
+                self.valid_token = "A2"          # access expired between reading the response and posting
+        if headers.get("Authorization") != f"Bearer {self.valid_token}":
+            return error("token_expired")
+        if not headers.get("HH-User-Agent"):
+            return 400, {"errors": [{"type": "bad_user_agent", "value": "missing"}]}
+        for (m, pattern), answer in list(self.fail_next.items()):
+            if m == method and re.fullmatch(pattern, path):
+                del self.fail_next[(m, pattern)]
+                return answer
+        return self.route(method, path, params or {}, json_body)
+
+    def route(self, method, path, params, body):
+        if method == "GET" and path == "/me":
+            return 200, fixture("me_employer.json")
+        if method == "GET" and path == f"/employers/{EMPLOYER_ID}/vacancies/active":
+            return 200, fixture("vacancies_active.json")
+        if method == "GET" and path == "/negotiations":
+            return 200, fixture("negotiations_collections.json")
+        if method == "GET" and path == "/negotiations/response":
+            return 200, fixture("negotiations_response.json")
+        m = re.fullmatch(r"/negotiations/(\d+)", path)
+        if method == "GET" and m:
+            neg = self.negotiations.get(m.group(1))
+            return (200, copy.deepcopy(neg)) if neg else error("resume_not_found")
+        m = re.fullmatch(r"/resumes/(\w+)", path)
+        if method == "GET" and m:
+            res = self.resumes.get(m.group(1))
+            return (200, copy.deepcopy(res)) if res else error("resume_not_found")
+        m = re.fullmatch(r"/resumes/(\w+)/download/[^/]+", path)
+        if method == "GET" and m:
+            return (200, b"%PDF-1.4 synthetic resume\n") if m.group(1) in self.resumes else error("resume_not_found")
+        m = re.fullmatch(r"/common/chats/(\d+)/messages", path)
+        if method == "POST" and m:
+            return self.post_chat(int(m.group(1)), body)
+        m = re.fullmatch(r"/negotiations/(\w+)/(\d+)", path)
+        if method == "PUT" and m:
+            return self.run_action(m.group(1), m.group(2))
+        return 404, {"request_id": "req-404", "errors": [{"type": "not_found"}]}
+
+    def post_chat(self, chat_id: int, body):
+        chat = self.chats.get(chat_id)
+        if chat is None:
+            return 404, {"request_id": "req-404", "errors": [{"type": "not_found"}]}
+        if (not isinstance(body, dict) or set(body) - CHAT_FIELDS or not body.get("text")
+                or not UUID_RE.match(str(body.get("idempotency_key", "")))):
+            return error("chat_bad_request")
+        if any(msg["idempotency_key"] == body["idempotency_key"] for msg in chat):
+            return 409, {"request_id": "req-409", "errors": [{"type": "conflict", "value": "idempotency_key"}]}
+        chat.append(dict(body))
+        return 201, {"id": str(len(chat))}
+
+    def run_action(self, action_id: str, nid: str):
+        neg = self.negotiations.get(nid)
+        if neg is None:
+            return 404, {"request_id": "req-404", "errors": [{"type": "negotiations", "value": "topic_not_found"}]}
+        action = next((a for a in neg["actions"] if a["id"] == action_id), None)
+        if action is None or not action["enabled"]:
+            return 403, {"request_id": "req-403", "errors": [{"type": "negotiations", "value": "wrong_state"}]}
+        neg["employer_state"] = dict(action["resulting_employer_state"])
+        return 204, None
+
+    def token(self, data: dict):
+        self.token_calls.append(dict(data))
+        if data.get("grant_type") != "refresh_token" or data.get("refresh_token") != self.refresh:
+            return error("token_deactivated")
+        self.refresh = "R2"
+        return 200, {"access_token": self.valid_token, "token_type": "bearer", "expires_in": 1209600,
+                     "refresh_token": "R2"}
+
+    # ── views for assertions ──────────────────────────────────────────────────
+
+    def chat_writes(self):
+        return [(p, b) for m, p, b in self.writes if p.startswith("/common/chats/")]
+
+
+class FakeResp:
+    def __init__(self, status, body, delay=0.0):
+        self.status = status
+        self._body = body
+        self._delay = delay
+
+    async def read(self):
+        if self._delay:
+            import asyncio
+            await asyncio.sleep(self._delay)
+        if isinstance(self._body, bytes):
+            return self._body
+        return b"" if self._body is None else json.dumps(self._body, ensure_ascii=False).encode("utf-8")
+
+    async def json(self):
+        return self._body
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+
+class FakeSession:
+    def __init__(self, hh: FakeHH):
+        self.hh = hh
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *a):
+        return False
+
+    async def close(self):
+        pass
+
+    def request(self, method, url, headers=None, params=None, json=None, data=None, allow_redirects=True):
+        assert allow_redirects is False, "requests that carry the token must not follow redirects"
+        return FakeResp(*self.hh.handle(method, url, headers or {}, params, json, data))
+
+    def get(self, url, headers=None, params=None, allow_redirects=True):
+        return self.request("GET", url, headers=headers, params=params, allow_redirects=allow_redirects)
+
+    def post(self, url, data=None, headers=None, json=None, allow_redirects=True):
+        assert allow_redirects is False, "requests that carry the token must not follow redirects"
+        if url == f"{C.HH_BASE}/token":
+            return FakeResp(*self.hh.token(data or {}), delay=self.hh.token_delay)
+        return self.request("POST", url, headers=headers, json=json, data=data)
+
+
+def fake_aiohttp(hh: FakeHH) -> types.ModuleType:
+    module = types.ModuleType("aiohttp")
+    module.ClientSession = lambda *a, **k: FakeSession(hh)
+    module.ClientTimeout = lambda **k: k
+    return module
+
+
+def install(testcase, hh: FakeHH) -> None:
+    """Replace aiohttp with the fake for the duration of a test."""
+    from unittest import mock
+    patcher = mock.patch.dict(sys.modules, {"aiohttp": fake_aiohttp(hh)})
+    patcher.start()
+    testcase.addCleanup(patcher.stop)

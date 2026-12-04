@@ -1,0 +1,12 @@
+{
+ "status": 403,
+ "body": {
+  "request_id": "req-0007",
+  "errors": [
+   {
+    "type": "forbidden",
+    "reason": "message_send_not_allowed"
+   }
+  ]
+ }
+}

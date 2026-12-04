@@ -1,0 +1,23 @@
+name: hh spec
+
+# hh.ru changes its API without notice: once a week check that every path this package calls is still in
+# the live specification and not deprecated.
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  paths:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install pyyaml==6.0.3
+      - name: Used hh paths are alive
+        run: python .github/scripts/hh_spec_check.py

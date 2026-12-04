@@ -1,0 +1,14 @@
+# Session journal: names of the pilot install and paths of the author's machine, not for a public repo.
+HANDOFF.md
+__pycache__/
+*.pyc
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.ruff_cache/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+.env

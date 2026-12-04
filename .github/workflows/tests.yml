@@ -1,0 +1,89 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.8"
+          python-version: ${{ matrix.python-version }}
+      - name: Tests (stdlib unittest, no network)
+        run: uv run --python ${{ matrix.python-version }} python -m unittest discover -s tests -t . -v
+        env:
+          PYTHONIOENCODING: utf-8
+
+  package:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.13.8"
+      - name: Build the wheel
+        run: uv build --wheel --out-dir dist
+      - name: A clean machine without keys gets a clear doctor report and the guide
+        shell: bash
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          export RECRUITER_HOME="$RUNNER_TEMP/recruiter-home"
+          wheel=$(ls dist/*.whl)
+          uvx --from "$wheel" hermes-recruiter version
+          uvx --from "$wheel" hermes-recruiter setup-guide | grep -q "dev.hh.ru"
+          uvx --from "$wheel" hermes-recruiter skills install --dest "$RUNNER_TEMP/skills"
+          test -f "$RUNNER_TEMP/skills/recruiter-setup/SKILL.md"
+          set +e
+          uvx --from "$wheel" hermes-recruiter doctor > doctor.txt
+          code=$?
+          set -e
+          cat doctor.txt
+          test "$code" = 1
+          grep -q "HH_CLIENT_ID" doctor.txt
+          grep -q "doctor: FAIL" doctor.txt
+
+  repo:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: No binaries or bytecode in the tree
+        run: |
+          bad=$(git ls-files | grep -E '\.(pyc|so|dylib|dll|exe|whl|sqlite)$' || true)
+          if [ -n "$bad" ]; then echo "$bad"; exit 1; fi
+      - name: No real phones, e-mails or live ids (synthetic fixture ids are allowed)
+        run: python .github/scripts/pii_scan.py
+      - name: No data of the pilot install in the tree
+        # The list itself is private: one string per line in the PILOT_DENYLIST secret, matched as
+        # whole words, case-insensitive. Only file names are printed, never the matching lines.
+        env:
+          DENYLIST: ${{ secrets.PILOT_DENYLIST }}
+        run: |
+          if [ -z "$DENYLIST" ]; then
+            echo "::error::The PILOT_DENYLIST secret is not set, so this check cannot run."
+            exit 1
+          fi
+          list="$RUNNER_TEMP/denylist"
+          printf '%s\n' "$DENYLIST" | sed -e 's/\r$//' -e '/^[[:space:]]*$/d' > "$list"
+          if git grep -l -I -i -w -F -f "$list" -- .; then
+            echo "::error::The files above contain strings from PILOT_DENYLIST."
+            exit 1
+          fi

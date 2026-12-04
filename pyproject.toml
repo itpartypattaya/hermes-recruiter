@@ -1,0 +1,51 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hermes-recruiter"
+version = "0.1.0.dev0"
+description = "Recruiter toolkit for AI agents: hh.ru vacancies, responses and resumes over MCP; messages to candidates and stage changes only after a human confirms."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+authors = [{ name = "itpartypattaya" }]
+keywords = ["mcp", "hermes-agent", "recruiting", "hh.ru", "headhunter", "ats"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Other Audience",
+    "Natural Language :: Russian",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Office/Business",
+]
+# The core (recruiter.core, recruiter.boards) imports only the standard library and aiohttp;
+# the MCP SDK is imported by recruiter.mcp alone, so the Hermes shell does not depend on it.
+dependencies = [
+    "aiohttp>=3.9,<4",
+    "mcp>=2.1,<3",
+]
+
+[project.urls]
+Homepage = "https://github.com/itpartypattaya/hermes-recruiter"
+Issues = "https://github.com/itpartypattaya/hermes-recruiter/issues"
+Changelog = "https://github.com/itpartypattaya/hermes-recruiter/blob/main/CHANGELOG.md"
+
+[project.scripts]
+hermes-recruiter = "recruiter.cli:main"
+recruiter = "recruiter.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["recruiter"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"docs/setup" = "recruiter/_data/setup"
+"skills" = "recruiter/_data/skills"
+
+[tool.hatch.build.targets.sdist]
+include = ["recruiter", "docs", "skills", "tests", "README.md", "README.ru.md", "CHANGELOG.md", "LICENSE"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"

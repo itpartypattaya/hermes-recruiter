@@ -1,0 +1,196 @@
+{
+ "found": 2,
+ "items": [
+  {
+   "address": null,
+   "alternate_url": "https://hh.ru/vacancy/900000101",
+   "apply_alternate_url": "https://hh.ru/applicant/vacancy_response?vacancyId=900000101",
+   "archived": false,
+   "area": {
+    "id": "76",
+    "name": "Ростов-на-Дону",
+    "url": "https://api.hh.ru/areas/76"
+   },
+   "auction": {
+    "campaign_creation_status": "CAMPAIGN_CREATED",
+    "campaign_status": "ACTIVE"
+   },
+   "billing_type": {
+    "id": "standard",
+    "name": "Стандарт"
+   },
+   "can_upgrade_billing_type": true,
+   "closed_for_applicants": false,
+   "counters": {
+    "calls": 99,
+    "invitations": 10,
+    "invitations_and_responses": 14,
+    "new_missed_calls": 11,
+    "responses": 14,
+    "resumes_in_progress": 5,
+    "unread_responses": 5,
+    "views": 100500
+   },
+   "created_at": "2012-10-11T13:27:16+0400",
+   "department": null,
+   "employer": {
+    "accredited_it_employer": false,
+    "alternate_url": "https://hh.ru/employer/900001",
+    "badges": [],
+    "id": "900001",
+    "logo_urls": null,
+    "name": "ООО «Пример Логистик»",
+    "trusted": true,
+    "url": "https://api.hh.ru/employers/900001"
+   },
+   "expires_at": "2013-07-08T16:17:21+0400",
+   "has_test": true,
+   "has_updates": false,
+   "id": "900000101",
+   "manager": {
+    "first_name": "Вера",
+    "id": "800001",
+    "last_name": "Тестова",
+    "middle_name": null
+   },
+   "name": "Менеджер по продажам стройматериалов",
+   "negotiations_state": null,
+   "premium": false,
+   "published_at": "2013-07-08T16:17:21+0400",
+   "relations": [],
+   "response_letter_required": true,
+   "salary": {
+    "currency": "RUR",
+    "from": 80000,
+    "gross": true,
+    "to": 150000
+   },
+   "salary_range": {
+    "currency": "RUR",
+    "frequency": {
+     "id": "MONTHLY",
+     "name": "Раз в месяц"
+    },
+    "from": 30000,
+    "gross": true,
+    "mode": {
+     "id": "MONTH",
+     "name": "За месяц"
+    },
+    "to": null
+   },
+   "type": {
+    "id": "open",
+    "name": "Открытая"
+   },
+   "url": "https://api.hh.ru/vacancies/900000101",
+   "vacancy_properties": {
+    "properties": [
+     {
+      "end_time": "2024-10-14T02:51:16.061+03:00",
+      "parameters": [],
+      "property_type": "HH_PAY_FOR_PERFORMANCE",
+      "start_time": "2024-09-14T02:51:16.061+03:00"
+     }
+    ]
+   }
+  },
+  {
+   "address": null,
+   "alternate_url": "https://hh.ru/vacancy/900000102",
+   "apply_alternate_url": "https://hh.ru/applicant/vacancy_response?vacancyId=900000102",
+   "archived": false,
+   "area": {
+    "id": "76",
+    "name": "Ростов-на-Дону",
+    "url": "https://api.hh.ru/areas/76"
+   },
+   "auction": {
+    "campaign_creation_status": "CAMPAIGN_CREATED",
+    "campaign_status": "ACTIVE"
+   },
+   "billing_type": {
+    "id": "standard",
+    "name": "Стандарт"
+   },
+   "can_upgrade_billing_type": true,
+   "closed_for_applicants": false,
+   "counters": {
+    "calls": 99,
+    "invitations": 10,
+    "invitations_and_responses": 14,
+    "new_missed_calls": 11,
+    "responses": 3,
+    "resumes_in_progress": 5,
+    "unread_responses": 0,
+    "views": 100500
+   },
+   "created_at": "2012-10-11T13:27:16+0400",
+   "department": null,
+   "employer": {
+    "accredited_it_employer": false,
+    "alternate_url": "https://hh.ru/employer/900001",
+    "badges": [],
+    "id": "900001",
+    "logo_urls": null,
+    "name": "ООО «Пример Логистик»",
+    "trusted": true,
+    "url": "https://api.hh.ru/employers/900001"
+   },
+   "expires_at": "2013-07-08T16:17:21+0400",
+   "has_test": true,
+   "has_updates": false,
+   "id": "900000102",
+   "manager": {
+    "first_name": "Вера",
+    "id": "800001",
+    "last_name": "Тестова",
+    "middle_name": null
+   },
+   "name": "Логист (международные перевозки)",
+   "negotiations_state": null,
+   "premium": false,
+   "published_at": "2013-07-08T16:17:21+0400",
+   "relations": [],
+   "response_letter_required": true,
+   "salary": {
+    "currency": "RUR",
+    "from": 80000,
+    "gross": true,
+    "to": 150000
+   },
+   "salary_range": {
+    "currency": "RUR",
+    "frequency": {
+     "id": "MONTHLY",
+     "name": "Раз в месяц"
+    },
+    "from": 30000,
+    "gross": true,
+    "mode": {
+     "id": "MONTH",
+     "name": "За месяц"
+    },
+    "to": null
+   },
+   "type": {
+    "id": "open",
+    "name": "Открытая"
+   },
+   "url": "https://api.hh.ru/vacancies/900000102",
+   "vacancy_properties": {
+    "properties": [
+     {
+      "end_time": "2024-10-14T02:51:16.061+03:00",
+      "parameters": [],
+      "property_type": "HH_PAY_FOR_PERFORMANCE",
+      "start_time": "2024-09-14T02:51:16.061+03:00"
+     }
+    ]
+   }
+  }
+ ],
+ "page": 0,
+ "pages": 1,
+ "per_page": 50
+}

@@ -1,0 +1,433 @@
+{
+ "actions": [
+  {
+   "arguments": [
+    {
+     "id": "message",
+     "required": false,
+     "required_arguments": []
+    },
+    {
+     "id": "send_sms",
+     "required": false,
+     "required_arguments": [
+      {
+       "id": "message"
+      }
+     ]
+    },
+    {
+     "id": "address_id",
+     "required": false,
+     "required_arguments": [
+      {
+       "id": "message"
+      }
+     ]
+    }
+   ],
+   "enabled": true,
+   "hidden": false,
+   "id": "interview",
+   "method": "PUT",
+   "name": "Интервью",
+   "resulting_employer_state": {
+    "id": "interview",
+    "name": "Интервью"
+   },
+   "templates": [],
+   "url": "https://api.hh.ru/negotiations/interview/4000000003"
+  },
+  {
+   "arguments": [
+    {
+     "id": "message",
+     "required": false,
+     "required_arguments": []
+    },
+    {
+     "id": "send_sms",
+     "required": false,
+     "required_arguments": [
+      {
+       "id": "message"
+      }
+     ]
+    }
+   ],
+   "enabled": true,
+   "hidden": false,
+   "id": "consider",
+   "method": "PUT",
+   "name": "Подумать",
+   "resulting_employer_state": {
+    "id": "consider",
+    "name": "Подумать"
+   },
+   "templates": [],
+   "url": "https://api.hh.ru/negotiations/consider/4000000003"
+  },
+  {
+   "arguments": [
+    {
+     "id": "message",
+     "required": false,
+     "required_arguments": []
+    },
+    {
+     "id": "send_sms",
+     "required": false,
+     "required_arguments": [
+      {
+       "id": "message"
+      }
+     ]
+    },
+    {
+     "id": "address_id",
+     "required": false,
+     "required_arguments": [
+      {
+       "id": "message"
+      }
+     ]
+    }
+   ],
+   "enabled": true,
+   "hidden": false,
+   "id": "phone_interview",
+   "method": "PUT",
+   "name": "Телефонное интервью",
+   "resulting_employer_state": {
+    "id": "phone_interview",
+    "name": "Тел. интервью"
+   },
+   "templates": [],
+   "url": "https://api.hh.ru/negotiations/phone_interview/4000000003"
+  },
+  {
+   "arguments": [
+    {
+     "id": "message",
+     "required": false,
+     "required_arguments": []
+    },
+    {
+     "id": "send_sms",
+     "required": false,
+     "required_arguments": [
+      {
+       "id": "message"
+      }
+     ]
+    }
+   ],
+   "enabled": true,
+   "hidden": false,
+   "id": "assessment",
+   "method": "PUT",
+   "name": "Оценка",
+   "resulting_employer_state": {
+    "id": "assessment",
+    "name": "Оценка"
+   },
+   "templates": [],
+   "url": "https://api.hh.ru/negotiations/assessment/4000000003"
+  },
+  {
+   "arguments": [
+    {
+     "id": "message",
+     "required": false,
+     "required_arguments": []
+    },
+    {
+     "id": "send_sms",
+     "required": false,
+     "required_arguments": [
+      {
+       "id": "message"
+      }
+     ]
+    },
+    {
+     "id": "address_id",
+     "required": false,
+     "required_arguments": [
+      {
+       "id": "message"
+      }
+     ]
+    }
+   ],
+   "enabled": false,
+   "hidden": false,
+   "id": "hired",
+   "method": "PUT",
+   "name": "Выход на работу",
+   "resulting_employer_state": {
+    "id": "hired",
+    "name": "Выход на работу"
+   },
+   "templates": [],
+   "url": "https://api.hh.ru/negotiations/hired/4000000003"
+  },
+  {
+   "arguments": [
+    {
+     "id": "message",
+     "required": false,
+     "required_arguments": []
+    }
+   ],
+   "enabled": true,
+   "hidden": false,
+   "id": "discard_by_employer",
+   "method": "PUT",
+   "name": "Отказ",
+   "resulting_employer_state": {
+    "id": "discard_by_employer",
+    "name": "Отказано"
+   },
+   "templates": [],
+   "url": "https://api.hh.ru/negotiations/discard_by_employer/4000000003"
+  },
+  {
+   "arguments": [
+    {
+     "id": "message",
+     "required": false,
+     "required_arguments": []
+    },
+    {
+     "id": "send_sms",
+     "required": false,
+     "required_arguments": [
+      {
+       "id": "message"
+      }
+     ]
+    }
+   ],
+   "enabled": true,
+   "hidden": false,
+   "id": "offer",
+   "method": "PUT",
+   "name": "Предложение о работе",
+   "resulting_employer_state": {
+    "id": "offer",
+    "name": "Предложение о работе"
+   },
+   "templates": [],
+   "url": "https://api.hh.ru/negotiations/offer/4000000003"
+  }
+ ],
+ "chat_id": 7003,
+ "chat_states": {
+  "response_reminder_state": {
+   "allowed": false
+  }
+ },
+ "counters": {
+  "messages": 1,
+  "unread_messages": 1
+ },
+ "created_at": "2024-02-20T10:24:48+0300",
+ "employer_state": {
+  "id": "response",
+  "name": "Отклик"
+ },
+ "funnel_stage": {
+  "id": "12345",
+  "state": {
+   "id": "response",
+   "name": "Отклик"
+  },
+  "substate": null
+ },
+ "has_updates": true,
+ "id": "4000000003",
+ "messages_url": "https://api.hh.ru/negotiations/4000000003/messages",
+ "messaging_status": "in_a_row_limit",
+ "resume": {
+  "actions": {
+   "download": {
+    "pdf": {
+     "url": "https://api.hh.ru/resumes/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a003/download/resume.pdf?type=pdf&topic_id=4000000003&vacancy_id=900000101"
+    },
+    "rtf": {
+     "url": "https://api.hh.ru/resumes/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a003/download/resume.rtf?type=rtf&topic_id=4000000003&vacancy_id=900000101"
+    }
+   }
+  },
+  "age": 41,
+  "alternate_url": "https://hh.ru/resume/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a003?t=4000000003&vacancyId=900000101",
+  "area": {
+   "id": "76",
+   "name": "Ростов-на-Дону",
+   "url": "https://api.hh.ru/areas/76"
+  },
+  "can_view_full_info": true,
+  "certificate": [],
+  "contact_view_status": "FULL",
+  "created_at": "2024-02-20T10:24:47+0300",
+  "download": {
+   "pdf": {
+    "url": "https://api.hh.ru/resumes/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a003/download/resume.pdf?type=pdf&topic_id=4000000003&vacancy_id=900000101"
+   },
+   "rtf": {
+    "url": "https://api.hh.ru/resumes/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a003/download/resume.rtf?type=rtf&topic_id=4000000003&vacancy_id=900000101"
+   }
+  },
+  "education": {
+   "level": {
+    "id": "master",
+    "name": "Магистр"
+   },
+   "primary": [
+    {
+     "id": "1",
+     "name": "Южный университет примеров",
+     "name_id": null,
+     "organization": "Экономический факультет",
+     "organization_id": null,
+     "result": "Менеджмент",
+     "result_id": null,
+     "year": 2014
+    }
+   ]
+  },
+  "experience": [
+   {
+    "area": {
+     "id": "76",
+     "name": "Ростов-на-Дону",
+     "url": "https://api.hh.ru/areas/76"
+    },
+    "company": "ООО «Стройторг-Пример»",
+    "company_id": null,
+    "company_url": null,
+    "employer": null,
+    "end": null,
+    "industries": [],
+    "industry": null,
+    "position": "Менеджер по продажам",
+    "start": "2019-02-01",
+    "description": "Входящие заявки, B2B-продажи стройматериалов, план 4 млн ₽ в месяц."
+   }
+  ],
+  "favorited": false,
+  "first_name": null,
+  "gender": {
+   "id": "male",
+   "name": "Мужской"
+  },
+  "has_medical_book": true,
+  "has_self_employment": false,
+  "has_vehicle": true,
+  "hidden_fields": [
+   {
+    "id": "names_and_photo",
+    "name": "ФИО и фотографию"
+   }
+  ],
+  "id": "d0d0d0d0d0d0d0d0d0d0d0d0d0d0a003",
+  "last_name": null,
+  "marked": false,
+  "middle_name": null,
+  "negotiations_history": {
+   "url": "https://api.hh.ru/resumes/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a003/negotiations_history"
+  },
+  "owner": {
+   "comments": {
+    "counters": {
+     "total": 0
+    },
+    "url": "https://api.hh.ru/applicant_comments/900000198"
+   },
+   "id": "900000198"
+  },
+  "paid_services": [],
+  "photo": null,
+  "platform": {
+   "id": "headhunter"
+  },
+  "portfolio": [],
+  "real_id": "1234",
+  "salary": {
+   "amount": 90000,
+   "currency": "RUR"
+  },
+  "salary_range": null,
+  "title": "Руководитель отдела продаж",
+  "total_experience": {
+   "months": 180
+  },
+  "updated_at": "2024-02-20T10:24:47+0300",
+  "url": "https://api.hh.ru/resumes/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a003?topic_id=4000000003",
+  "viewed": false
+ },
+ "source": "NEGOTIATION",
+ "state": {
+  "id": "response",
+  "name": "Отклик"
+ },
+ "tags": [
+  {
+   "id": "AUTO_RESPONSE"
+  },
+  {
+   "id": "AUTO_RESPONSE_HH_PRO"
+  }
+ ],
+ "updated_at": "2024-02-20T10:24:48+0300",
+ "url": "https://api.hh.ru/negotiations/4000000003",
+ "vacancy": {
+  "address": null,
+  "alternate_url": "https://hh.ru/vacancy/900000101",
+  "apply_alternate_url": "https://hh.ru/applicant/vacancy_response?vacancyId=900000101",
+  "archived": false,
+  "area": {
+   "id": "76",
+   "name": "Ростов-на-Дону",
+   "url": "https://api.hh.ru/areas/76"
+  },
+  "closed_for_applicants": false,
+  "created_at": "2024-02-20T10:24:43+0300",
+  "department": null,
+  "employer": {
+   "accredited_it_employer": false,
+   "alternate_url": "https://hh.ru/employer/900001",
+   "id": "900001",
+   "logo_urls": null,
+   "name": "ООО «Пример Логистик»",
+   "trusted": true,
+   "url": "https://api.hh.ru/employers/900001",
+   "vacancies_url": "https://api.hh.ru/vacancies?employer_id=900001"
+  },
+  "has_test": false,
+  "id": "900000101",
+  "insider_interview": null,
+  "name": "Менеджер по продажам стройматериалов",
+  "premium": false,
+  "professional_roles": [
+   {
+    "id": "32",
+    "name": "Менеджер"
+   }
+  ],
+  "published_at": "2024-02-20T10:24:43+0300",
+  "response_letter_required": false,
+  "response_url": null,
+  "salary": null,
+  "salary_range": null,
+  "show_contacts": false,
+  "sort_point_distance": null,
+  "type": {
+   "id": "open",
+   "name": "Открытая"
+  },
+  "url": "https://api.hh.ru/vacancies/900000101?host=hh.ru"
+ },
+ "viewed_by_opponent": true
+}

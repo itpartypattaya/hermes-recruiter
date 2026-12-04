@@ -1,0 +1,40 @@
+{
+ "id": "800001",
+ "first_name": "Вера",
+ "last_name": "Тестова",
+ "middle_name": null,
+ "mid_name": null,
+ "email": "hr@example.com",
+ "phone": null,
+ "is_admin": false,
+ "is_anonymous": false,
+ "is_applicant": false,
+ "is_employer": true,
+ "is_application": false,
+ "is_employer_integration": false,
+ "auth_type": "employer",
+ "employer": {
+  "id": "900001",
+  "name": "ООО «Пример Логистик»",
+  "manager_id": "800001"
+ },
+ "manager": {
+  "id": "800001",
+  "has_admin_rights": true,
+  "has_multiple_manager_accounts": false,
+  "is_main_contact_person": true,
+  "manager_settings_url": "https://api.hh.ru/employers/900001/managers/800001/settings"
+ },
+ "personal_manager": {
+  "id": "600001",
+  "first_name": "Ирина",
+  "last_name": "Опорная",
+  "email": "account-manager@example.com",
+  "is_available": true,
+  "photo_urls": null,
+  "unavailable": null
+ },
+ "is_in_search": null,
+ "negotiations_url": null,
+ "resumes_url": null
+}

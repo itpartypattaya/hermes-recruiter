@@ -1,0 +1,366 @@
+"""hh.ru employer API client (async, aiohttp).
+
+Tokens come from the shared token file (oauth.HHConfig.tokens_file) and are re-read whenever the file
+changes: other processes (the MCP server of another harness, the watch, `auth exchange`) rewrite it.
+An expired access token is refreshed once, under an asyncio lock (coroutines of this process) and the
+inter-process file lock (everyone else); after taking both, the file is read again, and if somebody
+already rotated the pair, the new one is used instead of burning the refresh token a second time.
+
+Only a 401/403 that says the token expired triggers a refresh. Business refusals (a chat limit, a
+blocked chat, a captcha) are returned to the caller as HHError with hh's codes.
+
+Docs: https://api.hh.ru/openapi/redoc
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import time
+import uuid
+from pathlib import Path
+
+from recruiter.boards.hh import oauth
+from recruiter.core.home import ensure_dir
+from recruiter.core.locking import FileLock
+
+HH_BASE = "https://api.hh.ru"
+VACANCY_DRAFT_PATH = "/vacancies/drafts"
+EXPIRED_CODES = {"token-expired", "token_expired"}
+REQUEST_TIMEOUT_S = 60
+TOKEN_TIMEOUT_S = 30      # the token POST runs under the inter-process lock: keep it short
+_ID = re.compile(r"^[0-9A-Za-z_]{1,64}$")
+
+
+def seg(value) -> str:
+    """An id or collection name from the model, safe to put into a URL path of api.hh.ru."""
+    text = str(value)
+    if not _ID.match(text):
+        raise UnsafeId(f"Not a valid hh id: {text[:40]!r}")
+    return text
+
+
+def message_key(draft_id: str, negotiation_id: str) -> str:
+    """Idempotency key of a chat message: one per (draft, response), so a retry of the same draft is the
+    same message for hh, and two drafts are two messages."""
+    return str(uuid.uuid5(uuid.UUID(str(draft_id)), str(negotiation_id)))
+
+
+def error_codes(body: dict) -> list[str]:
+    """Safe codes from an hh error body: oauth_error, errors[].type/value/reason."""
+    found = [body.get("oauth_error"), body.get("error")]
+    for e in body.get("errors") or []:
+        if isinstance(e, dict):
+            found += [e.get("value"), e.get("reason"), e.get("type")]
+    return list(dict.fromkeys(str(c) for c in found if c and oauth._SAFE.match(str(c))))
+
+
+class HHError(RuntimeError):
+    def __init__(self, status: int, body: dict):
+        self.status = status
+        self.codes = error_codes(body if isinstance(body, dict) else {})
+        self.captcha_url = ""
+        for e in (body or {}).get("errors") or []:
+            url = e.get("captcha_url") if isinstance(e, dict) else None
+            if isinstance(url, str) and url.startswith("https://hh.ru/"):
+                self.captcha_url = url
+        super().__init__(self._describe())
+
+    def _describe(self) -> str:
+        codes = ", ".join(self.codes) or "no code"
+        if self.captcha_url:
+            return f"hh {self.status}: {codes}. hh asks the user to pass a captcha in the browser: {self.captcha_url}"
+        if self.status == 429:
+            return f"hh {self.status}: {codes}. Too many requests; try again later."
+        if "in_a_row_limit" in self.codes:
+            return f"hh {self.status}: {codes}. Too many messages in a row; wait for the candidate's reply."
+        return f"hh {self.status}: {codes}"
+
+
+class HHAuthError(RuntimeError):
+    """Access is lost: a new sign-in (`hermes-recruiter auth url` → `hermes-recruiter auth exchange <code>`) is needed."""
+
+
+class VacancyWritesDisabled(RuntimeError):
+    pass
+
+
+class NoChatError(RuntimeError):
+    pass
+
+
+class UnsafeURL(ValueError):
+    pass
+
+
+class UnsafeId(ValueError):
+    pass
+
+
+class HHClient:
+    def __init__(self, cfg: oauth.HHConfig):
+        self.cfg = cfg
+        self._token = ""
+        self._refresh = ""
+        self._tokens_mtime = None
+        self._employer_id = cfg.employer_id
+        # one rotation at a time inside this process; FileLock orders the other processes
+        self._refresh_lock = asyncio.Lock()
+
+    # ── token file ───────────────────────────────────────────────────────────
+
+    def _load_tokens(self, force: bool = False) -> None:
+        """Re-read the file if it changed (or always, with force: under the lock mtime may be too coarse)."""
+        path = self.cfg.tokens_file
+        try:
+            mtime = os.stat(path).st_mtime_ns
+        except OSError:
+            return
+        if mtime == self._tokens_mtime and not force:
+            return
+        pair = oauth.read_tokens(path)
+        if pair is None:
+            return
+        self._tokens_mtime = mtime
+        self._token, refresh = pair
+        if refresh:
+            self._refresh = refresh
+
+    def _save_tokens(self) -> None:
+        oauth.save_tokens(self.cfg.tokens_file, self._token, self._refresh)
+        self._tokens_mtime = os.stat(self.cfg.tokens_file).st_mtime_ns
+
+    @property
+    def _headers(self) -> dict:
+        return {"Authorization": f"Bearer {self._token}", "HH-User-Agent": self.cfg.user_agent}
+
+    async def _refresh_access_token(self, session, token_before: str) -> None:
+        """token_before — the token of the refused request (not the current one: a sibling coroutine or
+        another process may have rotated it already, and then there is nothing to refresh).
+
+        The rotation runs as its own task: hh burns the refresh token as soon as it gets the POST, so a cancelled
+        tool call must not abandon the rotation between the POST and the save. session=None — own session."""
+        await asyncio.shield(asyncio.ensure_future(self._rotate(session, token_before)))
+
+    async def _rotate(self, session, token_before: str) -> None:
+        async with self._refresh_lock, FileLock(self.cfg.lock_file):
+            self._load_tokens(force=True)
+            if self._token != token_before:
+                return
+            if not self._refresh:
+                raise HHAuthError("No hh refresh token: sign in again (hermes-recruiter auth url).")
+            body = {"grant_type": "refresh_token", "refresh_token": self._refresh}
+            if self.cfg.client_id and self.cfg.client_secret:
+                body["client_id"] = self.cfg.client_id
+                body["client_secret"] = self.cfg.client_secret
+            own = session is None
+            if own:
+                import aiohttp
+                session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=TOKEN_TIMEOUT_S))
+            try:
+                async with session.post(f"{HH_BASE}/token", data=body, headers={"HH-User-Agent": self.cfg.user_agent},
+                                        allow_redirects=False) as resp:
+                    status, data = resp.status, await self._read_body(resp)
+            finally:
+                if own:
+                    await session.close()
+            if status != 200 or not data.get("access_token"):
+                # a writer that does not take the lock (an older plugin) may have rotated it
+                self._load_tokens(force=True)
+                if self._token != token_before:
+                    return
+                if status == 429 or status >= 500 or status == 200 or "token not expired" in oauth.why(data):
+                    raise HHError(status, data)          # temporary: the pair on disk is still the valid one
+                raise HHAuthError(f"hh refused to refresh access ({status}: {oauth.why(data)}); "
+                                  "sign in again (hermes-recruiter auth url).")
+            self._token = data["access_token"]
+            self._refresh = data.get("refresh_token", self._refresh)
+            try:
+                self._save_tokens()
+            except OSError as exc:
+                # the old refresh token is already burnt; write_private left the new pair in its temp file
+                raise HHAuthError(f"hh issued a new token pair but it could not be saved ({type(exc).__name__}); "
+                                  f"it is kept next to {self.cfg.tokens_file.name} as a .tmp file — rename it to "
+                                  f"{self.cfg.tokens_file.name}, or sign in again.") from exc
+
+    # ── requests ─────────────────────────────────────────────────────────────
+
+    def _url(self, path_or_url: str) -> str:
+        if path_or_url.startswith("/"):
+            return f"{HH_BASE}{path_or_url}"
+        if path_or_url.startswith(f"{HH_BASE}/"):
+            return path_or_url
+        raise UnsafeURL("refusing to send the hh token outside api.hh.ru")
+
+    async def _request(self, method: str, path_or_url: str, _retry: bool = True, **kwargs) -> tuple[int, dict]:
+        try:
+            import aiohttp
+        except ModuleNotFoundError as exc:
+            raise RuntimeError("The aiohttp package is not installed.") from exc
+        url = self._url(path_or_url)
+        self._load_tokens()
+        if not self._token:
+            raise HHAuthError("Not signed in to hh: run `hermes-recruiter auth url`, then "
+                              "`hermes-recruiter auth exchange <code>`.")
+        used_token = self._token
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_S)) as session, \
+                session.request(method, url, headers=self._headers, allow_redirects=False, **kwargs) as resp:
+            status, data = resp.status, await self._read_body(resp)
+        if status in (401, 403) and _retry and EXPIRED_CODES & set(error_codes(data)):
+            await self._refresh_access_token(None, used_token)
+            return await self._request(method, path_or_url, _retry=False, **kwargs)
+        if status >= 300:                   # redirects are not followed: the token stays on api.hh.ru
+            raise HHError(status, data)
+        return status, data
+
+    async def _request_json(self, method: str, path_or_url: str, **kwargs) -> dict:
+        return (await self._request(method, path_or_url, **kwargs))[1]
+
+    @staticmethod
+    async def _read_body(resp) -> dict:
+        raw = await resp.read()
+        if not raw:
+            return {}
+        text = raw.decode("utf-8", errors="replace").strip()
+        if not text:
+            return {}
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            return {"raw": text}
+        if isinstance(parsed, dict):
+            return parsed
+        if isinstance(parsed, list):
+            return {"items": parsed}
+        return {"value": parsed}
+
+    # ── read ─────────────────────────────────────────────────────────────────
+
+    async def me(self) -> dict:
+        return await self._request_json("GET", "/me")
+
+    async def employer_id(self) -> str:
+        if not self._employer_id:
+            me = await self.me()
+            emp = str((me.get("employer") or {}).get("id") or "")
+            if not emp:
+                raise HHAuthError("The signed-in hh account is not an employer account.")
+            self._employer_id = emp
+        return self._employer_id
+
+    async def active_vacancies(self, page: int = 0, per_page: int = 50) -> dict:
+        emp = await self.employer_id()
+        return await self._request_json("GET", f"/employers/{seg(emp)}/vacancies/active",
+                                        params={"page": page, "per_page": per_page})
+
+    async def negotiation_collections(self, vacancy_id: str) -> dict:
+        return await self._request_json("GET", "/negotiations", params={"vacancy_id": seg(vacancy_id)})
+
+    async def negotiations(self, vacancy_id: str, collection: str = "response", page: int = 0,
+                           per_page: int = 50) -> dict:
+        return await self._request_json("GET", f"/negotiations/{seg(collection)}",
+                                        params={"vacancy_id": seg(vacancy_id), "page": int(page),
+                                                "per_page": int(per_page)})
+
+    async def negotiation(self, negotiation_id: str) -> dict:
+        return await self._request_json("GET", f"/negotiations/{seg(negotiation_id)}")
+
+    async def resume(self, resume_id: str) -> dict:
+        return await self._request_json("GET", f"/resumes/{seg(resume_id)}")
+
+    async def dictionaries(self) -> dict:
+        return await self._request_json("GET", "/dictionaries")
+
+    async def download_resume_pdf(self, resume_id: str, out_dir: Path, keep_days: int = 30) -> Path:
+        """Save the resume PDF as resume-<id>.pdf (no names in file names); files older than keep_days go."""
+        import aiohttp
+        resume = await self.resume(resume_id)
+        pdf_url = ((resume.get("download") or {}).get("pdf") or {}).get("url") \
+            or f"{HH_BASE}/resumes/{resume_id}/download?type=pdf"
+        url = self._url(pdf_url)
+        out_dir = ensure_dir(Path(out_dir))
+        cutoff = time.time() - keep_days * 86400
+        for old in out_dir.glob("resume-*.pdf"):
+            if old.stat().st_mtime < cutoff:
+                old.unlink(missing_ok=True)
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT_S)) as session,                 session.get(url, headers=self._headers, allow_redirects=False) as resp:
+            if resp.status >= 300:
+                raise HHError(resp.status, await self._read_body(resp))
+            content = await resp.read()
+        path = out_dir / f"resume-{seg(resume_id)}.pdf"
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)     # a resume is personal data
+        with os.fdopen(fd, "wb") as f:
+            f.write(content)
+        os.replace(tmp, path)
+        return path
+
+    # ── write: only through a confirmed draft (recruiter.core.confirm) ────────
+
+    async def send_chat_message(self, negotiation_id: str, text: str, idempotency_key: str) -> dict:
+        """A message to the candidate in the chat of their response. The old negotiation messages
+        (`/negotiations/{nid}/messages`) are deprecated by hh; chats are the supported way."""
+        negotiation = await self.negotiation(negotiation_id)
+        chat_id = negotiation.get("chat_id")
+        if chat_id in (None, ""):
+            raise NoChatError(f"Response {negotiation_id} has no chat on hh, so the candidate cannot be messaged.")
+        body = {"text": text, "idempotency_key": idempotency_key}
+        try:
+            return await self._request_json("POST", f"/common/chats/{chat_id}/messages", json=body)
+        except HHError as exc:
+            if exc.status == 409:       # this key was already used: the message is there from an earlier attempt
+                return {"id": None, "already_sent": True}
+            raise
+
+    async def change_stage(self, negotiation_id: str, action_id: str, expected_state: str | None = None) -> dict:
+        """Run one of the actions hh lists for this response (`actions[].url`), without arguments.
+
+        expected_state — the stage the human saw when approving: if the response has moved since, nothing runs.
+        If the response is already in the stage the action leads to (an earlier attempt went through and its
+        answer was lost), nothing runs either and the result says so."""
+        negotiation = await self.negotiation(negotiation_id)
+        current = (negotiation.get("employer_state") or {}).get("id")
+        target = next((((a.get("resulting_employer_state") or {}).get("id")) for a in negotiation.get("actions") or []
+                       if isinstance(a, dict) and a.get("id") == action_id), None) or action_id
+        if current == target:
+            return {"already": True}
+        if expected_state and current != expected_state:
+            raise StageActionError(f"The response moved to another stage ({current}) since the draft; nothing was "
+                                   "changed. Make a new draft.")
+        action = find_action(negotiation, action_id)
+        await self._request(action.get("method") or "PUT", action["url"])
+        return {"already": False}
+
+    async def create_vacancy_draft(self, body: dict) -> dict:
+        self._require_vacancy_writes()
+        return await self._request_json("POST", VACANCY_DRAFT_PATH, json=body)
+
+    async def publish_vacancy(self, body: dict) -> dict:
+        self._require_vacancy_writes()
+        return await self._request_json("POST", "/vacancies", json=body)
+
+    def _require_vacancy_writes(self) -> None:
+        if not self.cfg.vacancy_writes:
+            raise VacancyWritesDisabled("Vacancy drafts and publication on hh are off in this version.")
+
+
+class StageActionError(ValueError):
+    pass
+
+
+def find_action(negotiation: dict, action_id: str) -> dict:
+    """The enabled action `action_id` of a response, usable without extra arguments, or StageActionError."""
+    actions = [a for a in negotiation.get("actions") or [] if isinstance(a, dict)]
+    action = next((a for a in actions if a.get("id") == action_id), None)
+    available = [a.get("id") for a in actions if a.get("enabled") and not a.get("hidden")]
+    if action is None or not action.get("enabled") or action.get("hidden"):
+        raise StageActionError(f"Action {action_id!r} is not available for this response; "
+                               f"available: {', '.join(map(str, available)) or 'none'}.")
+    required = [arg.get("id") for arg in action.get("arguments") or [] if isinstance(arg, dict) and arg.get("required")]
+    if required:
+        raise StageActionError(f"Action {action_id!r} needs {', '.join(map(str, required))}; "
+                               "not supported in this version.")
+    if not str(action.get("url", "")).startswith(f"{HH_BASE}/"):
+        raise StageActionError(f"Action {action_id!r} has no usable hh URL.")
+    return action

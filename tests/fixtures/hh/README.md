@@ -1,0 +1,31 @@
+# Synthetic hh.ru fixtures
+
+Every person, company, contact and id here is invented. The structure follows the hh.ru OpenAPI
+specification (`https://api.hh.ru/openapi/specification/public`, read on 2026-12-04): the fixtures were
+built on the examples of the specification itself, with all personal data, free text and ids replaced,
+and checked against the response schemas of the specification (required fields, types, enums).
+`/me` is checked against its exact branch (`MeManagerProfile`, `MeApplicantProfile`): the `oneOf` of
+that response in the specification matches more than one branch for any real answer.
+
+Ids come from ranges that are easy to tell from live ones:
+
+| What | Ids |
+|---|---|
+| employer | `900001` |
+| vacancies | `900000101`, `900000102`, `900000199` |
+| managers, users, resume owners | `600001`, `700001`, `800001`, `800002`, `900000198` |
+| responses (negotiations) | `4000000001` … `4000000003` |
+| chats | `7001`, `7003` |
+| resumes | `d0d0…a001` … `d0d0…a003` |
+
+Phones are `+7 (000) 000-00-0X`, e-mails are on `example.com`.
+
+| File | What it is |
+|---|---|
+| `me_employer.json`, `me_applicant.json` | `GET /me` of an employer manager and of an applicant |
+| `vacancies_active.json` | `GET /employers/{id}/vacancies/active` |
+| `negotiations_collections.json` | `GET /negotiations?vacancy_id=` |
+| `negotiations_response.json` | `GET /negotiations/response?vacancy_id=`: a response with a chat, one without a chat, one with hidden names (archive older than 180 days) and `messaging_status: in_a_row_limit` |
+| `negotiation_<id>.json` | `GET /negotiations/{id}`; `4000000001` has an `offer` action whose `message` argument is required |
+| `resume_full.json`, `resume_hidden_names.json` | `GET /resumes/{id}`: full view with contacts; names hidden |
+| `errors/*.json` | `{"status": …, "body": …}`: expired and revoked token, deactivated refresh, deleted resume (404), view limit (429), captcha, `in_a_row_limit`, chat refusals |

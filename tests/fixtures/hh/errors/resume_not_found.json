@@ -1,0 +1,11 @@
+{
+ "status": 404,
+ "body": {
+  "request_id": "req-0003",
+  "errors": [
+   {
+    "type": "not_found"
+   }
+  ]
+ }
+}

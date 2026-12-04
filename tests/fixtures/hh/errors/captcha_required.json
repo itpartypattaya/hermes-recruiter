@@ -1,0 +1,14 @@
+{
+ "status": 403,
+ "body": {
+  "request_id": "req-0005",
+  "errors": [
+   {
+    "type": "captcha_required",
+    "value": "captcha_required",
+    "captcha_url": "https://hh.ru/account/captcha?state=demo-state",
+    "fallback_url": "https://hh.ru/auth/employer?captcha=true&backurl=%2F"
+   }
+  ]
+ }
+}

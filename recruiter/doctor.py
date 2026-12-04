@@ -1,0 +1,81 @@
+"""`hermes-recruiter doctor`: is this machine ready to work with hh.ru? Read-only: never refreshes or writes tokens."""
+from __future__ import annotations
+
+import os
+import stat
+
+from recruiter.boards.hh import oauth
+from recruiter.core.home import ensure_dir
+from recruiter.core.state import NewerSchema, State
+
+OK, WARN, FAIL = "✅", "⚠️", "❌"
+
+
+def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None = None) -> tuple[bool, list[str]]:
+    """confirm_clients — MCP clients the owner enabled for writes (None: not asked, e.g. outside MCP)."""
+    get_me = get_me or oauth.get_me
+    lines: list[str] = []
+    failed = False
+
+    def add(mark: str, text: str) -> None:
+        nonlocal failed
+        failed = failed or mark == FAIL
+        lines.append(f"{mark} {text}")
+
+    try:
+        ensure_dir(cfg.home)
+        add(OK, f"папка данных: {cfg.home}")
+    except OSError as e:
+        add(FAIL, f"папку данных {cfg.home} не создать ({type(e).__name__}); задайте RECRUITER_HOME")
+        return False, lines + ["doctor: FAIL"]
+
+    try:
+        state = State(cfg.home / "state.sqlite")
+        add(OK, f"база состояния: схема {state.version}")
+        state.close()
+    except NewerSchema as e:
+        add(FAIL, str(e))
+    except Exception as e:  # noqa: BLE001 — any failure to open the database is the finding itself
+        add(FAIL, f"база состояния не открывается ({type(e).__name__})")
+
+    missing = cfg.missing()
+    if missing:
+        add(FAIL, f"в настройках нет {', '.join(missing)} — допишите в {cfg.home / '.env'} "
+                  "(инструкция: `hermes-recruiter setup-guide`)")
+    else:
+        add(OK, "настройки hh: HH_CLIENT_ID, HH_CLIENT_SECRET, HH_USER_AGENT заданы")
+
+    pair = oauth.read_tokens(cfg.tokens_file)
+    if pair is None:
+        add(FAIL, "вход в hh не выполнен: `hermes-recruiter auth url`, затем `hermes-recruiter auth exchange <код>`")
+    else:
+        if os.name == "posix":
+            mode = stat.S_IMODE(cfg.tokens_file.stat().st_mode)
+            if mode & 0o077:
+                add(WARN, f"файл токенов доступен не только вам (права {mode:o}): chmod 600 {cfg.tokens_file}")
+        if not missing:
+            status, body = get_me(cfg, pair[0])
+            emp = (body.get("employer") or {}) if status == 200 else {}
+            codes = {body.get("oauth_error")} | {e.get("value") for e in body.get("errors") or [] if isinstance(e, dict)}
+            if status == 200 and not emp.get("id"):
+                add(FAIL, "вход выполнен не аккаунтом работодателя — войдите заново как работодатель")
+            elif status == 200 and cfg.employer_id and str(emp.get("id")) != cfg.employer_id:
+                add(FAIL, f"токен другого работодателя (id {emp.get('id')}), в настройках HH_EMPLOYER_ID={cfg.employer_id}")
+            elif status == 200:
+                add(OK, f"hh: работодатель {emp.get('name', '?')} (id {emp.get('id')})")
+            elif status in (401, 403) and {"token-expired", "token_expired"} & codes:
+                add(OK, "hh: токен доступа истёк — продлится сам при первом запросе")
+            elif status in (401, 403):
+                add(FAIL, f"hh не принимает токен ({oauth.why(body)}): войдите заново — `hermes-recruiter auth url`")
+            else:
+                add(FAIL, f"hh не ответил ({status or oauth.why(body)}): проверьте сеть и повторите")
+
+    if confirm_clients is not None:
+        if confirm_clients:
+            add(OK, f"запись через MCP (с вашим подтверждением в клиенте): {', '.join(sorted(confirm_clients))}")
+        else:
+            add(WARN, "запись через MCP выключена: ни один клиент не включён в RECRUITER_MCP_CONFIRM_CLIENTS "
+                      "(чтение работает; как включить — в README)")
+
+    lines.append("doctor: FAIL" if failed else "doctor: OK")
+    return not failed, lines

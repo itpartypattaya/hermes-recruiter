@@ -1,0 +1,28 @@
+{
+ "id": "800002",
+ "first_name": "Пётр",
+ "last_name": "Образцов",
+ "middle_name": null,
+ "mid_name": null,
+ "email": "applicant@example.com",
+ "phone": null,
+ "is_admin": false,
+ "is_anonymous": false,
+ "is_applicant": true,
+ "is_employer": false,
+ "is_application": false,
+ "is_employer_integration": false,
+ "auth_type": "applicant",
+ "counters": {
+  "new_resume_views": 0,
+  "resumes_count": 1,
+  "unread_negotiations": 0
+ },
+ "employer": null,
+ "is_in_search": true,
+ "linked_socials": [],
+ "manager": null,
+ "negotiations_url": "https://api.hh.ru/negotiations",
+ "personal_manager": null,
+ "resumes_url": "https://api.hh.ru/resumes/mine"
+}
