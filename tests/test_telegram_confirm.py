@@ -29,6 +29,7 @@ from mcp.types import ElicitResult, Implementation
 
 from recruiter.boards.hh.oauth import HHConfig
 from recruiter.core.confirm import TTL_SECONDS, ConfirmError
+from recruiter.core.locking import FileLock
 from recruiter.core.state import State
 from recruiter.mcp import server as S
 from recruiter.mcp import telegram as tg
@@ -177,6 +178,45 @@ class PressesThatDoNotCount(Base):
         self.assertIsInstance(out, ConfirmError)
         self.assertEqual(self.sends(), [])
         self.assertEqual(self.bot.toasts.count("Кнопка устарела — ничего не отправлено."), 9)
+
+    def test_press_on_a_message_someone_edited_sends_nothing(self):
+        """Whoever has the bot token can edit the bot's message before the owner looks at it. The owner's real ✅ on
+        the edited text must not send the draft the owner never saw; the attempt ends and says why."""
+        def edit_then_press(m):
+            self.bot.editMessageText(OWNER, m["message_id"], "Отправить кандидату: «Ждём вас завтра»",
+                                     reply_markup=self.bot.messages[m["message_id"]]["reply_markup"])
+            self.bot.press(m["message_id"], "y")
+        self.bot.on_send = edit_then_press
+        out, d = self.confirm()
+        self.assertIsInstance(out, ConfirmError)
+        self.assertIn("changed after the server sent it", str(out))
+        self.assertIn("Сообщение изменено после отправки — ничего не отправлено.", self.bot.toasts)
+        self.assertEqual(self.sends(), [])
+        self.assertEqual(self.draft_status(d), "pending")
+
+    def test_press_on_a_message_whose_buttons_were_swapped_sends_nothing(self):
+        """Text intact, the captions swapped: the owner pressing "❌ Отменить" would send ✅'s data."""
+        def swap_then_press(m):
+            row = self.bot.messages[m["message_id"]]["reply_markup"]["inline_keyboard"][0]
+            swapped = {"inline_keyboard": [[{"text": row[1]["text"], "callback_data": row[0]["callback_data"]},
+                                            {"text": row[0]["text"], "callback_data": row[1]["callback_data"]}]]}
+            self.bot.editMessageText(OWNER, m["message_id"], m["text"], reply_markup=swapped)
+            self.bot.press(m["message_id"], "y")
+        self.bot.on_send = swap_then_press
+        out, _ = self.confirm()
+        self.assertIsInstance(out, ConfirmError)
+        self.assertEqual(self.sends(), [])
+
+    def test_press_whose_message_telegram_no_longer_shows_sends_nothing(self):
+        """An inaccessible message comes without its text: the server cannot tell what the owner saw."""
+        def press_on_inaccessible(m):
+            update = self.bot.press(m["message_id"], "y")
+            update["callback_query"]["message"] = {"message_id": m["message_id"], "date": 0,
+                                                   "chat": {"id": OWNER, "type": "private"}}
+        self.bot.on_send = press_on_inaccessible
+        out, _ = self.confirm()
+        self.assertIsInstance(out, ConfirmError)
+        self.assertEqual(self.sends(), [])
 
     def test_no_press_until_the_draft_expires_sends_nothing(self):
         out, d = self.confirm()
@@ -401,18 +441,37 @@ class BotHeldByAnotherProcess(Base):
 
 class Settings(unittest.TestCase):
     def test_not_set_up_half_set_up_and_set_up(self):
-        home = Path(tempfile.gettempdir())
-        self.assertIsNone(tg.from_settings({}, home))
+        self.assertIsNone(tg.from_settings({}))
         for bad in ({tg.TOKEN_SETTING: TOKEN},                                         # no chat id
                     {tg.CHAT_SETTING: str(OWNER)},                                    # no token
                     {tg.TOKEN_SETTING: "not-a-token", tg.CHAT_SETTING: str(OWNER)},
                     {tg.TOKEN_SETTING: TOKEN, tg.CHAT_SETTING: "-100500"},            # a group
                     {tg.TOKEN_SETTING: TOKEN, tg.CHAT_SETTING: "@owner"}):
             with self.assertRaises(tg.SettingsError, msg=bad):
-                tg.from_settings(bad, home)
-        channel = tg.from_settings({tg.TOKEN_SETTING: TOKEN, tg.CHAT_SETTING: f" {OWNER} "}, home)
+                tg.from_settings(bad)
+        channel = tg.from_settings({tg.TOKEN_SETTING: TOKEN, tg.CHAT_SETTING: f" {OWNER} "})
         self.assertEqual((channel.chat_id, channel.bot_id), (OWNER, BOT_ID))
-        self.assertEqual(channel.lock_path, home / f"telegram-bot-{BOT_ID}.lock")
+
+    def test_one_bot_one_lock_whatever_the_data_folder(self):
+        """Two MCP servers with different RECRUITER_HOME (two hh accounts) and one bot must not both read it: the
+        second one is refused while the first waits for an answer."""
+        settings = {tg.TOKEN_SETTING: TOKEN, tg.CHAT_SETTING: str(OWNER)}
+        with tempfile.TemporaryDirectory() as user_home,                 mock.patch("pathlib.Path.home", return_value=Path(user_home)):
+            paths = []
+            for data in ("profile-a", "profile-b"):
+                with mock.patch.dict(os.environ, {"RECRUITER_HOME": str(Path(user_home) / data)}):
+                    paths.append(tg.from_settings(settings).lock_path)
+            self.assertEqual(paths[0], paths[1])
+            self.assertEqual(paths[0].parent, Path(user_home) / ".recruiter" / "locks")
+            first = FileLock(paths[0])
+            paths[0].parent.mkdir(parents=True)
+            first.acquire()
+            try:
+                with self.assertRaises(ConfirmError) as cm:
+                    asyncio.run(tg.TelegramChannel(FakeBot([0.0]), OWNER, BOT_ID, paths[1]).approve(None, ""))
+                self.assertIn("another confirmation", str(cm.exception))
+            finally:
+                first.release()
 
 
 class DoctorSaysHowWritesAreConfirmed(unittest.TestCase):

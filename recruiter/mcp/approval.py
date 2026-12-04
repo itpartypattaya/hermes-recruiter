@@ -11,7 +11,7 @@ runs, a resolver (MCP SDK `Resolve`) checks the stored draft and picks the chann
    `InputRequiredResult` the client answers by retrying the call (>= 2026-07-28). Either way the answer comes
    from the client, not from the model.
 2. The owner's Telegram bot (recruiter.mcp.telegram), when it is set up: the resolver returns the channel, and the
-   body asks the owner there after claiming the draft; only the owner's ✅ counts.
+   body asks the owner there after checking and claiming the draft; only the owner's ✅ counts.
 3. Neither: a refusal that names the client, so the owner knows what to check. The server stays read-only.
 
 The choice depends only on the client and the settings, never on an answer: a decline, a cancel or a timeout of
@@ -86,12 +86,12 @@ async def ask(ctx: Context, enabled: frozenset[str], preview: Callable[[], Await
               telegram: TelegramChannel | None = None) -> Elicit[Approval] | TelegramChannel:
     """The question for the human: `Elicit` with the text `preview()` returns for the stored draft, or the Telegram
     channel the tool body asks through. preview() raises ToolError when the draft cannot be confirmed (unknown,
-    used, expired, another employer…), and then nobody is asked."""
+    used, expired, another account…), and then nobody is asked. The Telegram path needs no preview here: the
+    service checks the draft and the account itself before it asks the human (RecruiterService._confirm)."""
     channel = pick_channel(ctx, enabled, telegram)
-    text = await preview()
     if isinstance(channel, TelegramChannel):
         return channel
-    return Elicit(text + FORM_HINT, Approval)
+    return Elicit(await preview() + FORM_HINT, Approval)
 
 
 def telegram_of(outcome) -> TelegramChannel | None:

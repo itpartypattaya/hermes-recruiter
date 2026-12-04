@@ -4,7 +4,9 @@
 - `getUpdates` returns every update not yet confirmed; an `offset` confirms (drops) the updates before it, so an
   update the reader did not confirm is delivered again on the next call — a replay, as on the real API. With
   nothing to return it "waits" its long-poll window: the shared fake clock moves on by `timeout` seconds.
-- `callback_query` updates carry `from`, `message` (with `chat` and `message_id`) and `data`, as in the API.
+- `callback_query` updates carry `from`, `message` (with `chat`, `message_id`, and the text and buttons the message
+  shows at the moment of the press) and `data`, as in the API. `editMessageText` without `reply_markup` takes the
+  buttons off, as in the API; a test calls it directly to play someone else who has the bot token.
 - `fail[method]` — exceptions to raise on the next calls of that method (409, a network failure…), one per call.
 - `on_send(message)` / `on_poll(bot)` — the test's hands: press buttons right after the message arrives, or when
   the reader finds nothing new.
@@ -73,9 +75,9 @@ class FakeBot:
         self.toasts.append(text)
         return True
 
-    def editMessageText(self, chat_id, message_id, text, **_):
+    def editMessageText(self, chat_id, message_id, text, reply_markup=None, **_):
         self.edits.append((message_id, text))
-        self.messages[message_id] = {"chat_id": chat_id, "text": text, "reply_markup": None}
+        self.messages[message_id] = {"chat_id": chat_id, "text": text, "reply_markup": reply_markup}
         return True
 
     # ── the test's hands ──────────────────────────────────────────────────────
@@ -95,11 +97,15 @@ class FakeBot:
               from_id: int = OWNER, chat_id: int = OWNER, chat_type: str = "private") -> dict:
         """Queue a callback_query as Telegram delivers it when someone presses a button."""
         message_id = self.last_message_id() if message_id is None else message_id
+        shown = self.messages.get(message_id, {})
+        message = {"message_id": message_id, "date": int(self.now[0]), "chat": {"id": chat_id, "type": chat_type},
+                   "text": shown.get("text")}
+        if shown.get("reply_markup"):
+            message["reply_markup"] = shown["reply_markup"]
         update = {"update_id": self._next_update, "callback_query": {
             "id": f"cq{self._next_update}", "chat_instance": "ci-1",
             "from": {"id": from_id, "is_bot": False, "first_name": "X"},
-            "message": {"message_id": message_id, "date": int(self.now[0]),
-                        "chat": {"id": chat_id, "type": chat_type}},
+            "message": message,
             "data": data if data is not None else self.button(message_id, verdict)}}
         self._next_update += 1
         self.updates.append(update)

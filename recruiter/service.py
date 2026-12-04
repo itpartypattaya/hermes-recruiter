@@ -2,9 +2,10 @@
 
 Reads return compact views of hh answers. Writes are pairs: `*_draft` checks the request against hh and
 stores it under the employer signed in now (core.confirm.Gate); `*_confirm` must repeat the same values, is
-refused when the draft is unknown, foreign (session or employer), used, being confirmed, expired or
-different, then claims it, asks the shell's `approve` (the human, through a channel the model cannot
-answer), and marks the draft done only after hh accepted the action.
+refused when the draft is unknown, foreign (session, employer or manager), used, being confirmed, expired,
+changed in the database or different, then claims it, asks the shell's `approve` (the human, through a channel
+the model cannot answer), and marks the draft done only after hh accepted the action. What the human is shown and
+what is sent are built from the one draft `Gate.check` returned; the values of the call are only compared with it.
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ from pathlib import Path
 
 from recruiter.boards.hh import client as hh
 from recruiter.boards.hh.oauth import HHConfig
-from recruiter.core.confirm import OTHER_EMPLOYER, TTL_SECONDS, ConfirmError, Draft, Gate
+from recruiter.core.confirm import OTHER_EMPLOYER, OTHER_MANAGER, TTL_SECONDS, ConfirmError, Draft, Gate
 from recruiter.core.home import ensure_dir
 from recruiter.core.state import State
 
@@ -164,7 +165,7 @@ class RecruiterService:
         draft = self.gate.draft(MESSAGE, {"negotiation_id": str(negotiation_id), "text": text},
                                 {"candidate": person(item.get("resume")),
                                  "vacancy": (item.get("vacancy") or {}).get("name")},
-                                employer=await self.client.current_employer())
+                                *await self.client.current_account())
         return {"draft_id": draft.id, "negotiation_id": str(negotiation_id), "text": text,
                 "candidate": person(item.get("resume")), "vacancy": (item.get("vacancy") or {}).get("name"),
                 "expires_in_seconds": TTL_SECONDS,
@@ -176,10 +177,11 @@ class RecruiterService:
         payload = {"negotiation_id": str(negotiation_id), "text": normalize_text(text)}
 
         async def send(draft: Draft) -> tuple[dict, dict]:
-            key = hh.message_key(draft.id, payload["negotiation_id"])
-            answer = await self.client.send_chat_message(payload["negotiation_id"], payload["text"], key)
+            nid, text = draft.payload["negotiation_id"], draft.payload["text"]
+            key = hh.message_key(draft.id, nid)
+            answer = await self.client.send_chat_message(nid, text, key)
             return ({"message_id": answer.get("id"), "idempotency_key": key},
-                    {"sent": True, "negotiation_id": payload["negotiation_id"], "message_id": answer.get("id")})
+                    {"sent": True, "negotiation_id": nid, "message_id": answer.get("id")})
         return await self._confirm(draft_id, MESSAGE, payload, approve, send)
 
     # ── stage of a response ──────────────────────────────────────────────────
@@ -193,7 +195,7 @@ class RecruiterService:
                                  "from_state_id": (item.get("employer_state") or {}).get("id"),
                                  "from_state": (item.get("employer_state") or {}).get("name"),
                                  "to_state": (found.get("resulting_employer_state") or {}).get("name")},
-                                employer=await self.client.current_employer())
+                                *await self.client.current_account())
         return {"draft_id": draft.id, "negotiation_id": str(negotiation_id), "action": action,
                 "action_name": found.get("name"), "candidate": person(item.get("resume")),
                 "vacancy": (item.get("vacancy") or {}).get("name"),
@@ -208,31 +210,35 @@ class RecruiterService:
         payload = {"negotiation_id": str(negotiation_id), "action": action}
 
         async def run(draft: Draft) -> tuple[dict, dict]:
-            result = await self.client.change_stage(payload["negotiation_id"], action,
-                                                    expected_state=draft.preview.get("from_state_id"))
-            return ({"action": action, **result},
-                    {"done": True, "negotiation_id": payload["negotiation_id"], "action": action})
+            nid, act = draft.payload["negotiation_id"], draft.payload["action"]
+            result = await self.client.change_stage(nid, act, expected_state=draft.preview.get("from_state_id"))
+            return ({"action": act, **result}, {"done": True, "negotiation_id": nid, "action": act})
         return await self._confirm(draft_id, STAGE, payload, approve, run)
 
     async def preview(self, draft_id: str, kind: str, payload: dict) -> str:
         """What the human is asked to approve, for a draft that this confirmation may execute (ConfirmError otherwise)."""
         if str(draft_id) in self._done_unlogged:
             raise ConfirmError("used", "This draft was already confirmed and done.")
-        return preview_text(self.gate.check(draft_id, kind, payload, employer=await self.client.current_employer()))
+        employer, manager = await self.client.current_account()
+        return preview_text(self.gate.check(draft_id, kind, payload, employer, manager))
 
     async def _confirm(self, draft_id: str, kind: str, payload: dict, approve: Approve,
                        act: Callable[[Draft], Awaitable[tuple[dict, dict]]]) -> dict:
-        """check → claim → the human → the employer signed in now → hh → done; see core.confirm for what happens
-        to the draft on each failure. The employer is asked after the human answered: the account may be switched
-        while the dialog is open."""
+        """the account signed in now → check → claim → the human → the account again → hh → done; see core.confirm
+        for what happens to the draft on each failure. The account (employer and manager) is asked before the human
+        is, so nobody is asked about another account's draft, and again after the answer: the account may be
+        switched while the dialog is open. `act` gets the checked draft and sends what it holds."""
         if str(draft_id) in self._done_unlogged:
             raise ConfirmError("used", "This draft was already confirmed and done.")
-        draft = self.gate.check(draft_id, kind, payload)
+        draft = self.gate.check(draft_id, kind, payload, *await self.client.current_account())
         self.gate.claim(draft)
         try:
             await self._approved(draft, approve)
-            if await self.client.current_employer() != draft.employer:
+            employer, manager = await self.client.current_account()
+            if employer != draft.employer:
                 raise ConfirmError("other_employer", OTHER_EMPLOYER)
+            if manager != draft.manager:
+                raise ConfirmError("other_manager", OTHER_MANAGER)
         except BaseException as exc:
             self._release(draft, exc, unclear=False)
             raise

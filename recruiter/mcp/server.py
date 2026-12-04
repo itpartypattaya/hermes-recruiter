@@ -171,7 +171,7 @@ def main() -> int:
     cfg = HHConfig.load()
     settings = load_settings(cfg.home)
     try:
-        telegram = tg.from_settings(settings, cfg.home)
+        telegram = tg.from_settings(settings)
     except tg.SettingsError:
         telegram = None            # recruiter_doctor names the setting to fix; writes stay off meanwhile
     build_server(RecruiterService(cfg), parse_clients(settings.get(SETTING, "")), telegram).run("stdio")

@@ -271,7 +271,19 @@ class HHClient:
     async def current_employer(self) -> str:
         """The employer of the account signed in right now. Asks /me every time: the account may have been
         switched (`auth exchange`) while the server runs."""
+        return self._employer_of(await self.me())
+
+    async def current_account(self) -> tuple[str, str]:
+        """(employer id, manager id) of the account signed in right now, from /me every time. Two managers of one
+        employer share the employer id, and hh shows the candidate who wrote, so writes compare both."""
         me = await self.me()
+        emp = self._employer_of(me)
+        manager = str((me.get("employer") or {}).get("manager_id") or (me.get("manager") or {}).get("id") or "")
+        if not manager:
+            raise HHAuthError("hh did not say which manager of the employer is signed in; sign in again.")
+        return emp, manager
+
+    def _employer_of(self, me: dict) -> str:
         emp = str((me.get("employer") or {}).get("id") or "")
         if not emp:
             raise HHAuthError("The signed-in hh account is not an employer account.")

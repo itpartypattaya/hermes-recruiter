@@ -45,6 +45,19 @@
 - One reader per bot: the bot is polled only while a confirmation waits, under an inter-process lock; while it is
   held, another confirmation that needs the bot is refused at once. A 409 from Telegram stops the attempt.
 - `doctor` reports the Telegram setup; the preview text no longer carries the form's instruction (the form adds it).
+- A press counts only while the message still shows the text and buttons it was sent with: whoever has the bot
+  token can edit the bot's messages. The bot lock is one per OS user (`~/.recruiter/locks`), not per
+  `RECRUITER_HOME`, so two data folders sharing a bot do not both read it.
+
+### What the human approves is what is sent (review of the merged code)
+
+- A draft's digest seals everything it is: the payload, the preview the human is shown (candidate, vacancy,
+  stages), the session, the hh employer and manager, the time. `Gate.check` refuses a row that no longer matches
+  its digest (`corrupt`) and returns the stored, checked draft; the preview and the write are built from it, the
+  values of the call are only compared with it.
+- A draft remembers the hh manager who made it (`/me`): another manager of the same employer gets `other_manager`,
+  before the human is asked and again after the answer. State schema 3 (`drafts.manager`); drafts of schema 2 are
+  refused, not sent.
 
 ## 0.1.0 — unreleased
 

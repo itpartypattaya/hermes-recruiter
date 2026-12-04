@@ -6,17 +6,21 @@ acts only on a `callback_query` that this very process fetched from Telegram (`g
 only when all of these hold:
 
 - it comes from the owner (`from.id`) in the owner's private chat (`message.chat`), on the message this
-  confirmation sent (`message_id`);
+  confirmation sent (`message_id`), and that message still shows exactly the text and the buttons it was sent
+  with (whoever has the bot token can edit the bot's messages);
 - its data carries the one-time id of this confirmation (random, never reused) and the start of the draft
   digest;
 - it is the first answer to this confirmation, and it arrived before the draft expired.
 
 A press from anyone else, an old button (a finished, cancelled or expired confirmation, a replayed update) and a
-press after the deadline are answered with a toast and ignored. ❌, the deadline and a cancelled tool call end
+press after the deadline are answered with a toast and ignored. The owner's press on a message whose text or
+buttons were changed, or that Telegram no longer shows in full, ends the attempt: the owner did not see the preview. ❌, the deadline and a cancelled tool call end
 the attempt: nothing is sent, and the attempt does not move on to another channel.
 
 One bot, one reader: Telegram answers a second concurrent `getUpdates` with 409. The process polls the bot only
-while it waits for an answer, under an inter-process lock on the bot (`RECRUITER_HOME/telegram-bot-<id>.lock`).
+while it waits for an answer, under an inter-process lock on the bot. The lock lives in one place per OS user,
+`~/.recruiter/locks/telegram-bot-<id>.lock`, not in RECRUITER_HOME: two data folders (two hh accounts, two
+clients) may share one bot, and a lock per folder would let both read it.
 While the lock is held — another client, or another confirmation in this one, is waiting — a confirmation that
 would need the bot is refused at once: such a client stays read-only until the bot is free. A 409 under the lock
 means some other program reads this bot's updates; the attempt stops, and the bot should be one made for this.
@@ -37,6 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from recruiter.core.confirm import TTL_SECONDS, ConfirmError, Draft
+from recruiter.core.home import ensure_dir
 from recruiter.core.locking import FileLock, LockTimeout
 
 TOKEN_SETTING = "RECRUITER_TELEGRAM_BOT_TOKEN"
@@ -57,10 +62,14 @@ STATUS = {
     DECLINED: "❌ Отменено — ничего не отправлено.",
     EXPIRED: "⌛ Время вышло — ничего не отправлено.",
     "cancelled": "⏹ Запрос прервал ИИ-клиент — ничего не отправлено.",
-    "failed": "⚠️ Связь с Telegram прервалась — ничего не отправлено.",
+    "failed": "⚠️ Подтверждение не прошло — ничего не отправлено.",
 }
 TOAST = {APPROVED: "Принято", DECLINED: "Отменено", "foreign": "Эта кнопка не для вас.",
-         "stale": "Кнопка устарела — ничего не отправлено.", "late": "Время вышло — ничего не отправлено."}
+         "stale": "Кнопка устарела — ничего не отправлено.", "late": "Время вышло — ничего не отправлено.",
+         "changed": "Сообщение изменено после отправки — ничего не отправлено."}
+CHANGED = ("Not sent: the confirmation message in Telegram was changed after the server sent it, or Telegram no "
+           "longer shows it in full, so the human did not see the preview it was sent with. Someone else may have "
+           "this bot's token: make a new bot token (@BotFather, /revoke), then confirm again.")
 
 
 class TelegramError(Exception):
@@ -121,7 +130,12 @@ class SettingsError(ValueError):
     """A half or wrong Telegram setup; the text is for `doctor` (Russian, like the rest of its output)."""
 
 
-def from_settings(settings: dict[str, str], home: Path) -> TelegramChannel | None:
+def lock_dir() -> Path:
+    """Where the bot locks live: the same for every process of this OS user, whatever its RECRUITER_HOME."""
+    return Path.home() / ".recruiter" / "locks"
+
+
+def from_settings(settings: dict[str, str]) -> TelegramChannel | None:
     """The channel described by the settings; None when Telegram is not set up; SettingsError when half or badly."""
     token = settings.get(TOKEN_SETTING, "").strip()
     chat = settings.get(CHAT_SETTING, "").strip()
@@ -135,7 +149,7 @@ def from_settings(settings: dict[str, str], home: Path) -> TelegramChannel | Non
         raise SettingsError(f"{CHAT_SETTING} — нужен ваш числовой id в Telegram (положительное число); "
                             "группы не подходят")
     bot_id = match.group(1)
-    return TelegramChannel(BotAPI(token), int(chat), bot_id, home / f"telegram-bot-{bot_id}.lock")
+    return TelegramChannel(BotAPI(token), int(chat), bot_id, lock_dir() / f"telegram-bot-{bot_id}.lock")
 
 
 def utf16_len(text: str) -> int:
@@ -149,6 +163,8 @@ class Pending:
     tag: str
     message_id: int
     deadline: float
+    text: str                  # what the owner must be looking at when they press: the text and the buttons
+    markup: dict               # exactly as sent
     answered: bool = False
 
 
@@ -170,6 +186,7 @@ class TelegramChannel:
         return approve
 
     async def approve(self, draft: Draft, preview: str, client: str = "") -> bool:
+        ensure_dir(self.lock_path.parent)
         lock = FileLock(self.lock_path, timeout=0)
         try:
             lock.acquire()
@@ -198,7 +215,7 @@ class TelegramChannel:
         except TelegramError as exc:
             raise ConfirmError("no_channel", f"Not sent: the confirmation could not be sent to Telegram "
                                              f"({why(exc)}).") from None
-        pending = Pending(cid, tag, int(sent["message_id"]), deadline)
+        pending = Pending(cid, tag, int(sent["message_id"]), deadline, text, keyboard)
         try:
             outcome = await self._wait(pending)
         except asyncio.CancelledError:
@@ -216,7 +233,8 @@ class TelegramChannel:
         return f"{head}\n\n{preview}\n\n✅ — выполнить, ❌ — отменить. Кнопки действуют до {until}."
 
     async def _wait(self, pending: Pending) -> str:
-        """APPROVED, DECLINED or EXPIRED. ConfirmError when Telegram cannot be read (409, a refused call)."""
+        """APPROVED, DECLINED or EXPIRED. ConfirmError when Telegram cannot be read (409, a refused call) or the owner
+        pressed a button on a message that was changed."""
         offset = None
         pause = 1.0
         while True:
@@ -244,11 +262,14 @@ class TelegramChannel:
                 offset = max(offset or 0, int(update["update_id"]) + 1)
                 verdict = await self._judge(pending, update)
                 outcome = outcome or verdict
+            if outcome == "changed":
+                raise ConfirmError("no_channel", CHANGED)
             if outcome:
                 return outcome
 
     async def _judge(self, pending: Pending, update: dict) -> str | None:
-        """The verdict of a press on this confirmation's message, or None for anything else (answered and ignored)."""
+        """The verdict of a press on this confirmation's message — APPROVED, DECLINED, or "changed" when the owner
+        pressed on a message that no longer shows what was sent — or None for anything else (answered and ignored)."""
         query = update.get("callback_query")
         if not isinstance(query, dict):
             return None
@@ -262,6 +283,9 @@ class TelegramChannel:
               or parts[2] != pending.tag or parts[3] not in (APPROVED, DECLINED)
               or message.get("message_id") != pending.message_id or pending.answered):
             verdict, toast = None, "stale"
+        elif message.get("text") != pending.text or message.get("reply_markup") != pending.markup:
+            pending.answered = True
+            verdict = toast = "changed"
         elif self.clock() > pending.deadline:
             verdict, toast = None, "late"
         else:
