@@ -32,8 +32,14 @@ carries an idempotency key derived from its draft, so a retry after a network fa
 Clients differ in what they do with such a question in auto-approve modes, so **writing is off until you
 enable it for a client** you have checked: put its name into `RECRUITER_MCP_CONFIRM_CLIENTS` in
 `~/.recruiter/.env` (comma-separated; `name@2.` pins a version prefix). The refusal of a client that is not
-enabled names it. Without an enabled client the server reads, drafts, and leaves the action to you in the hh
-account.
+enabled names it.
+
+Any other client can confirm through **your own Telegram bot** (`RECRUITER_TELEGRAM_BOT_TOKEN`,
+`RECRUITER_TELEGRAM_CHAT_ID`; setup in [docs/setup/telegram-confirm.md](docs/setup/telegram-confirm.md),
+Russian): the server sends the same preview to your private chat with ✅/❌ and acts only on your own press,
+which it reads from Telegram itself. The order is fixed — the form of an enabled client, else the bot, else
+read-only — and a "no", a cancel or a timeout ends the attempt without asking in the other channel. Without
+either channel the server reads, drafts, and leaves the action to you in the hh account.
 
 Checked by hand (December 2026, a fake hh behind the real server):
 
@@ -99,7 +105,7 @@ v0.2 and is **not** anonymisation in the sense of Russian law 152-FZ. This is no
 |---|---|
 | Python | 3.11, 3.13 (CI: Linux and Windows) |
 | MCP Python SDK | 2.1+ (elicitation over protocol 2025-11-25 and the input-required flow of 2026-07-28) |
-| MCP clients | stdio clients; writing needs form elicitation and must be enabled per client (see above) |
+| MCP clients | stdio clients; writing needs form elicitation enabled per client, or the Telegram bot (see above) |
 
 ## Development
 
