@@ -76,7 +76,7 @@ def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None
         from recruiter.mcp import telegram
         bot = None
         try:
-            bot = telegram.from_settings(load_settings(cfg.home) if settings is None else settings, cfg.home)
+            bot = telegram.from_settings(load_settings(cfg.home) if settings is None else settings)
         except telegram.SettingsError as e:
             add(FAIL, f"подтверждение в Telegram настроено с ошибкой: {e} (docs/setup/telegram-confirm.md)")
         if confirm_clients:
