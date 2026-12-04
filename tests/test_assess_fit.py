@@ -13,6 +13,7 @@ The resume is the synthetic fixture tests/fixtures/assess/resume_messy.json.
 """
 
 import copy
+import dataclasses
 import json
 import tempfile
 import unittest
@@ -34,7 +35,8 @@ CARD = {
     "title": "Руководитель отдела продаж (кровля)",
     "instructions": "Смотри на результаты отдела.",
     "criteria": [
-        {"id": "people_management", "label": "Есть опыт руководства людьми", "kind": "knockout"},
+        {"id": "people_management", "label": "Есть опыт руководства людьми", "kind": "knockout",
+         "basis": "experience", "hint": "Руководил отделом, группой или направлением с подчинёнными."},
         {"id": "sales_management", "label": "Руководство отделом продаж", "kind": "required", "weight": 40},
         {"id": "b2b_sales", "label": "Продажи компаниям (B2B)", "kind": "required", "weight": 30},
         {"id": "crm", "label": "Внедрение CRM", "kind": "preferred", "weight": 20},
@@ -155,8 +157,14 @@ class FitTest(unittest.TestCase):
         self.assertEqual((sc.score, sc.coverage), (None, 0.3))
         self.assertIn("Балл не выставлен", self.submit(answer).report())
 
-    def test_knockout_needs_a_quote(self):
-        answer = answer_for(self.prepared, people_management=("missing", ["Должность: Менеджер по продажам"]))
+    def test_knockout_needs_explicit_evidence(self):
+        # Requirement changed by Codex review 3, finding 4: a real line about something else ("Должность: Менеджер
+        # по продажам" for "experience of managing people") no longer knocks out; it goes to a human.
+        unrelated = self.submit(answer_for(self.prepared,
+                                           people_management=("missing", ["Должность: Менеджер по продажам"])))
+        self.assertEqual((unrelated.scorecard.knocked_out, unrelated.scorecard.review), ([], ["people_management"]))
+        self.assertIn("цитаты не говорят о самом критерии", unrelated.report())
+        answer = answer_for(self.prepared, people_management=("conflicting", ["Отдел из 7 менеджеров."]))
         result = self.submit(answer)
         self.assertEqual((result.scorecard.knocked_out, result.scorecard.outcome), (["people_management"], "knockout"))
         self.assertIn("KNOCK-OUT", result.report())
@@ -252,6 +260,101 @@ class FitTest(unittest.TestCase):
         result = self.submit(answer)
         self.assertIn("ungrounded_quote:finding_1", result.warnings)
         self.assertIn("⚠ Цитата не найдена", result.report())
+
+
+LOCATION_CARD = {
+    "title": "Менеджер по продажам (Москва)",
+    "criteria": [
+        {"id": "location", "label": "Готов работать в Москве", "kind": "knockout", "basis": "location",
+         "hint": "Город проживания или готовность к переезду."},
+        {"id": "b2b_sales", "label": "Продажи компаниям (B2B)", "kind": "required", "weight": 60},
+        {"id": "crm", "label": "Внедрение CRM", "kind": "preferred", "weight": 40},
+    ],
+}
+
+
+class ReviewThreeTest(unittest.TestCase):
+    """Codex review 3 of the merged code: findings 4, 5, 9, 11 and 12 reproduced on the fit."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.state = State(Path(self.tmp.name) / "state.sqlite")
+        self.resume = resume_source()
+
+    def tearDown(self):
+        self.state.close()
+        self.tmp.cleanup()
+
+    def prepare(self, card_data):
+        stored, _ = cards.save(self.state, EMPLOYER, VACANCY_ID, Card.from_dict(card_data))
+        return stored, prepare_fit(stored, self.resume)
+
+    @staticmethod
+    def answer(prepared, judged):
+        return {"schema_version": "1.0", "kind": "fit", "task_id": prepared.task.id, "score": None,
+                "score_is_advisory": True,
+                "criteria": [{"criterion_id": cid, "evidence_status": status, "explanation": "Кратко.",
+                              "quotes": quotes} for cid, status, quotes in judged],
+                "verdict": "Нейтральный вывод.", "findings": [], "insufficient_evidence": [], "warnings": []}
+
+    def location_answer(self, prepared, status, quotes):
+        return self.answer(prepared, [("location", status, quotes),
+                                      ("b2b_sales", "supported", ["Продажи кровли и фасадов застройщикам."]),
+                                      ("crm", "supported", ["Внедрила CRM и регламент обработки заявок."])])
+
+    def test_knockout_needs_explicit_evidence_in_one_place(self):
+        stored, prepared = self.prepare(LOCATION_CARD)
+        cases = {
+            "one real unrelated quote and one that is not there": [
+                "Продажи кровли и фасадов застройщикам.", "Отказалась от переезда в Москву."],
+            "two real quotes from two different places": ["Переезд: не готов к переезду", "Период: 2019-06 — 2022-02"],
+            "one real quote that says nothing about the reason": ["Продажи кровли и фасадов застройщикам."],
+        }
+        for name, quotes in cases.items():
+            for status in ("conflicting", "missing"):
+                with self.subTest(case=name, status=status):
+                    result = submit_fit(prepared.task, stored, [self.resume],
+                                        self.location_answer(prepared, status, quotes))
+                    self.assertEqual(result.scorecard.knocked_out, [])
+                    self.assertIn("location", result.scorecard.review)
+        proper = submit_fit(prepared.task, stored, [self.resume], self.location_answer(
+            prepared, "conflicting", ["Город: Ростов-на-Дону", "Переезд: не готов к переезду"]))
+        self.assertEqual(proper.scorecard.knocked_out, ["location"])
+
+    def test_silence_is_not_a_zero(self):
+        stored, prepared = self.prepare(LOCATION_CARD)
+        result = submit_fit(prepared.task, stored, [self.resume], self.answer(
+            prepared, [("location", "insufficient", []), ("b2b_sales", "missing", []), ("crm", "missing", [])]))
+        self.assertEqual((result.scorecard.score, result.scorecard.coverage), (None, 0.0))
+        self.assertEqual(result.scorecard.outcome, "review")
+
+    def test_answer_is_bound_to_the_resume_id(self):
+        stored, prepared = self.prepare(LOCATION_CARD)
+        same_text = dataclasses.replace(self.resume, ref="hh-resume:d0d0d0d0d0d0d0d0d0d0d0d0d0d0a102")
+        answer = self.location_answer(prepared, "insufficient", [])
+        with self.assertRaises(Rejected) as ctx:
+            submit_fit(prepared.task, stored, [same_text], answer)
+        self.assertEqual(ctx.exception.code, "wrong_task")
+
+    def test_criteria_are_checked_before_any_clipping(self):
+        many = {"title": "Двадцать критериев", "criteria": [
+            {"id": f"c{i:02d}", "label": f"Навык номер {i}", "kind": "preferred", "weight": 5} for i in range(1, 21)]}
+        stored, prepared = self.prepare(many)
+        judged = [(f"c{i:02d}", "supported", ["Отдел из 7 менеджеров."]) for i in range(1, 21)]
+        self.assertEqual(submit_fit(prepared.task, stored, [self.resume], self.answer(prepared, judged)).scorecard.score,
+                         100)
+        for extra in (("c21", "supported", []), ("c01", "partial", ["Отдел из 7 менеджеров."])):
+            with self.subTest(extra=extra[0]), self.assertRaises(Rejected) as ctx:
+                submit_fit(prepared.task, stored, [self.resume], self.answer(prepared, judged + [extra]))
+            self.assertEqual(ctx.exception.code, "invalid_output")
+
+    def test_protected_attribute_in_the_answer_is_refused(self):
+        stored, prepared = self.prepare(LOCATION_CARD)
+        answer = self.location_answer(prepared, "insufficient", [])
+        answer["criteria"][1]["explanation"] = "Опыт есть, возраст кандидатки подходит."
+        with self.assertRaises(Rejected) as ctx:
+            submit_fit(prepared.task, stored, [self.resume], answer)
+        self.assertIn("age", " ".join(ctx.exception.reasons))
 
 
 if __name__ == "__main__":

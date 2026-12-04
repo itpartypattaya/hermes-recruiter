@@ -14,6 +14,7 @@ Requirements:
 - the answer is bound to the task (and to the card version when a card was given).
 """
 
+import dataclasses
 import json
 import unittest
 from pathlib import Path
@@ -21,8 +22,8 @@ from pathlib import Path
 from recruiter.assess import Rejected
 from recruiter.assess.cards import StoredCard
 from recruiter.assess.fit import prepare_fit, submit_fit
-from recruiter.assess.source import from_hh_resume
-from recruiter.assess.summary import prepare_summary, submit_summary
+from recruiter.assess.source import from_hh_resume, from_text
+from recruiter.assess.summary import numbers, prepare_summary, submit_summary
 from recruiter.core.scorecard import Card
 from tests.test_assess_fit import CARD, answer_for
 
@@ -117,6 +118,14 @@ class SummaryTest(unittest.TestCase):
                 result = self.submit(self.answer(profile=[GOOD], strengths=[item]))
                 self.assertEqual((result.strengths, len(result.dropped)), ([], 1))
 
+    def test_fact_without_anything_found_is_removed(self):
+        """Codex review 3, finding 10: an anchor counts only when it is found; a position that is not in the
+        resume alone confirms nothing."""
+        item = fact("Руководит продажами", "e2", position="Директор по продажам")
+        result = self.submit(self.answer(profile=[GOOD, item]))
+        self.assertEqual(([f.text for f in result.profile], [d["text"] for d in result.dropped]),
+                         ([GOOD["text"]], [item["text"]]))
+
     def test_reworded_position_is_kept_with_a_warning(self):
         item = fact("Руководит продажами в ООО «Кровля-Демо»", "e2", organization='ООО "Кровля-Демо"',
                     position="Директор по продажам")
@@ -126,8 +135,9 @@ class SummaryTest(unittest.TestCase):
         self.assertIn("должность «Директор по продажам» не найдена дословно", result.report())
 
     def test_questions_do_not_bring_new_numbers_or_names(self):
+        # a risk now needs a quote found in the resume (Codex review 3, finding 10)
         risk = fact("Короткий срок в ИП Примерный", "e4", organization="ИП Примерный", period="2018-09 — 2019-05",
-                    question="Почему ушли из ИП Примерный через 3 месяца?")
+                    quotes=["Период: 2018-09 — 2019-05"], question="Почему ушли из ИП Примерный через 3 месяца?")
         questions = ["Как вы строили отдел в «Кровля-Демо»?", "Почему ушли из «Гамма-Строй»?",
                      "Какой был план в 2020 году?", "Как устроена работа с застройщиками?"]
         result = self.submit(self.answer(risks=[risk], questions=questions))
@@ -169,8 +179,11 @@ class SummaryTest(unittest.TestCase):
             result.report(other_fit)
 
     def test_bound_to_the_task_and_the_card(self):
-        with self.assertRaises(Rejected) as ctx:
+        with self.assertRaises(Rejected) as ctx:            # another document (Codex review 3, finding 9)
             self.submit(self.answer(), sources=[resume("hh/resume_full.json")])
+        self.assertEqual(ctx.exception.code, "wrong_task")
+        with self.assertRaises(Rejected) as ctx:            # the same document, its text changed
+            self.submit(self.answer(), sources=[dataclasses.replace(self.resume, text=self.resume.text + " ")])
         self.assertEqual(ctx.exception.code, "stale_task")
         stored = StoredCard("900000101", 1, Card.from_dict(CARD))
         with_card = prepare_summary(self.resume, stored)
@@ -180,6 +193,77 @@ class SummaryTest(unittest.TestCase):
             submit_summary(with_card.task, [self.resume], answer)        # the card is not given back
         self.assertEqual(ctx.exception.code, "stale_task")
         self.assertEqual(len(submit_summary(with_card.task, [self.resume], answer, stored).profile), 1)
+
+
+class ReviewThreeTest(unittest.TestCase):
+    """Codex review 3 of the merged code: findings 5, 9 and 10 reproduced on the summary."""
+
+    def setUp(self):
+        self.resume = resume()
+
+    @staticmethod
+    def answer(prepared, profile=(), risks=(), questions=()):
+        return {"schema_version": "1.0", "kind": "summary", "task_id": prepared.task.id, "profile": list(profile),
+                "strengths": [], "risks": list(risks), "questions": list(questions), "insufficient_evidence": [],
+                "warnings": []}
+
+    def test_risk_without_a_found_quote_is_not_confirmed(self):
+        prepared = prepare_summary(self.resume)
+        invented = fact("Получала дисциплинарные взыскания", "e3", position="Старший менеджер", question=None)
+        org_only = fact("Конфликты с руководством", "e3", organization="ООО «Альфа-Стройснаб»", question=None)
+        quoted = fact("Короткий срок в ИП Примерный", "e4", organization="ИП Примерный",
+                      quotes=["Период: 2018-09 — 2019-05"], question="Почему ушли из ИП Примерный?")
+        result = submit_summary(prepared.task, [self.resume], self.answer(prepared, risks=[invented, org_only, quoted]))
+        self.assertEqual([f.text for f in result.risks], [quoted["text"]])
+        self.assertEqual(sorted(d["text"] for d in result.dropped), sorted([invented["text"], org_only["text"]]))
+
+    def test_plain_text_bundle_needs_one_continuous_quote(self):
+        text = ("ООО «Альфа-Плюс», менеджер по продажам, 2015 — 2017. Выполнение плана 90 %.\n"
+                "ООО «Бета-Трейд», руководитель группы, 2018 — 2023. Рост выручки на 40 %.")
+        source = from_text("resume", "file:resume-1", text)
+        prepared = prepare_summary(source)
+        glued = fact("Руководитель группы в ООО «Альфа-Плюс» в 2018 — 2023, рост выручки на 40 %", "e1",
+                     organization="ООО «Альфа-Плюс»", period="2018 — 2023", quotes=["Рост выручки на 40 %."])
+        honest = fact("Руководитель группы в ООО «Бета-Трейд», 2018 — 2023", "e1", organization="ООО «Бета-Трейд»",
+                      period="2018 — 2023", quotes=["ООО «Бета-Трейд», руководитель группы, 2018 — 2023."])
+        figure_glued = fact("В ООО «Бета-Трейд» план выполнен на 90 %", "e1", organization="ООО «Бета-Трейд»",
+                            quotes=["ООО «Бета-Трейд», руководитель группы, 2018 — 2023."])
+        result = submit_summary(prepared.task, [source], self.answer(prepared, profile=[glued, honest, figure_glued]))
+        self.assertEqual([f.text for f in result.profile], [honest["text"]])
+        self.assertEqual([f.text for f in result.to_check], [glued["text"], figure_glued["text"]])
+        self.assertIn("ТРЕБУЕТ ПРОВЕРКИ", result.report())
+
+    def test_report_checks_the_resume_and_the_card_of_the_fit(self):
+        stored = StoredCard("900000101", 1, Card.from_dict(CARD))
+        prepared_fit = prepare_fit(stored, self.resume)
+        fit = submit_fit(prepared_fit.task, stored, [self.resume], answer_for(prepared_fit))
+        same_text = dataclasses.replace(self.resume, ref="hh-resume:d0d0d0d0d0d0d0d0d0d0d0d0d0d0a102")
+        prepared = prepare_summary(same_text)
+        summary = submit_summary(prepared.task, [same_text], self.answer(prepared, profile=[GOOD]))
+        with self.assertRaises(ValueError):
+            summary.report(fit)                                  # another resume with the same text
+        other_card = StoredCard("900000101", 2, Card.from_dict(dict(CARD, title="Другая карточка")))
+        prepared = prepare_summary(self.resume, other_card)
+        summary = submit_summary(prepared.task, [self.resume], self.answer(prepared, profile=[GOOD]), other_card)
+        with self.assertRaises(ValueError):
+            summary.report(fit)                                  # the summary is for another card version
+        prepared = prepare_summary(self.resume, stored)
+        summary = submit_summary(prepared.task, [self.resume], self.answer(prepared, profile=[GOOD]), stored)
+        self.assertIn("СООТВЕТСТВИЕ ВАКАНСИИ", summary.report(fit))
+
+    def test_numbers_keep_decimals_and_groups(self):
+        """Codex review 3, finding 4: "30" must not match inside "0,30"."""
+        self.assertEqual(numbers("Рост 0,30 % и 1.5 млн, оклад 120 000 руб., 2019-02"),
+                         {"0.30", "1.5", "120000", "2019", "02"})
+
+    def test_protected_attribute_facts_are_removed(self):
+        prepared = prepare_summary(self.resume)
+        item = fact("Готова к командировкам, без детей", "e1", quotes=["Командировки: готов к редким командировкам"])
+        question = "Как вы совмещаете работу и наличие детей?"
+        result = submit_summary(prepared.task, [self.resume],
+                                self.answer(prepared, profile=[GOOD, item], questions=[question]))
+        self.assertEqual((len(result.profile), result.questions), (1, []))
+        self.assertTrue(all("not a selection criterion" in " ".join(d["reasons"]) for d in result.dropped))
 
 
 if __name__ == "__main__":

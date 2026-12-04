@@ -6,17 +6,28 @@
 
 - Criteria cards per vacancy: knock-out, required, preferred and red-flag criteria with relative weights, free
   instructions, role templates (sales manager, head of sales, logistics); every save is a new version; a model may
-  draft a card from the vacancy text, the user edits it. Age, gender, photo and appearance, marital status and
-  children, nationality, race and religion are refused as criteria.
+  draft a card from the vacancy text, the user edits it. A knock-out names its professional basis (location, work
+  permit, licence, experience, education, language, schedule, salary); one without it ("other") is never applied
+  by the code alone.
+- Age (also as a range: "до 35 лет", "от 25 до 40"), gender, photo and appearance, marital status and children,
+  citizenship, nationality, race and religion are refused everywhere by one check: in a card, in a model's draft of
+  a card, in the themes of a comparison and in whatever the model writes back. The permission to work is a
+  criterion.
 - Fit to the card: the model gives a status, an explanation and verbatim quotes per criterion; the code checks
-  that the answer is for this task (card version, resume snapshot, the exact set of criteria), looks every quote
-  up in the resume and computes the score, the coverage and the knock-outs itself. A criterion claimed without a
-  quote found goes to a human; under half of the weight covered there is no score.
-- Candidate against candidate: a neutral side-by-side table of two resumes; any number, a winner field or
-  wording that names a winner is refused.
+  that the answer is for this task (card version, resume id and snapshot, the exact set of criteria, before
+  anything is clipped), looks every quote up in the resume and computes the score, the coverage and the
+  knock-outs itself. A claim counts only when every quote is found, otherwise a human looks. "Not mentioned" is a
+  status of its own, outside the coverage: with less than half of the weight mentioned there is no score and the
+  candidate goes to a human. A knock-out fires only on explicit evidence: quotes found, in one place of the
+  resume, speaking of the criterion.
+- Candidate against candidate: a neutral side-by-side table of two resumes; any number, a winner field, wording
+  that names a winner or a repeated theme is refused.
 - Candidate summary: every fact names one job or section of the resume, and its company, period, quotes and
-  numbers must all be found there; a fact glued from two jobs is removed.
-- Quote grounding (`recruiter.core.grounding`) tolerant to formatting, never to invented words or cut numbers.
+  numbers must all be found there; a fact glued from two jobs is removed; a risk needs a quote found; in a plain
+  text resume a fact's company, period and figures must stand in one quote, otherwise it is shown as "to check".
+  The match with a vacancy comes only from the fit result of the same resume and card version.
+- Quote grounding (`recruiter.core.grounding`) tolerant to formatting, never to invented words or cut numbers
+  (also "30" inside "0,30" or "000" of "120 000").
 
 ### Hermes plugin
 

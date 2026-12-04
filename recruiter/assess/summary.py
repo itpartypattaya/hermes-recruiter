@@ -22,6 +22,7 @@ from recruiter.assess.fit import FitResult
 from recruiter.assess.source import MARKER, Source
 from recruiter.assess.task import Prepared, Task, bind, check_echo, new_task
 from recruiter.core.grounding import locate, locate_within
+from recruiter.core.scorecard import forbidden_reasons
 
 PROMPT = "summary.txt"
 LIMITS = {"profile": 4, "strengths": 5, "risks": 5, "questions": 6}
@@ -33,8 +34,10 @@ NAME_IN_QUOTES = re.compile(r"[«\"„“]([^«»\"„“”]{2,80})[»\"“”]
 
 
 def numbers(text: str) -> set[str]:
-    """Digit runs of a text, "120 000" read as one number; the "[eN]" labels of the code do not count."""
-    return set(re.findall(r"\d+", THOUSANDS.sub("", MARKER.sub("", text))))
+    """Numbers of a text as written: "120 000" is one number, "0,30" and "1.5" keep their decimals (a comma read as
+    a dot), so "30" is not found in "0,30"; the "[eN]" labels of the code do not count."""
+    text = THOUSANDS.sub("", MARKER.sub("", text))
+    return {n.replace(",", ".") for n in re.findall(r"\d+(?:[.,]\d+)*", text)}
 
 
 def prepare_summary(resume: Source, stored: StoredCard | None = None) -> Prepared:
@@ -66,6 +69,7 @@ class Fact:
     quotes: list                       # [{"quote", "start", "end"}], offsets in the resume text
     question: str | None = None        # risks only
     notes: list = field(default_factory=list)
+    section: str = ""
 
 
 @dataclass(frozen=True)
@@ -82,10 +86,16 @@ class SummaryResult:
     insufficient_evidence: list
     warnings: list
     model_warnings: list
+    to_check: list = field(default_factory=list)   # facts each part of which was found, but not together
 
     def report(self, fit: FitResult | None = None) -> str:
-        if fit is not None and fit.resume["digest"] != self.resume["digest"]:
-            raise ValueError("the fit result is for another resume")
+        """The summary for the recruiter. A fit result goes in only for the same resume (id and text) and, for a
+        summary prepared for a vacancy, for the same card version."""
+        if fit is not None:
+            if (fit.resume["ref"], fit.resume["digest"]) != (self.resume["ref"], self.resume["digest"]):
+                raise ValueError("the fit result is for another resume")
+            if self.card is not None and fit.card != self.card:
+                raise ValueError("the fit result is for another criteria card or another version of it")
         lines = [f"САММАРИ КАНДИДАТА — резюме {self.resume['ref']} (версия {self.resume['digest'][:16]})", ""]
         for title, facts in (("КТО", self.profile), ("СИЛЬНЫЕ СТОРОНЫ", self.strengths)):
             if facts:
@@ -96,7 +106,8 @@ class SummaryResult:
             sc = fit.scorecard
             lines.append(f"СООТВЕТСТВИЕ ВАКАНСИИ «{fit.card_title}» (карточка, версия {fit.card['version']}):")
             lines.append(f"- балл {sc.score}/100" if sc.score is not None
-                         else "- балл не выставлен: данных меньше чем на половину веса критериев")
+                         else "- балл не выставлен: резюме говорит меньше чем о половине веса критериев — "
+                              "на ручную проверку")
             labels = {c.id: c.label for c in sc.criteria}
             for name, ids in (("knock-out", sc.knocked_out), ("на ручную проверку", sc.review),
                               ("красные флаги", sc.flags)):
@@ -114,13 +125,17 @@ class SummaryResult:
             lines.append("ВОПРОСЫ НА ИНТЕРВЬЮ:")
             lines += [f"- {q}" for q in self.questions]
             lines.append("")
+        if self.to_check:
+            lines.append("ТРЕБУЕТ ПРОВЕРКИ (каждая часть есть в резюме, но не в одной цитате):")
+            lines += [line for f in self.to_check for line in _fact_lines(f)]
+            lines.append("")
         if self.insufficient_evidence:
             lines.append("ДАННЫХ НЕДОСТАТОЧНО:")
             lines += [f"- {i.get('reason') or i.get('fact_key')}" for i in self.insufficient_evidence]
             lines.append("")
         if self.dropped:
             lines.append(f"УБРАНО ПРОГРАММОЙ: {len(self.dropped)} — не нашлись в указанном месте резюме "
-                         "(компания, период, цитата или число).")
+                         "(компания, период, цитата или число) либо касались защищённых признаков.")
         if self.warnings or self.model_warnings:
             lines.append("ПРЕДУПРЕЖДЕНИЯ КАЧЕСТВА: " + "; ".join(self.model_warnings + self.warnings))
         lines += ["", "—" * 3,
@@ -175,46 +190,74 @@ def _check_structure(answer: dict, task: Task, sources: dict) -> list[str]:
     return errors
 
 
-def ground_fact(resume: Source, item: dict) -> tuple[Fact | None, list[str]]:
-    """(fact, notes) when everything of the fact is inside its element, else (None, reasons)."""
+KEPT, TO_CHECK, DROPPED = "kept", "to_check", "dropped"
+
+
+def ground_fact(resume: Source, item: dict, section: str) -> tuple[str, Fact | None, list[str]]:
+    """(KEPT, fact, notes) when everything of the fact is inside its element; (TO_CHECK, fact, notes) when, in a
+    plain text, every part is found but no single quote holds them together; (DROPPED, None, reasons) otherwise."""
+    reasons = forbidden_reasons([("text", item["text"])])
     element = resume.element(item["element"])
     if element is None:
-        return None, [f"element {item['element']!r} is not in the resume"]
+        return DROPPED, None, reasons + [f"element {item['element']!r} is not in the resume"]
     text, start, end = resume.text, element.start, element.end
-    reasons, notes, quotes = [], [], []
+    notes, quotes, anchors = [], [], 0
     for key in HARD:
         value = item.get(key)
-        if value is not None and locate_within(text, value, start, end) is None:
-            reasons.append(f"{key} {value!r} is not in {element.id}")
+        if value is not None:
+            if locate_within(text, value, start, end) is None:
+                reasons.append(f"{key} {value!r} is not in {element.id}")
+            else:
+                anchors += 1
     for quote in item["quotes"]:
         found = locate_within(text, quote, start, end)
         if found is None:
             reasons.append(f"quote {quote!r} is not in {element.id}")
         else:
             quotes.append({"quote": quote, "start": found[0], "end": found[1]})
-    if item.get("position") is not None and locate_within(text, item["position"], start, end) is None:
-        notes.append("position_not_found")
+    if item.get("position") is not None:
+        if locate_within(text, item["position"], start, end) is None:
+            notes.append("position_not_found")
+        else:
+            anchors += 1
     in_element = numbers(text[start:end])
     for n in sorted(numbers(item["text"]) - in_element):
         reasons.append(f"the number {n} is not in {element.id}")
     for name in NAME_IN_QUOTES.findall(item["text"]):
         if locate_within(text, name, start, end) is None:
             reasons.append(f"the name «{name}» is not in {element.id}")
-    if not (item.get("organization") or item.get("period") or item.get("position") or item["quotes"]):
-        reasons.append("nothing to check the fact against: give the organization, period, position or a quote")
+    if section == "risks" and not quotes:
+        reasons.append("a risk needs a quote of the resume that shows it")
+    elif not quotes and not anchors:
+        reasons.append("nothing found to check the fact against: give the organization, period, position or a "
+                       "quote as they stand in the resume")
     if reasons:
-        return None, reasons
-    return Fact(text=item["text"], element=element.id, organization=item.get("organization"),
+        return DROPPED, None, reasons
+    fact = Fact(text=item["text"], element=element.id, organization=item.get("organization"),
                 period=item.get("period"), position=item.get("position"), quotes=quotes,
-                question=item.get("question"), notes=notes), notes
+                question=item.get("question"), notes=notes, section=section)
+    if not resume.structured and not _held_by_one_quote(text, item, quotes):
+        return TO_CHECK, fact, notes + ["not_in_one_quote"]
+    return KEPT, fact, notes
+
+
+def _held_by_one_quote(text: str, item: dict, quotes: list) -> bool:
+    """In a plain text "one element" is the whole document, so the organization, the period, the figures and the
+    names of a fact must stand together in one quote; a fact with none of them needs nothing more."""
+    parts = [item[key] for key in HARD if item.get(key)] + NAME_IN_QUOTES.findall(item["text"])
+    figures = numbers(item["text"])
+    if not parts and not figures:
+        return True
+    return any(all(locate_within(text, part, q["start"], q["end"]) for part in parts)
+               and figures <= numbers(text[q["start"]:q["end"]]) for q in quotes)
 
 
 def question_problems(resume: Source, question: str) -> list[str]:
-    """A question may not bring a number or a name the resume does not have."""
+    """A question may not bring a number or a name the resume does not have, nor ask about a protected attribute."""
     problems = [f"the number {n} is not in the resume" for n in sorted(numbers(question) - numbers(resume.text))]
     problems += [f"the name «{name}» is not in the resume" for name in NAME_IN_QUOTES.findall(question)
                  if locate(resume.text, name) is None]
-    return problems
+    return problems + forbidden_reasons([("question", question)])
 
 
 def submit_summary(task: Task, sources: list[Source], raw, stored: StoredCard | None = None) -> SummaryResult:
@@ -224,7 +267,7 @@ def submit_summary(task: Task, sources: list[Source], raw, stored: StoredCard | 
     errors = _check_structure(answer, task, {"resume": resume.as_comparison()})
     if errors:
         raise Rejected("invalid_output", errors)
-    warnings, dropped, kept = [], [], {}
+    warnings, dropped, to_check, kept = [], [], [], {}
     for section, limit in LIMITS.items():
         if len(answer[section]) > limit:
             answer[section] = answer[section][:limit]
@@ -232,15 +275,15 @@ def submit_summary(task: Task, sources: list[Source], raw, stored: StoredCard | 
     for section in ("profile", "strengths", "risks"):
         kept[section] = []
         for item in answer[section]:
-            fact, notes = ground_fact(resume, item)
-            if fact is None:
+            status, fact, notes = ground_fact(resume, item, section)
+            if status == DROPPED:
                 dropped.append({"section": section, "text": item["text"], "reasons": notes})
                 continue
             if section == "risks" and fact.question and question_problems(resume, fact.question):
                 dropped.append({"section": "risks.question", "text": fact.question,
                                 "reasons": question_problems(resume, fact.question)})
                 fact = replace(fact, question=None)
-            kept[section].append(fact)
+            (to_check if status == TO_CHECK else kept[section]).append(fact)
             warnings += [f"{note}:{section}" for note in notes]
     questions = []
     for q in answer["questions"]:
@@ -254,4 +297,4 @@ def submit_summary(task: Task, sources: list[Source], raw, stored: StoredCard | 
         card=stored.ref if stored else None, profile=kept["profile"], strengths=kept["strengths"],
         risks=kept["risks"], questions=questions, dropped=dropped,
         insufficient_evidence=answer["insufficient_evidence"], warnings=warnings,
-        model_warnings=list(answer["warnings"]))
+        model_warnings=list(answer["warnings"]), to_check=to_check)

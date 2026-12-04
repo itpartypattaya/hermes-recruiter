@@ -9,6 +9,7 @@ Requirements:
 - the answer is bound to the task: the same two resumes, the task id repeated; quotes are grounded by the code.
 """
 
+import dataclasses
 import json
 import unittest
 from pathlib import Path
@@ -117,6 +118,17 @@ class PairTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(ranking_wording({"verdict": text}), [])
 
+    def test_protected_criteria_are_refused(self):
+        """Codex review 3, finding 5: a criterion "Age" proposed by the model passed in the pair comparison."""
+        for label, explanation in (("Age", "Кандидат А: сведений нет; Кандидат Б: сведений нет."),
+                                   ("Возраст", "Кандидат А: сведений нет; Кандидат Б: сведений нет."),
+                                   ("Гражданство", "Кандидат А: РФ; Кандидат Б: РФ."),
+                                   ("Опыт", "Кандидат А: шесть лет, но он моложе; Кандидат Б: старше 40.")):
+            answer = self.answer()
+            answer["criteria"][1].update(label=label, explanation=explanation)
+            with self.subTest(label=label):
+                self.assertIn("not a selection criterion", " ".join(self.refused(answer).reasons))
+
     def test_ranking_findings_are_refused(self):
         answer = self.answer()
         answer["findings"][0].update(category="requirement_gap", severity="high")
@@ -124,10 +136,20 @@ class PairTest(unittest.TestCase):
         self.assertIn("clarification and omission", reasons)
         self.assertIn("low or medium", reasons)
 
+    def test_duplicate_theme_is_refused_before_clipping(self):
+        """Codex review 3, finding 12: the whole list of criterion ids is checked before anything is clipped."""
+        answer = self.answer()
+        themes = [dict(answer["criteria"][0], criterion_id=f"t{i:02d}", weight=5) for i in range(20)]
+        answer["criteria"] = themes + [dict(themes[3])]                    # the 21st repeats the 4th
+        self.assertIn("listed twice", " ".join(self.refused(answer).reasons))
+
     def test_bound_to_the_task(self):
         self.assertIn("task_id", " ".join(self.refused(self.answer(task_id="0" * 24)).reasons))
+        # another document is the wrong task (Codex review 3, finding 9: the id is checked, not only the text)
         other_b = resume("hh/resume_full.json", "resume_b")
-        self.assertEqual(self.refused(self.answer(), [self.a, other_b]).code, "stale_task")
+        self.assertEqual(self.refused(self.answer(), [self.a, other_b]).code, "wrong_task")
+        changed_b = dataclasses.replace(self.b, text=self.b.text + "\nЕщё строка.")
+        self.assertEqual(self.refused(self.answer(), [self.a, changed_b]).code, "stale_task")
 
     def test_ungrounded_quote_is_flagged(self):
         answer = self.answer()

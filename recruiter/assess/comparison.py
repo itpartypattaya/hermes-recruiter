@@ -78,7 +78,8 @@ ROLE_LABELS = {"resume": "Резюме", "vacancy": "Вакансия", "intervi
                "interview_b": "Интервью Б"}
 SEVERITY_LABELS = {"low": "низкая", "medium": "средняя", "high": "высокая", "critical": "критичная"}
 EVIDENCE_STATUS_LABELS = {"supported": "подтверждено", "partial": "частично", "missing": "не найдено",
-                          "conflicting": "противоречиво", "insufficient": "мало данных"}
+                          "conflicting": "противоречиво", "insufficient": "мало данных",
+                          "not_mentioned": "не упомянуто"}
 
 # The report promises only what the code checks: findings are grounded in quotes; a score and a verdict are the
 # model's reading of them.
@@ -189,7 +190,8 @@ def nonempty(value) -> bool:
 
 def sanitize_summary(summary: dict) -> list[str]:
     """Clip lists and strings above the schema limits; return quality warnings. Quotes are left alone: grounding
-    checks them."""
+    checks them. Call it on a validated summary only: clipping first would hide an extra or repeated criterion
+    (Codex review 3, finding 12)."""
     warnings = []
     for field, limit in LIMITS.items():
         val = summary.get(field)
@@ -204,23 +206,20 @@ def sanitize_summary(summary: dict) -> list[str]:
             return True
         return False
 
-    def items(value):          # a wrong type here is reported by the validation, not crashed on
-        return value if isinstance(value, list) else []
-
     clipped = clip(summary, "verdict")
-    for c in items(summary.get("criteria")):
+    for c in summary.get("criteria") or []:
         if isinstance(c, dict):
             clipped = clip(c, "label") or clipped
             clipped = clip(c, "explanation") or clipped
-    for f in items(summary.get("findings")):
+    for f in summary.get("findings") or []:
         if not isinstance(f, dict):
             continue
         for key in ("title", "explanation", "recommended_question"):
             clipped = clip(f, key) or clipped
-        for ev in items(f.get("evidence")):
+        for ev in f.get("evidence") or []:
             if isinstance(ev, dict):
                 clipped = clip(ev, "absence_reason") or clipped
-    for item in items(summary.get("insufficient_evidence")):
+    for item in summary.get("insufficient_evidence") or []:
         if isinstance(item, dict):
             clipped = clip(item, "reason") or clipped
     if clipped:
@@ -255,6 +254,7 @@ def validate_summary(summary: dict, kind: str, sources: dict) -> tuple[list[str]
     if not isinstance(criteria, list):
         errors.append("criteria must be a list")
         criteria = []
+    seen = set()
     for index, criterion in enumerate(criteria):
         if not isinstance(criterion, dict):
             errors.append(f"criteria[{index}] must be an object")
@@ -267,6 +267,10 @@ def validate_summary(summary: dict, kind: str, sources: dict) -> tuple[list[str]
         cid = criterion.get("criterion_id")
         if nonempty(cid) and not KEY_RE.fullmatch(cid):
             warnings.append(f"bad_key:criteria[{index}]")      # the id is for aggregation, not fatal
+        if nonempty(cid):
+            if cid in seen:
+                errors.append(f"criteria[{index}]: criterion_id {cid!r} is listed twice")
+            seen.add(cid)
         weight, cscore = criterion.get("weight"), criterion.get("score")
         if not is_number(weight) or not 0 <= weight <= 100:
             errors.append(f"criteria[{index}].weight must be 0..100")

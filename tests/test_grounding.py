@@ -61,6 +61,19 @@ class LocateTest(unittest.TestCase):
         # a later occurrence that is a whole number is still found
         self.assertEqual(locate("было 300, стало 30", "30"), (16, 18))
 
+    def test_quote_does_not_cut_a_decimal_or_grouped_number(self):
+        """Codex review 3, finding 4: "30 %" was found inside "0,30 %"."""
+        self.assertIsNone(locate("Рост выручки 0,30 % за год.", "30 %"))
+        self.assertIsNone(locate("Бюджет 1,5 млн рублей.", "5 млн"))
+        self.assertIsNone(locate("План 30,5 млн в месяц.", "План 30"))
+        self.assertIsNone(locate("Оклад 120 000 руб.", "000 руб"))
+        self.assertIsNone(locate("Оклад 120 000 руб.", "Оклад 120"))
+        self.assertEqual(locate("Рост 0,30 %, потом 30 %.", "30 %"), (19, 23))     # the whole number later on
+        self.assertEqual(locate("Итог 2019. 30 человек в отделе.", "30 человек"), (11, 21))
+        self.assertEqual(locate("В 2019 30 менеджеров.", "30 менеджеров"), (7, 20))  # two numbers, not one
+        self.assertEqual(locate("Работает с 01 09 2019 года.", "2019 года"), (17, 26))   # a date with spaces
+        self.assertEqual(locate("Оклад 120 000 руб.", "120 000 руб"), (6, 17))
+
     def test_normalize_keeps_a_map_to_the_original(self):
         norm, origin = normalize("а  —\nб")
         self.assertEqual(norm, "а - б")

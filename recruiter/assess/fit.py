@@ -19,15 +19,18 @@ from recruiter.assess.cards import StoredCard
 from recruiter.assess.source import Source
 from recruiter.assess.task import Prepared, Task, bind, check_echo, new_task
 from recruiter.core.grounding import locate
-from recruiter.core.scorecard import STATUSES, Card, Judgement, Scorecard, score
+from recruiter.core.scorecard import STATUSES, Card, Judgement, Scorecard, forbidden_reasons, related, score
 
 PROMPT = "fit.txt"
 MAX_QUOTES = 8
 
 KIND_LABELS = {"knockout": "knock-out", "required": "обязательный", "preferred": "желательный",
                "red_flag": "красный флаг"}
-REVIEW_LABELS = {"no_quote": "модель заявила подтверждение или противоречие, но её цитата не найдена в резюме",
-                 "unclear": "knock-out не выполнен явно и не провален явно"}
+REVIEW_LABELS = {"no_quote": "модель сослалась на резюме, но не все её цитаты найдены в нём",
+                 "unclear": "knock-out не выполнен явно и не провален явно",
+                 "scattered": "основание отказа собрано из разных мест резюме",
+                 "unrelated": "цитаты не говорят о самом критерии",
+                 "free_criterion": "у knock-out нет профессионального основания — отказ только решением человека"}
 REPORT_CLAIM = ("Инструмент скрининга: балл, покрытие и knock-out считает программа по статусам критериев и "
                 "найденным в резюме цитатам; объяснения и находки — модели. Решение всегда за рекрутером.")
 
@@ -96,6 +99,7 @@ def validate_fit(answer: dict, task: Task, card: Card, sources: dict) -> tuple[l
     missing = [cid for cid in card.ids if cid not in seen]
     if missing:
         errors.append(f"criteria missing from the answer: {missing}; judge every criterion of the card")
+    errors += forbidden_reasons(_model_text(answer))
     e, warnings = C.check_findings(answer.get("findings"), "fit", sources)
     errors += e
     e, w = C.check_insufficient(answer.get("insufficient_evidence"), sources)
@@ -105,6 +109,19 @@ def validate_fit(answer: dict, task: Task, card: Card, sources: dict) -> tuple[l
         if not isinstance(item, str):
             errors.append(f"warnings[{index}] must be a string")
     return errors, warnings
+
+
+def _model_text(answer: dict) -> list[tuple[str, object]]:
+    """What the model wrote in its own words (not the quotes of the resume)."""
+    places = [("verdict", answer.get("verdict"))]
+    for index, item in enumerate(answer.get("criteria") if isinstance(answer.get("criteria"), list) else []):
+        if isinstance(item, dict):
+            places.append((f"criteria[{index}].explanation", item.get("explanation")))
+    for index, item in enumerate(answer.get("findings") if isinstance(answer.get("findings"), list) else []):
+        if isinstance(item, dict):
+            places += [(f"findings[{index}].{key}", item.get(key))
+                       for key in ("title", "explanation", "recommended_question")]
+    return places
 
 
 @dataclass(frozen=True)
@@ -137,8 +154,8 @@ class FitResult:
         elif sc.coverage is None:
             lines.append("Балл не считается: в карточке нет критериев с весом.")
         else:
-            lines.append(f"Балл не выставлен: данных хватает меньше чем на половину веса критериев "
-                         f"({round(100 * sc.coverage)} %).")
+            lines.append(f"Балл не выставлен: резюме говорит меньше чем о половине веса критериев "
+                         f"({round(100 * sc.coverage)} %) — кандидат на ручную проверку.")
         by_id = {c.id: c for c in sc.criteria}
         if sc.knocked_out:
             lines.append("KNOCK-OUT: " + "; ".join(f"«{by_id[i].label}»" for i in sc.knocked_out)
@@ -175,11 +192,10 @@ def submit_fit(task: Task, stored: StoredCard, sources: list[Source], raw) -> Fi
     by_role = bind(task, "fit", sources, stored.ref)
     cmp_sources = {role: s.as_comparison() for role, s in by_role.items()}
     answer = C.parse_response(raw)
-    warnings = C.sanitize_summary(answer)
-    errors, w = validate_fit(answer, task, stored.card, cmp_sources)
+    errors, warnings = validate_fit(answer, task, stored.card, cmp_sources)    # the whole answer, before clipping
     if errors:
         raise Rejected("invalid_output", errors)
-    warnings += w
+    warnings += C.sanitize_summary(answer)
     if answer.get("score") is not None:
         warnings.append("model_score_ignored")
     resume = by_role["resume"]
@@ -191,7 +207,11 @@ def submit_fit(task: Task, stored: StoredCard, sources: list[Source], raw) -> Fi
             quotes.append({"quote": quote, "start": found[0] if found else None, "end": found[1] if found else None})
             if found is None:
                 warnings.append(f"ungrounded_criterion_quote:{cid}")
-        judgements[cid] = Judgement(item["evidence_status"], any(q["start"] is not None for q in quotes))
+        hits = [q for q in quotes if q["start"] is not None]
+        places = {getattr(resume.element_at(q["start"]), "id", None) for q in hits}
+        one_place = len(places) <= 1 if resume.structured else len(hits) <= 1
+        judgements[cid] = Judgement(item["evidence_status"], len(quotes), len(hits), one_place,
+                                    related(stored.card.criterion(cid), [q["quote"] for q in hits]))
         details[cid] = {"explanation": item["explanation"], "quotes": quotes}
     warnings += C.ground_summary(answer, cmp_sources)
     return FitResult(
