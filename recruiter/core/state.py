@@ -13,7 +13,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     1: (
@@ -57,6 +57,12 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
             created_at  REAL NOT NULL,
             PRIMARY KEY (employer, id)
         )""",
+    ),
+    3: (
+        # The hh manager a draft was made by: two managers of one employer share `employer`, and a draft must be
+        # sent by the one who made it. Drafts of schema 2 get '' and no longer match their digest (which now
+        # seals the manager too), so they are refused; they live 10 minutes anyway.
+        "ALTER TABLE drafts ADD COLUMN manager TEXT NOT NULL DEFAULT ''",
     ),
 }
 
@@ -109,13 +115,14 @@ class State:
     #                        └──no clear answer from hh──▶ unknown (may have gone through; a retry is safe)
 
     def insert_draft(self, draft_id: str, kind: str, session: str, payload: dict, digest: str,
-                     created_at: float, preview: dict | None = None, employer: str = "") -> None:
-        """preview: what the human is shown (names, stages); not part of the digest, not repeated by confirm."""
+                     created_at: float, preview: dict | None = None, employer: str = "", manager: str = "") -> None:
+        """preview: what the human is shown (names, stages); sealed by the digest with the rest
+        (core.confirm.seal), not repeated by confirm."""
         self._db.execute(
-            "INSERT INTO drafts (id, kind, session, employer, payload, digest, created_at, preview) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            (draft_id, kind, session, employer, json.dumps(payload, ensure_ascii=False, sort_keys=True), digest,
-             created_at, json.dumps(preview or {}, ensure_ascii=False, sort_keys=True)))
+            "INSERT INTO drafts (id, kind, session, employer, manager, payload, digest, created_at, preview) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (draft_id, kind, session, employer, manager, json.dumps(payload, ensure_ascii=False, sort_keys=True),
+             digest, created_at, json.dumps(preview or {}, ensure_ascii=False, sort_keys=True)))
 
     def get_draft(self, draft_id: str) -> sqlite3.Row | None:
         return self._db.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone()
