@@ -295,7 +295,8 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         """Prepare the paid publication of an hh vacancy draft. Sends nothing. The preview shows the vacancy, the
         account, the publication type, what is left of the quota and the duplicates hh found; show it to the human.
         A draft published from here already returns its vacancy ids. retry_unknown: only when an earlier attempt got
-        no clear answer and the human checked hh and said it was not published."""
+        no clear answer and the human checked hh and said it was not published; not sooner than two minutes after
+        that attempt (the refusal names the time)."""
         channel = telegram_for(ctx, confirm_clients, telegram)
         return await explained(service.vacancy.publish_draft(hh_draft_id, retry_unknown,
                                                              unfit=channel.unfit if channel else None))

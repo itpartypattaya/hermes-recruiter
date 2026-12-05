@@ -28,7 +28,8 @@ Requirements (plan v0.4, design agreed with Codex on 05.12):
   decides; while a request may still be running, not even that. The refusal shows what is known — is the draft
   still on hh, which vacancies with this name the manager signed in and the one hh gives it to got since the attempt
   (all pages, up to a limit) — and says an empty list proves nothing. A retry after unknown is a new draft made with
-  retry_unknown, whose preview (it fits Hermes's approval screens) says the earlier attempt may have published the
+  retry_unknown — only two minutes after the outcome became unknown (a timed-out or cancelled request may still
+  reach hh) — whose preview (it fits Hermes's approval screens) says the earlier attempt may have published the
   vacancy and shows the evidence; the evidence is read again after the approval. Published and unknown rows are
   never cleaned away.
   Acceptance: a lost answer to the publication and a restart → exactly 1 POST publish, the status unknown, the
@@ -53,6 +54,7 @@ from recruiter.core.confirm import ConfirmError
 from recruiter.core.state import State
 from recruiter.hermes import display
 from recruiter.service import RecruiterService, Refused
+from recruiter.vacancy.publish import when
 from tests._fakehh import FakeHH, FakeSession, fixture, install
 
 SETTINGS = {"HH_CLIENT_ID": "cid", "HH_CLIENT_SECRET": "csecret", "HH_USER_AGENT": "test-agent/1.0 (dev@example.com)",
@@ -571,6 +573,7 @@ class Publish(Base):
             self.confirm(d)
         moderated = self.hh.new_vacancies[:]
         self.hh.new_vacancies.clear()                    # not shown yet
+        self.clock.now += 120
         retry = self.draft(retry_unknown=True)
 
         async def human(draft, preview):
@@ -586,6 +589,7 @@ class Publish(Base):
             self.confirm(d)
         same = dict(self.hh.new_vacancies[0])
         self.hh.new_vacancies += [dict(same, id=str(9000310 + i)) for i in range(2)]     # three seen
+        self.clock.now += 120
         retry = self.draft(retry_unknown=True)
         self.assertIn("Сейчас: черновик на месте; новых вакансий: 3.", retry["preview"])
         self.assertEqual(sorted(retry["evidence_vacancy_ids"]), ["9000301", "9000310", "9000311"])
@@ -595,6 +599,24 @@ class Publish(Base):
             self.hh.new_vacancies.append(dict(same, id="9000312"))     # a fourth one: the short line stays the same
             return True
         self.refused(self.vac.publish_confirm(retry["draft_id"], DRAFT, human), "evidence")
+        self.assertEqual(len(self.hh.publish_writes()), 1)
+
+    def test_a_retry_waits_until_the_lost_request_cannot_still_reach_hh(self):
+        """A timeout or a cancelled call does not stop a request hh may be doing already (in Hermes it goes on in a
+        thread for up to a minute): a retry is drafted only two minutes after the outcome became unknown, so the
+        evidence it shows is read after that request is over. The refusal says when."""
+        d = self.draft()
+        self.hh.lose.add(("POST", f"/vacancies/drafts/{DRAFT}/publish"))
+        with self.assertRaises(Refused):
+            self.confirm(d)
+        lost_at, rows = self.clock.now, self.draft_rows()
+        for wait in (0, 119):
+            self.clock.now = lost_at + wait
+            self.refused(self.vac.publish_draft(DRAFT, retry_unknown=True), "may still be reaching hh",
+                         f"after {when(lost_at + 120)}")
+        self.assertEqual(self.draft_rows(), rows)
+        self.clock.now = lost_at + 120
+        self.assertTrue(self.draft(retry_unknown=True)["preview"].startswith("ПОВТОР"))
         self.assertEqual(len(self.hh.publish_writes()), 1)
 
     def test_while_the_request_may_still_be_running_not_even_a_retry_goes(self):
@@ -613,6 +635,7 @@ class Publish(Base):
         with self.assertRaises(Refused):
             self.confirm(d)
         self.hh.new_vacancies.clear()
+        self.clock.now += 120
         retry = self.draft(retry_unknown=True)
         self.assertTrue(retry["preview"].startswith("ПОВТОР"))
         self.assertIn("Сейчас: черновик на месте; новых вакансий не видно.", retry["preview"])
@@ -634,6 +657,7 @@ class Publish(Base):
         self.hh.lose.add(("POST", f"/vacancies/drafts/{DRAFT}/publish"))
         with self.assertRaises(Refused):
             self.confirm(d)
+        self.clock.now += 120
         first, second = self.draft(retry_unknown=True), self.draft(retry_unknown=True)
         self.hh.lose.add(("POST", f"/vacancies/drafts/{DRAFT}/publish"))
         with self.assertRaises(Refused):
@@ -816,6 +840,7 @@ class Publish(Base):
         self.hh.lose.add(("POST", f"/vacancies/drafts/{DRAFT}/publish"))
         with self.assertRaises(Refused):
             self.confirm(d)
+        self.clock.now += 120
         first, second = self.draft(retry_unknown=True), self.draft(retry_unknown=True)
         self.slow_posts()
 

@@ -37,6 +37,7 @@ description: Write a vacancy from the user's brief, check it, save it as a draft
   this very preview, and never on behalf of «the usual» settings.
 - If the result says the outcome is **unknown**, do not retry. Show the evidence it gives and ask the user to look at
   the vacancies in the hh account. Only if they say it was not published, make a new draft with
-  `retry_unknown: true`; its preview warns them once more.
+  `retry_unknown: true` — not sooner than two minutes after the unclear attempt (the refusal names the time); its
+  preview warns them once more.
 - A draft with a schedule or an automatic publication is left alone: the user changes it in the hh account.
 - Vacancy writes are off until the user sets `RECRUITER_HH_VACANCY_WRITES=1`; the check works without it.

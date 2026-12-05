@@ -404,6 +404,13 @@ def sending_refusal(draft_id: str, sent_at: float, wait_s: int) -> str:
             f"is sent meanwhile. Call hh_vacancy_publish_draft again after {when(sent_at + wait_s)} to see the outcome.")
 
 
+def retry_wait_refusal(draft_id: str, unknown_at: float, wait_s: int) -> str:
+    return (f"The attempt to publish draft {draft_id} got no clear answer on {when(unknown_at)}, and its request may "
+            f"still be reaching hh: a retry is drafted only after {when(unknown_at + wait_s)}, so the evidence it shows "
+            "is read after that request is over. Nothing was sent; call hh_vacancy_publish_draft with retry_unknown "
+            "again then.")
+
+
 def retry_warning(attempt_at: float, ev: dict) -> list[str]:
     return [f"ПОВТОР, возможна 2-я платная: попытка {datetime.fromtimestamp(attempt_at, MSK):%d.%m %H:%M} МСК",
             evidence_ru(ev)]

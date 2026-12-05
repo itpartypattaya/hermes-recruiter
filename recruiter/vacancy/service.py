@@ -29,6 +29,9 @@ from recruiter.vacancy import publish as P
 from recruiter.vacancy.check import check
 
 STALE_S = 600          # a request to hh ends well within this (60 s timeout, a token refresh, Hermes's own wait)
+# A timeout or a cancelled call does not stop a request hh may be doing already: in Hermes it goes on in a thread for
+# its whole timeout. A retry after an unknown outcome waits this long, so its evidence is read after that request.
+RETRY_WAIT_S = 2 * hh.REQUEST_TIMEOUT_S
 EVIDENCE_PAGES = 4     # pages of 50 active vacancies looked at for the evidence
 
 
@@ -179,6 +182,8 @@ class VacancyService:
         if row is not None and row["status"] in ("unknown", "sending"):
             if not retry_unknown:
                 raise Refused(P.unknown_refusal(hid, row["updated_at"], await self._evidence(account, row)))
+            if row["status"] == "unknown" and self.svc._clock() < row["updated_at"] + RETRY_WAIT_S:
+                raise Refused(P.retry_wait_refusal(hid, row["updated_at"], RETRY_WAIT_S))
             after = row["attempt"]
         elif retry_unknown:
             raise Refused(f"retry_unknown is only for a publication whose outcome is unknown; draft {hid} has none. "

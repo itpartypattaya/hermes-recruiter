@@ -103,7 +103,8 @@ may still be running, not even then). The MCP server and the Hermes plugin keep 
 machines: between them only hh's own duplicates, shown in every preview, warn of a publication. The refusal shows
 what is known: whether the draft is still in hh and which vacancies with its name you got since the attempt (a new
 one may show up only after hh's moderation). If you checked hh and it was not published, a retry is a new draft
-made with `retry_unknown`, whose preview warns you first. A draft published from here returns its vacancy ids
+made with `retry_unknown`, not sooner than two minutes after the attempt went unclear (its request may still
+reach hh), whose preview warns you first. A draft published from here returns its vacancy ids
 instead of being published again.
 
 In Hermes the save preview (it holds the whole description) does not fit the approval card, so the plugin posts it

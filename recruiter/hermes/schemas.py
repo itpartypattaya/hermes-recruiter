@@ -126,7 +126,7 @@ HH_VACANCY_PUBLISH_DRAFT = _tool(
     "the account, the publication type, what is left of the quota and the duplicates hh found: show it to the "
     "person as it is. A draft published from here already returns its vacancy ids. An earlier attempt with no clear "
     "answer blocks it and the answer shows what is known; retry_unknown only after the person checked hh and said "
-    "it was not published.",
+    "it was not published, and not sooner than two minutes after that attempt.",
     {"hh_draft_id": _HH_DRAFT, "retry_unknown": {"type": "boolean"}}, ("hh_draft_id",))
 
 HH_VACANCY_PUBLISH_CONFIRM = _tool(

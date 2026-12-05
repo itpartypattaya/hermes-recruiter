@@ -29,7 +29,8 @@
   using the data folder publishes an unknown draft again until a person decides. The refusal shows the evidence: is
   the draft still on hh; the active vacancies with its name of the manager signed in and of the one hh gives it to,
   created since the attempt (up to 4 pages of 50; an empty list proves nothing). A retry is a new draft with
-  `retry_unknown`, whose preview warns of a second paid vacancy; its evidence is read again after the approval, and
+  `retry_unknown`, drafted only two minutes after the outcome became unknown (a timed-out or cancelled request may
+  still reach hh; in Hermes it goes on in a thread for up to a minute), whose preview warns of a second paid vacancy; its evidence is read again after the approval, and
   it goes only while the attempt it was shown is still the last one. Published and unknown rows are never cleaned
   away. The journal covers one data folder: the MCP server and the Hermes plugin (often on other machines) keep
   their own, and between them only hh's own answers — the duplicates in the preview — warn of a publication.
