@@ -102,6 +102,12 @@ optional_env:
     secret: true
   - name: RECRUITER_CV_DIRS
     description: "Optional: more folders the resume-file tools may read, separated by ':' (';' on Windows). Without it they read only files sent in a chat and the plugin's own inbox folder."
+  - name: APIFY_TOKEN
+    description: "Optional: your Apify API token (console.apify.com → Settings → API & Integrations) for the market from Avito, rabota.ru, LinkedIn and Indeed. Apify's Free plan: $5 a month, no card."
+    url: https://console.apify.com/settings/integrations
+    secret: true
+  - name: RECRUITER_APIFY_MAX_USD
+    description: "Optional: the most one Apify run may cost, in dollars (default 0.25)."
 oauth:
   - id: hh
     authorize_url: https://hh.ru/oauth/authorize

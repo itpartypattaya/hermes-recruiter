@@ -135,7 +135,7 @@ response twice covers one data folder and 180 days.
 | `recruiter_score_queue` → `recruiter_fit_prepare` with `negotiation_id` → `recruiter_submit` | score the responses to a vacancy not yet scored under its card |
 | `recruiter_matrix`, `recruiter_shortlist` | the candidates × criteria table and a shortlist as Markdown or a PDF/DOCX in your brand |
 | `recruiter_cv_prepare` → `recruiter_cv_submit`, `recruiter_cv_clean` | a client version of a resume (hh or a PDF/DOCX/TXT file) as PDF or DOCX in your brand |
-| `recruiter_market` | the market for a role: similar vacancies on hh.ru and «Работа России», pay ranges computed by the program, who hires most |
+| `recruiter_market` | the market for a role: similar vacancies on hh.ru and «Работа России» (with your Apify token also Avito Rabota, rabota.ru, LinkedIn, Indeed), pay ranges computed by the program, who hires most |
 | `recruiter_verify_companies` | the employers of a resume in the Russian company register (DaData, your key): a reference, not a verdict |
 | `recruiter_reference_consent`, `recruiter_reference_request`, `recruiter_reference_note`, `recruiter_references`, `recruiter_reference_delete` | references from people the candidate agreed to have asked: the consent recorded first, the letter sent by you |
 | `sj_vacancies`, `sj_responses`, `sj_resume` | SuperJob, **experimental and read-only**: built from SuperJob's API docs, not checked on a live account ([docs/setup/superjob.md](docs/setup/superjob.md)). **SuperJob's employer API is paid** (SuperJob's own docs; the price is in its price list, ask SuperJob): without paid access these tools cannot read your vacancies and responses |
@@ -144,6 +144,12 @@ The table lists the MCP tools. The Hermes plugin has the same hh, market, compan
 `recruiter_cv_clean`; there the assessment runs on Hermes's model under other names — `recruiter_card_draft`, `recruiter_fit`, `recruiter_compare`,
 `recruiter_summary`, `recruiter_score_responses` (a few responses per call), and `recruiter_client_cv` for client
 versions. SuperJob is MCP-only. The full list is in [plugin.yaml](plugin.yaml).
+
+**Other boards (optional).** With your own Apify token, `recruiter_market` also reads Avito Rabota, rabota.ru, and
+LinkedIn and Indeed for roles abroad ([docs/setup/apify.md](docs/setup/apify.md), Russian). Apify's Free plan gives
+$5 of credit a month without a card; when it runs out, Apify stops until the next month instead of charging you. At
+$2–3 per 1,000 results that is about 1,700–2,500 vacancies a month. Each run has a dollar cap. The Avito source has
+not returned listings in a live test yet.
 
 The repository also ships agent skills for MCP clients (setup, client CV, market, vacancy, company check and a
 TenHunter assistant that makes no network calls): `hermes-recruiter skills install` copies them into
@@ -305,6 +311,7 @@ usage reports and no update checks.
 | `api.hh.ru` | every tool that works with hh data: reading and writing, assessment and client versions of hh resumes, the company check by resume id, `recruiter_market`, `recruiter_doctor`; the CLI's `watch` and `etalon` | your requests to hh. In Hermes they go through Hermes, which attaches your sign-in | both |
 | `hh.ru` sign-in page, `api.hh.ru` token endpoint | sign-in and token refresh | your app's id to the sign-in page; the app secret with the sign-in code, later with the refresh token, to the token endpoint. In Hermes, Hermes does all of this itself | both |
 | `opendata.trudvsem.ru` («Работа России» open data) | `recruiter_market` | the search text and the region; no key | both |
+| `api.apify.com` (only with your `APIFY_TOKEN`) | `recruiter_market` for Avito Rabota, rabota.ru, LinkedIn, Indeed | the search text, the region and the board, with your token; each run capped in dollars | both |
 | `suggestions.dadata.ru` | `recruiter_verify_companies`, only with `RECRUITER_DADATA_KEY` set | employer names or tax ids (INN, OGRN) from the resume, with your key. Lines that look like a person's name are left out by a heuristic, which can miss; a tax id is sent as given | both |
 | the model | assessment, summaries, card drafts, client versions | the resume without hh's name, contact, photo, age, sex and citizenship fields (free text goes as written), the vacancy text, the criteria card, your house rules. Hermes: through Hermes's own model call. MCP: the server calls no model, your client's model does the work | both |
 | the chat you work in, through Hermes's gateway | a batch, or a vacancy draft to save | the whole preview (recipients and text, or the description), posted before you approve | Hermes |
@@ -328,7 +335,7 @@ lazy: old rows and files go the next time the plugin works with that table or fo
 | hh sign-in | Hermes: Hermes's own credential store; the plugin never reads it. MCP: `hh_tokens.json`, written atomically and rotated under a lock (`hh_tokens.json.lock` stays; a process killed mid-write may leave a `.tmp` copy) | as hh sets it (the access token lives about two weeks) |
 | SuperJob sign-in | MCP: `sj_tokens.json` and its lock | as SuperJob sets it |
 | The token watch state | MCP: `cache/hh-token-watch-state.json` | updated by each `watch` |
-| Drafts, approved or not: the text, the recipient, the preview (it names the candidate), the outcome | `state.sqlite` (with its `-wal`/`-shm` files) | not deleted by the plugin yet. Do not delete the file to clean up: it also holds the journals that stop a second send or publication |
+| Drafts, approved or not: the text, the recipient, the preview (it names the candidate), the outcome | `state.sqlite` (with its `-wal`/`-shm` files) | a draft with a known outcome is deleted after 30 days; one whose outcome is unknown, or that is stuck mid-confirmation, is kept until checked. Do not delete the file to clean up: it also holds the journals that stop a second send or publication |
 | The batch journal | `state.sqlite` | 180 days after a row last changed |
 | Vacancy publications | `state.sqlite` | a refused one 180 days; a published or unclear one is kept, as it blocks a second publication |
 | Criteria cards and their versions; assessment tasks (a digest of the resume, not its text); client-version tasks (the file path and the lines you asked to hide) | `state.sqlite` | kept |

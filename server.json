@@ -85,6 +85,17 @@
           "isRequired": false
         },
         {
+          "name": "APIFY_TOKEN",
+          "description": "Optional: your Apify API token, for the market from Avito, rabota.ru, LinkedIn and Indeed.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "RECRUITER_APIFY_MAX_USD",
+          "description": "Optional: the most one Apify run may cost, in dollars (default 0.25).",
+          "isRequired": false
+        },
+        {
           "name": "RECRUITER_SJ_CLIENT_ID",
           "description": "Optional, experimental: ID of your SuperJob API app (employer API access is paid).",
           "isRequired": false
