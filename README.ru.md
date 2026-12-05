@@ -281,8 +281,8 @@ hermes-recruiter etalon run --vacancy <id>        # ключ — в RECRUITER_ET
 hermes-recruiter etalon report --vacancy <id>
 ```
 
-Рассуждающие модели OpenAI не принимают temperature 0, пока рассуждение включено: добавьте к `sample`
-`--reasoning-effort none`.
+Рассуждающие модели OpenAI не принимают temperature 0, пока рассуждение включено: если модель это поддерживает,
+добавьте к `sample` `--reasoning-effort none`. С другим уровнем прогон не задаёт temperature, и отчёт это пишет.
 
 `sample` фиксирует план до первого ответа модели: выборку, карточку, модель, порог балла для отсева и пороги зачёта
 (полнота по позванным ≥ 90 %, отсечение отказанных ≥ 40 %, knock-out — не больше 5 % позванных; все сразу); `run`

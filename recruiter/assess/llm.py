@@ -33,9 +33,15 @@ def check_base_url(base_url: str) -> str:
     return base_url.strip().rstrip("/")
 
 
+def fixed_temperature(reasoning_effort: str | None) -> bool:
+    """Whether a request goes with temperature 0: always, unless a reasoning effort other than `none` is named."""
+    return not reasoning_effort or reasoning_effort == "none"
+
+
 class ChatModel:
     """`async with ChatModel(...) as generate: text = await generate(messages)` — temperature 0. A reasoning effort,
-    when named, goes with every request: OpenAI's reasoning models take temperature 0 only with reasoning `none`."""
+    when named, goes with every request: OpenAI's reasoning models take temperature 0 only with reasoning `none`, so
+    with any other effort no temperature is sent and the model's own applies."""
 
     def __init__(self, base_url: str, model: str, api_key: str, timeout: float = TIMEOUT_S, session_factory=None,
                  reasoning_effort: str | None = None):
@@ -59,7 +65,9 @@ class ChatModel:
     async def __call__(self, messages: list[dict]) -> str:
         """The reply text. Errors name the status and the provider's error code only: an error body may echo the
         request — the resume — or the key. A redirect is an error too: the request is not sent on to another address."""
-        body = {"model": self.model, "messages": messages, "temperature": 0}
+        body = {"model": self.model, "messages": messages}
+        if fixed_temperature(self.reasoning_effort):
+            body["temperature"] = 0
         if self.reasoning_effort:
             body["reasoning_effort"] = self.reasoning_effort
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}

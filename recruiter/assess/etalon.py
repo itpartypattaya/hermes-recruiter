@@ -25,6 +25,8 @@ import math
 import random
 from dataclasses import dataclass
 
+from recruiter.assess.llm import fixed_temperature
+
 INVITED = ("phone_interview", "consider", "assessment", "interview", "offer", "hired")
 REJECTED = ("discard_by_employer",)
 LABELS = ("invited", "rejected")
@@ -191,13 +193,21 @@ ROWS = (("recall", "Полнота по «звать»", "≥", "100 %"), ("cut"
         ("knockout", "Knock-out у позванных", "≤", "0 %"))
 
 
+def _sampling(model: dict) -> str:
+    effort = model.get("reasoning_effort")
+    if not effort:
+        return "temperature 0"
+    return (f"reasoning `{effort}`, temperature 0" if fixed_temperature(effort) else
+            f"reasoning `{effort}`, temperature модели (с рассуждением OpenAI не принимает temperature)")
+
+
 def report(manifest: dict, outcome: dict) -> str:
     """Markdown: counts and rates only."""
     main, t = outcome["main"], manifest["thresholds"]
     inv, rej = main["counts"]["invited"], main["counts"]["rejected"]
     pop = manifest["population"]
     lines = [f"# Эталон отбора: вакансия {manifest['vacancy']}", "",
-             f"- Модель: `{manifest['model']['name']}` ({manifest['model']['host']}), temperature 0",
+             f"- Модель: `{manifest['model']['name']}` ({manifest['model']['host']}), {_sampling(manifest['model'])}",
              f"- Карточка критериев: версия {manifest['card']['version']}, отпечаток `{manifest['card']['digest'][:12]}`"
              " — правки после фиксации выборки код не пускает",
              f"- Выборка: до {manifest['per_class']} на класс, seed {manifest['seed']}; в воронке позвано "

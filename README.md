@@ -286,7 +286,8 @@ hermes-recruiter etalon run --vacancy <id>        # key in RECRUITER_ETALON_API_
 hermes-recruiter etalon report --vacancy <id>
 ```
 
-OpenAI's reasoning models refuse temperature 0 unless reasoning is off: add `--reasoning-effort none` to `sample`.
+OpenAI's reasoning models refuse temperature 0 unless reasoning is off: for a model that supports it, add
+`--reasoning-effort none` to `sample`. With any other effort the run sends no temperature, and the report says so.
 
 `sample` fixes the plan before the model answers anything: the responses, the criteria card, the model, the score
 below which the plugin would drop someone, and the thresholds (recall on the invited ≥ 90 %, rejected dropped ≥ 40 %,

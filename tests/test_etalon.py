@@ -511,6 +511,22 @@ class Measure(unittest.TestCase):
         self.assertIn("отказы после звонка", text)                       # no history: the caveat is said
         self.assertIn("зачёт не меняют", text)
 
+    def test_the_report_names_the_reasoning_effort_and_whether_temperature_was_fixed(self):
+        sample = self.sample(2, 2)
+        results = {**self.rows("i", (2, self.KEPT)), **self.rows("r", (2, self.LOW))}
+        base = {"vacancy": VACANCY, "card": {"version": 3, "digest": "abcdef0123456789"}, "per_class": 40, "seed": 1,
+                "population": {"invited": 2, "rejected": 2, "truncated": False},
+                "classes": {"invited": ["phone_interview"], "rejected": ["discard_by_employer"]},
+                "history": "not_used", "relabeled": 0, "cut_score": 50, "grid": [30, 70],
+                "thresholds": self.T, "sample": sample}
+        def line(effort):
+            m = {**base, "model": {"name": MODEL, "host": "llm.example.com", "reasoning_effort": effort}}
+            return next(x for x in E.report(m, E.evaluate(m, results)).splitlines() if x.startswith("- Модель:"))
+        self.assertIn("reasoning `none`, temperature 0", line("none"))
+        self.assertIn("reasoning `medium`", line("medium"))
+        self.assertNotIn("temperature 0", line("medium"))               # reasoning on: no temperature was sent
+        self.assertTrue(line(None).endswith("temperature 0"))           # an old manifest: as before
+
 
 class SameText(Base):
     def test_a_fit_by_resume_gives_the_model_the_same_text_as_a_fit_by_response(self):
@@ -588,6 +604,18 @@ class Model(unittest.TestCase):
                 await model([{"role": "user", "content": "два"}])
         asyncio.run(go())
         self.assertEqual([(b["temperature"], b["reasoning_effort"]) for _, b, _, _ in http.posts], [(0, "none")] * 2)
+
+    def test_a_reasoning_effort_other_than_none_goes_without_temperature(self):
+        # OpenAI's reasoning models answer 400 to a temperature with reasoning on: only `none` takes temperature 0
+        http = FakeHttp(body={"choices": [{"message": {"content": "{\"ok\": true}"}}]})
+
+        async def go():
+            async with ChatModel(BASE, MODEL, self.KEY, session_factory=http, reasoning_effort="medium") as model:
+                await model([{"role": "user", "content": "раз"}])
+        asyncio.run(go())
+        body = http.posts[0][1]
+        self.assertEqual(body["reasoning_effort"], "medium")
+        self.assertNotIn("temperature", body)
 
     def test_a_redirect_is_an_error(self):
         http = FakeHttp(status=307, body="")

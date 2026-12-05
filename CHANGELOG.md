@@ -32,12 +32,13 @@
 ### Fixes from the first live etalon run
 
 - hh lists responses at most 50 a page: a larger `per_page` is a 400 `bad_argument`. The plugin asked for 100, so on
-  live hh the assessment queue (`recruiter_score_responses`) and `etalon` stopped on the first page. All response
-  lists now ask for 50.
+  live hh the assessment queue (`recruiter_score_responses`) and `etalon` stopped on the first page. Both walks now
+  read 50 a page, and a page size asked through MCP or Hermes is capped at 50.
 - A fit finding needs one piece of evidence per source role, as the prompts ask, not two: every live fit went to the
   model twice. A pair still needs one per side.
 - `etalon sample --reasoning-effort LEVEL`: the effort is fixed in the manifest with the model and sent with every
-  request. OpenAI's reasoning models answer 400 to the run's temperature 0 unless the effort is `none`.
+  request. OpenAI's reasoning models answer 400 to temperature 0 unless the effort is `none`, so with any other effort
+  the run sends no temperature and the report says so. The report names the effort.
 
 ### Stage batches and checks by hand (v0.3.1)
 
