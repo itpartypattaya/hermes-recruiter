@@ -8,9 +8,12 @@ client-ready resume in your agency's brand, and drafts the messages. Anything a 
 It is for agency recruiters, freelance recruiters and in-house HR who already live in the hh.ru employer account
 and want an agent to do the reading and the paperwork, not the deciding.
 
-> **Status: pre-release 0.1.0a1.** Tested against a fake hh.ru built from hh's own OpenAPI specification. Reading
+> **Status: pre-release 0.1.0a2.** Tested against a fake hh.ru built from hh's own OpenAPI specification. Reading
 > and vacancy drafts were also tried through the MCP server on a live hh account; messages, stage changes and the
 > Hermes plugin have been tested against the fake only. SuperJob support is experimental and read-only.
+> **The scores do not yet match a recruiter's decisions.** On three real vacancies (`etalon`, below) the plugin kept
+> nearly everyone the recruiter invited, but also nearly everyone the recruiter rejected. Use the scores and quotes
+> to read faster, not to drop people.
 > Русская версия — [README.ru.md](README.ru.md).
 
 ![A one-minute demo: the responses to a vacancy, scoring with quotes, the shortlist, a draft reply and the approval](docs/demo/demo.gif)

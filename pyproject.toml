@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hermes-recruiter"
-version = "0.1.0a1"
+version = "0.1.0a2"
 description = "Recruiter toolkit for AI agents: hh.ru vacancies, responses and resumes over MCP; messages to candidates and stage changes only after a human confirms."
 readme = "README.md"
 license = "MIT"

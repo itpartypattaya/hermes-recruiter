@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.1.0a2 — 2026-12-06
+
+The second pre-release and the first from the public repository; not on PyPI. Since 0.1.0a1: stage changes in
+batches and checks by hand (v0.3.1), the README for a public listing and the MCP registry files, SuperJob by its
+official documentation, the market from other boards through Apify (v0.4.1), fixes from the first live etalon run and
+housekeeping. The first live etalon, on three real vacancies, did not pass: the scores did not separate the people a
+recruiter invited from those the recruiter rejected (recall 83–100 %, rejected dropped 0–14 % against 90 % and 40 %).
+
 ### README and the catalog disclosures
 
 - README.md and README.ru.md rewritten for a public listing: who the toolkit is for, the two shells side by side, the
