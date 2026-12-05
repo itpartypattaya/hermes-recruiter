@@ -181,7 +181,8 @@ class VacancyService:
             raise Refused(P.sending_refusal(hid, row["updated_at"], STALE_S))
         if row is not None and row["status"] in ("unknown", "sending"):
             if not retry_unknown:
-                raise Refused(P.unknown_refusal(hid, row["updated_at"], await self._evidence(account, row)))
+                raise Refused(P.unknown_refusal(hid, row["created_at"], await self._evidence(account, row),
+                                                json.loads(row["vacancy_ids"] or "[]")))
             if row["status"] == "unknown" and self.svc._clock() < row["updated_at"] + RETRY_WAIT_S:
                 raise Refused(P.retry_wait_refusal(hid, row["updated_at"], RETRY_WAIT_S))
             after = row["attempt"]
@@ -248,11 +249,13 @@ class VacancyService:
             if surely_not or not isinstance(exc, Exception):
                 raise
             raise Refused(self._unclear(hid, reason(exc))) from exc
-        ids = [str(i) for i in answer.get("vacancy_ids") or []] if status == 201 else []
-        if not ids:
-            self._mark(draft, "unknown", error=f"status {status}")
+        named = [str(i) for i in (answer.get("vacancy_ids") if isinstance(answer, dict) else None) or []]
+        ids = named if status == 201 else []
+        if not ids:                     # hh documents 201 with the ids: anything else is no clear yes
+            self._mark(draft, "unknown", vacancy_ids=named or None, error=f"status {status}")
             self.svc._release(draft, RuntimeError(f"status {status}"), unclear=True)
-            raise Refused(self._unclear(hid, f"hh answered {status} without the ids of the vacancies"))
+            raise Refused(self._unclear(hid, f"hh answered {status} " + (f"and named vacancies {', '.join(named)}"
+                                                                         if named else "without the ids of the vacancies")))
         out = {"published": True, "hh_draft_id": hid, "vacancy_ids": ids,
                "next": "Published. hh may show it after moderation; the vacancy ids are above."}
         warning = self._mark(draft, "published", vacancy_ids=ids)
@@ -280,7 +283,7 @@ class VacancyService:
         found["warning"], found["evidence"] = [], None
         if unknown is not None:
             ev = await self._evidence(account, unknown)
-            found["warning"], found["evidence"] = P.retry_warning(unknown["updated_at"], ev), P.evidence_key(ev)
+            found["warning"], found["evidence"] = P.retry_warning(unknown["created_at"], ev), P.evidence_key(ev)
             found["evidence_ids"] = [v["id"] for v in ev["vacancies"] or []]
         if P.digest_of(await self.client.vacancy_draft(hid)) != found["draft_digest"]:      # read last, before POST
             raise Refused(f"Draft {hid} changed while it was being read: nothing was published. Make a new draft.")
@@ -335,7 +338,7 @@ class VacancyService:
                 data = await self.client.manager_vacancies(managers, row["name"], page)
                 items += data.get("items") or []
                 pages, page = int(data.get("pages") or 0), page + 1
-            ev["vacancies"], ev["more"] = P.since(items, row["updated_at"]), pages > EVIDENCE_PAGES
+            ev["vacancies"], ev["more"] = P.since(items, row["created_at"]), pages > EVIDENCE_PAGES
         except Exception as exc:  # noqa: BLE001 - evidence only: the publication stays blocked
             ev["vacancies_error"] = reason(exc)
         return ev

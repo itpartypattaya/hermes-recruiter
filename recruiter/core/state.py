@@ -299,7 +299,9 @@ class State:
         """→ sending, before the POST, in one statement: of two confirmations only one gets the draft. Without
         `after`: only a draft never tried or refused by hh; with it: only while attempt `after` is still the last one
         and is unknown, or sending since before `stale_before` (its request cannot be running any more). Refused
-        attempts untouched since keep_after go first; a published or unknown one is kept: it blocks the draft."""
+        attempts untouched since keep_after go first; a published or unknown one is kept: it blocks the draft.
+        created_at: when the first attempt with no clear outcome since the last clear refusal was sent — a retry
+        after unknown keeps it, so the evidence covers every attempt that may have published."""
         if keep_after is not None:
             self._db.execute("DELETE FROM vacancy_publications WHERE status = 'refused' AND updated_at < ?",
                              (keep_after,))
@@ -309,7 +311,8 @@ class State:
                 "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'sending', ?, ?) ON CONFLICT (employer, hh_draft) "
                 "DO UPDATE SET manager = excluded.manager, assignee = excluded.assignee, attempt = excluded.attempt, "
                 "name = excluded.name, status = 'sending', vacancy_ids = NULL, error = NULL, "
-                "updated_at = excluded.updated_at WHERE vacancy_publications.status = 'refused'",
+                "created_at = excluded.created_at, updated_at = excluded.updated_at "
+                "WHERE vacancy_publications.status = 'refused'",
                 (employer, hh_draft, manager, assignee, attempt, name, now, now))
         else:
             cur = self._db.execute(

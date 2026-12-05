@@ -50,6 +50,11 @@
   draft, so a change sends the skills and work formats even empty, and its preview says what stays as it is in hh.
   A bare «<» … «>» inside an HTML description no longer hides the text between them from the check and the preview
   (hh keeps that text). hh's free text in validation errors and ignored fields reaches the model only as codes.
+- More of Fable's review: a success answer other than hh's documented 201 still leaves the outcome unknown, but the
+  vacancy ids hh named are kept and shown (not «without the ids»); the evidence covers every unclear attempt since
+  the first one (a retry no longer narrows it), and a new attempt after a clear refusal starts afresh; a draft with
+  the salary only in hh's older `salary` field shows it; a package hh lists under several publication types is
+  matched by the draft's type when publishing and refused as unclear when saving.
 - The skill `recruiter-vacancy`: brief → text → check → package → draft on hh → publication, and what to do when the
   outcome is unknown.
 

@@ -44,6 +44,7 @@ import copy
 import json
 import locale
 import tempfile
+from datetime import datetime, timedelta, timezone
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -527,7 +528,7 @@ class Publish(Base):
         self.hh.lose.add(("POST", f"/vacancies/drafts/{DRAFT}/publish"))
         with self.assertRaises(Refused):
             self.confirm(d)
-        self.refused(self.vac.publish_draft(DRAFT), "unknown state: it was sent on", " МСК")
+        self.refused(self.vac.publish_draft(DRAFT), "unknown state: it was first sent on", " МСК")
 
     def test_the_evidence_says_when_the_draft_is_gone_and_no_vacancy_showed_up(self):
         self.hh.keep_published_drafts = False
@@ -692,6 +693,35 @@ class Publish(Base):
                     self.confirm(self.draft())
                 self.assertEqual(self.journal(), "unknown")
 
+    def test_an_unexpected_success_answer_names_the_vacancies_hh_gave(self):
+        """hh documents 201; another success with ids stays unknown (it is not hh's documented yes), but the human is
+        told which vacancies hh named, now and after a restart, not that there were none."""
+        self.hh.fail_next[("POST", f"/vacancies/drafts/{DRAFT}/publish")] = (202, {"vacancy_ids": [9000301]})
+        with self.assertRaises(Refused) as cm:
+            self.confirm(self.draft())
+        self.assertIn("named vacancies 9000301", str(cm.exception))
+        self.assertNotIn("without the ids", str(cm.exception))
+        self.assertEqual(json.loads(self.state.publication("900001", DRAFT)["vacancy_ids"]), ["9000301"])
+        self.restart()
+        self.refused(self.vac.publish_draft(DRAFT), "unknown state", "named vacancies 9000301")
+
+    def test_the_evidence_after_a_second_unclear_attempt_still_covers_the_first(self):
+        start = self.clock.now
+        d = self.draft()
+        self.hh.lose.add(("POST", f"/vacancies/drafts/{DRAFT}/publish"))
+        with self.assertRaises(Refused):
+            self.confirm(d)
+        first = self.hh.new_vacancies[:]
+        self.hh.new_vacancies.clear()                     # in moderation: not shown, the human says «not published»
+        self.clock.now += 2 * 3600
+        retry = self.draft(retry_unknown=True)
+        self.hh.lose.add(("POST", f"/vacancies/drafts/{DRAFT}/publish"))
+        with self.assertRaises(Refused):
+            self.confirm(retry)
+        self.hh.new_vacancies[:0] = first                 # the first one is shown now
+        exc = self.refused(self.vac.publish_draft(DRAFT), "9000301", "9000302")
+        self.assertIn(f"first sent on {when(start)}", str(exc))
+
     def test_a_clear_refusal_of_hh_allows_a_new_attempt(self):
         d = self.draft()
         self.hh.fail_next[("POST", f"/vacancies/drafts/{DRAFT}/publish")] = (
@@ -702,6 +732,24 @@ class Publish(Base):
         self.assertTrue(self.confirm(d)["published"])      # the same draft, approved again
         self.assertEqual(len(self.hh.publish_writes()), 2)
         self.assertEqual(len(self.hh.new_vacancies), 1)
+
+    def test_after_a_clear_refusal_the_evidence_starts_with_the_next_attempt(self):
+        """A refused attempt published nothing: a vacancy with the same name published by hand after it is not
+        evidence of a later attempt that got no clear answer."""
+        self.hh.fail_next[("POST", f"/vacancies/drafts/{DRAFT}/publish")] = (
+            403, {"request_id": "r", "errors": [{"type": "vacancies", "value": "not_enough_purchased_services"}]})
+        with self.assertRaises(C.HHError):
+            self.confirm(self.draft())
+        self.clock.now += 3 * 86400
+        by_hand = datetime.fromtimestamp(self.clock.now - 86400, timezone(timedelta(hours=3)))
+        self.hh.new_vacancies.append({"id": "9000299", "name": FIELDS["name"], "counters": {},
+                                      "created_at": by_hand.strftime("%Y-%m-%dT%H:%M:%S%z")})
+        d = self.draft()
+        self.hh.lose.add(("POST", f"/vacancies/drafts/{DRAFT}/publish"))
+        with self.assertRaises(Refused):
+            self.confirm(d)
+        exc = self.refused(self.vac.publish_draft(DRAFT), "9000301")
+        self.assertNotIn("9000299", str(exc))
 
     def test_drafts_with_a_schedule_or_an_automatic_publication_are_not_touched(self):
         for change in ({"scheduled_at": "2027-02-01T10:00:00+0300"},
@@ -727,6 +775,35 @@ class Publish(Base):
                 self.meta(**change)
                 self.refused(self.vac.publish_draft(DRAFT), part)
         self.assertEqual(self.draft_rows(), 0)
+
+    def test_a_draft_with_the_salary_in_hhs_older_field_shows_it(self):
+        draft = self.hh.vacancy_drafts[DRAFT]
+        draft["salary"] = {k: draft["salary_range"][k] for k in ("from", "to", "currency", "gross")}
+        del draft["salary_range"]
+        self.assertIn("Зарплата: 90 000–140 000 RUR за месяц, до вычета", self.draft()["preview"])
+
+    def plus_has_the_package_too(self):
+        """hh lists package 6000001 under «Стандарт плюс» as well."""
+        variants = self.hh.available["publication_variants"]
+        variants[1]["suitable_packages"] = [dict(variants[0]["suitable_packages"][0], count=3)]
+        variants[1]["available_publications_count"] = 3
+
+    def test_a_save_with_a_package_under_several_types_is_refused_as_unclear(self):
+        """Which type a package listed under several would spend is not hh's word: no guess, the person chooses the
+        type in the hh account."""
+        self.plus_has_the_package_too()
+        self.refused(self.vac.save_draft(FIELDS, employer_service_id="6000001"), "several publication types",
+                     "«Стандарт плюс»")
+        self.assertEqual((self.draft_rows(), self.hh.writes), (0, []))
+
+    def test_a_package_under_several_types_is_matched_by_the_type_of_the_draft(self):
+        self.plus_has_the_package_too()
+        draft = self.hh.vacancy_drafts[DRAFT]
+        draft["vacancy_properties"] = {"appearance": {"title": "Стандарт плюс"},
+                                       "properties": [{"parameters": [], "property_type": "HH_STANDARD_PLUS"}]}
+        draft["meta_info"]["required_publications"][0]["vacancy_properties"] = {
+            "required": [{"property_type": "HH_STANDARD_PLUS", "parameters": None}]}
+        self.assertIn("«Стандарт плюс» (доступно: 3); спишется 1 из пакета 6000001 (в нём 3", self.draft()["preview"])
 
     def test_the_reasons_of_hh_in_a_refusal_are_codes_only(self):
         self.meta(publication_ready=False, validation_errors=[{"value": "description",

@@ -129,17 +129,29 @@ def types_of(required) -> list[str]:
     return sorted(str(p.get("property_type")) for p in required or [] if isinstance(p, dict))
 
 
-def find_package(available: dict, package: str) -> tuple[dict, dict] | str:
-    """(variant, package) for a package hh offers as valid for the region and role it was asked about, or why not."""
-    for variant in available.get("publication_variants") or []:
-        for p in variant.get("suitable_packages") or []:
-            if str(p.get("employer_service_id") or "") == package:
-                if p.get("invalid") is not False:
-                    return (f"package {package} cannot be spent on this region and professional role (hh marks it "
-                            "invalid here); choose another with hh_vacancy_publications")
-                return variant, p
-    return (f"package {package} is not among the packages hh offers for this region and professional role; see "
-            "hh_vacancy_publications")
+def find_package(available: dict, package: str, types: list[str] | None = None) -> tuple[dict, dict] | str:
+    """(variant, package) for a package hh offers as valid for the region and role it was asked about, or why not.
+    hh may list one package under several publication types: `types` (a draft's) picks the one; without them (a
+    new choice) such a package is refused as unclear rather than bound to the first type."""
+    found = [(v, p) for v in available.get("publication_variants") or [] for p in v.get("suitable_packages") or []
+             if str(p.get("employer_service_id") or "") == package]
+    if not found:
+        return (f"package {package} is not among the packages hh offers for this region and professional role; see "
+                "hh_vacancy_publications")
+    if types is not None:
+        found = [(v, p) for v, p in found if types_of((v.get("vacancy_properties") or {}).get("required")) == types]
+        if not found:
+            return (f"the publication type of the draft ({', '.join(types)}) is not one of package {package}: save "
+                    "the draft again with the package (hh_vacancy_save_draft)")
+    elif len(found) > 1:
+        titles = ", ".join(f"«{(v.get('appearance') or {}).get('title') or '?'}»" for v, _ in found)
+        return (f"hh offers package {package} for several publication types ({titles}), so which one it would spend "
+                "is unclear: choose the type and the package in the hh account")
+    variant, p = found[0]
+    if p.get("invalid") is not False:
+        return (f"package {package} cannot be spent on this region and professional role (hh marks it invalid here); "
+                "choose another with hh_vacancy_publications")
+    return variant, p
 
 
 def variant_view(variant: dict) -> dict:
@@ -201,16 +213,8 @@ def _wanted(items) -> str:
 
 def choose(available: dict, draft: dict) -> tuple[dict, dict] | str:
     """The variant and the package the draft will spend, as hh lists them for its region and role, or why not."""
-    package = str(draft.get("employer_service_id") or "")
-    found = find_package(available, package)
-    if isinstance(found, str):
-        return found
-    variant, _ = found
-    mine = types_of((draft.get("vacancy_properties") or {}).get("properties"))
-    if mine != types_of((variant.get("vacancy_properties") or {}).get("required")):
-        return (f"the publication type of the draft ({', '.join(mine)}) is not the one of package {package}: save the "
-                "draft again with the package (hh_vacancy_save_draft)")
-    return found
+    return find_package(available, str(draft.get("employer_service_id") or ""),
+                        types_of((draft.get("vacancy_properties") or {}).get("properties")))
 
 
 # ── what the human sees ───────────────────────────────────────────────────────
@@ -253,7 +257,7 @@ def facts(account: dict, draft: dict, variant: dict, package: dict, duplicates: 
     types = types_of((variant.get("vacancy_properties") or {}).get("required"))
     assigned = draft.get("assigned_manager") or {}
     assignee = str(assigned.get("id") or account["manager"])
-    salary = draft.get("salary_range") or {}
+    salary = draft.get("salary_range") or draft.get("salary") or {}       # `salary`: hh's older field
     return {"name": draft.get("name") or "", "areas": [a.get("name") or a.get("id") for a in draft.get("areas") or []],
             "roles": [r.get("name") or r.get("id") for r in draft.get("professional_roles") or []],
             "salary": salary_text(salary or None),
@@ -390,9 +394,12 @@ def evidence_key(ev: dict) -> dict:
             "vacancies": None if ev["vacancies"] is None else sorted(v["id"] for v in ev["vacancies"])}
 
 
-def unknown_refusal(draft_id: str, attempt_at: float, ev: dict) -> str:
-    return " ".join([f"The publication of draft {draft_id} is in an unknown state: it was sent on {when(attempt_at)} "
-                     "and hh gave no clear answer, so the vacancy may have been published."]
+def unknown_refusal(draft_id: str, first_at: float, ev: dict, named: list[str] = ()) -> str:
+    """first_at: when the first attempt with no clear answer was sent (a retry keeps it); named: vacancy ids hh gave
+    in an answer that was not its documented yes."""
+    said = f" hh named vacancies {', '.join(named)} in an answer that was not its documented 201." if named else ""
+    return " ".join([f"The publication of draft {draft_id} is in an unknown state: it was first sent on "
+                     f"{when(first_at)} and hh gave no clear answer, so the vacancy may have been published.{said}"]
                     + evidence_en(draft_id, ev)
                     + ["Nothing is published again until a person decides: ask them to look at the vacancies in the "
                        "hh account. Only if they say it was not published, make a new draft with retry_unknown=true; "
