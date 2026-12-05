@@ -40,7 +40,7 @@ HANDOFF.md обновлять в каждой сессии, в той же се�
   свой временный файл на процесс, права 600.
 - Язык: код, идентификаторы, комментарии, описания тулов MCP и `README.md` — по-английски. Вывод CLI для
   человека (`auth`, `doctor`, `watch`), `README.ru.md` и `docs/setup/*.md` — по-русски: площадки российские.
-- Тесты: stdlib `unittest`, без сети. Запуск: `uv run --extra dev python -m unittest discover -s tests` или в
+- Тесты: stdlib `unittest`, без сети. Запуск: `uv run python -m unittest discover -s tests` или в
   окружении с зависимостями `python -m unittest discover -s tests` (Windows — `py -3.12 -m unittest ...`).
 - CI: Linux и Windows (рекрутеры сидят на Windows), Python 3.11 и 3.13.
 - Новый код — на ревью в Codex CLI и Fable до релиза (решение автора 04.12.2026).
