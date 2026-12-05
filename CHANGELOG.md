@@ -29,6 +29,16 @@
 - README EN/RU open with a warning: each user needs an own hh.ru app, hh reviews it for up to 15 working days, what
   works until then, and the three steps. The SuperJob row says SuperJob's employer API is paid.
 
+### Fixes from the first live etalon run
+
+- hh lists responses at most 50 a page: a larger `per_page` is a 400 `bad_argument`. The plugin asked for 100, so on
+  live hh the assessment queue (`recruiter_score_responses`) and `etalon` stopped on the first page. All response
+  lists now ask for 50.
+- A fit finding needs one piece of evidence per source role, as the prompts ask, not two: every live fit went to the
+  model twice. A pair still needs one per side.
+- `etalon sample --reasoning-effort LEVEL`: the effort is fixed in the manifest with the model and sent with every
+  request. OpenAI's reasoning models answer 400 to the run's temperature 0 unless the effort is `none`.
+
 ### Stage batches and checks by hand (v0.3.1)
 
 - `hh_stage_batch_draft` → `hh_stage_batch_confirm` (MCP and Hermes): one stage change (an hh action without
