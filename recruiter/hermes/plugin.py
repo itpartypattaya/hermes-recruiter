@@ -43,8 +43,8 @@ from recruiter.cv.service import ClientVersions, CvError, ReleaseBlocked, resume
 from recruiter.hermes import access, display, schemas
 from recruiter.hermes.approvals import Approvals, Busy, hermes_tool_call_id
 from recruiter.hermes.auth import SIGN_IN, HermesAuth, NotRouted, Request, SignInUnavailable
-from recruiter.service import (BATCH, MESSAGE, STAGE, RecruiterService, Refused, batch_payload, batch_preview,
-                               normalize_text, preview_text)
+from recruiter.service import (BATCH, MESSAGE, STAGE, RecruiterService, Refused, _candidates, batch_payload,
+                               batch_preview, batch_text, batch_view, normalize_text, preview_text)
 from recruiter.vacancy import publish as vacancy
 
 PLUGIN = "hermes-recruiter"
@@ -73,8 +73,8 @@ MODEL_HINT = (f"pick another model for the auxiliary task {AUX_TASK} (`hermes mo
               f"auxiliary.{AUX_TASK} in config.yaml) or try again")
 
 LOCAL_BATCH = (
-    "Batches are not confirmed in Hermes on this computer: its approval panel shows about ten lines (one recipient "
-    "with a short text) and in a short or narrow window may cut the text while the approve button stays. Nothing "
+    "Batches are not confirmed in Hermes on this computer: the whole list is longer than Hermes's approval panel, so "
+    "the plugin posts it to the chat as its own message, and that needs a chat of the messaging gateway. Nothing "
     "was drafted. Confirm a batch in a direct chat with the bot, through the MCP server, or send the messages one by "
     "one with hh_message_draft.")
 
@@ -85,8 +85,11 @@ NOT_POSTED = (
     "(ctx.post_message). Nothing was saved. Save the draft in the hh account or through the MCP server.")
 
 NOT_SHOWN = (
-    "Blocked: the preview of this draft was not posted in this chat, or it is not what would be saved now. Call "
-    "hh_vacancy_save_draft again: the plugin posts the preview and the person approves it. Nothing was saved.")
+    "Blocked: the preview of this draft was not posted in this chat, or it is not what would go out now (for a "
+    "batch: some of it was sent or is waiting for a check since). {again}: the plugin posts the preview and the "
+    "person approves it. Nothing was sent.")
+AGAIN = {vacancy.SAVE: "Call hh_vacancy_save_draft again",
+         BATCH: "Call hh_message_batch_draft again with the same operation"}
 
 NO_EVIDENCE = (
     "Not done: Hermes did not get a person's approval for this call — approvals are off or in YOLO mode, nobody "
@@ -113,6 +116,14 @@ def vacancy_publish_args(args: dict) -> dict:
 
 def vacancy_save_args(args: dict) -> dict:
     return vacancy.save_payload(args.get("fields"), args.get("hh_draft_id"), args.get("employer_service_id"))
+
+
+def batch_card(draft: Draft, text: str, count: int) -> str:
+    """The approval card of a batch: short, because the whole list and the text are the plugin's message above."""
+    return (f"Отправить одно сообщение {_candidates(count)} "
+            f"(аккаунт hh: {(draft.preview.get('account') or {}).get('employer_name') or '?'}).\n"
+            f"Список и текст — в сообщении плагина выше, оно кончается строкой «{text.rsplit(chr(10), 1)[-1]}» — "
+            "сверьте номер.")
 
 
 def save_card(draft: Draft) -> str:
@@ -262,17 +273,19 @@ class Shell:
         state = self.open_state()
         try:
             service = self.service(session, state)
-            if name == "hh_message_batch_draft":     # refused at once when the person would not see it whole
+            if name == "hh_message_batch_draft":     # the list goes as a message: cut to what one message holds
                 platform = self.platform()
                 if not platform:
                     raise Refused(LOCAL_BATCH)
-                return await service.message_batch_draft(
+                return await self.post_preview(state, session, name, await service.message_batch_draft(
                     args.get("negotiation_ids"), args.get("text", ""),
                     str(args["operation"]) if args.get("operation") else None,
-                    unfit=lambda text: display.unfit(text, platform))
+                    unfit=lambda text: display.post_unfit(text, platform)))
             if name == "hh_vacancy_save_draft":
+                platform = self.platform()
                 return await self.post_preview(state, session, name, await service.vacancy.save_draft(
-                    args.get("fields") or {}, args.get("hh_draft_id") or None, args.get("employer_service_id") or None))
+                    args.get("fields") or {}, args.get("hh_draft_id") or None, args.get("employer_service_id") or None,
+                    unfit=(lambda text: display.post_unfit(text, platform)) if platform else None))
             if name == "hh_vacancy_publish_draft":   # refused at once when the person would not see it whole
                 return await service.vacancy.publish_draft(
                     str(args.get("hh_draft_id", "")), bool(args.get("retry_unknown")),
@@ -324,7 +337,7 @@ class Shell:
         approval is ever asked for this draft."""
         kind, payload_of = DRAFTS[name]
         draft = Gate(state, session, clock=self.clock).check(out["draft_id"], kind, payload_of(out))
-        text = preview_text(draft)
+        text = batch_preview(draft, state) if kind == BATCH else preview_text(draft)
         if self.post is None:
             raise Refused(NOT_POSTED.format(why="this Hermes gives plugins no ctx.post_message"))
         # ctx.post_message hands the send to the gateway loop and waits; this handler runs on a loop of its own
@@ -335,9 +348,11 @@ class Shell:
         self.shown = {k: v for k, v in self.shown.items() if now - v[1] < TTL_SECONDS}
         self.shown[draft.id] = (seen(draft, text), now)
         out["preview_posted"] = True
-        out["next"] = ("The plugin posted the whole preview to this chat; do not repeat it. To save it, call "
-                       "hh_vacancy_save_confirm with the same draft_id, fields, hh_draft_id and employer_service_id: "
-                       "Hermes asks the person to approve it by the fingerprint. Saving publishes nothing.")
+        out["next"] = ("The plugin posted the whole preview to this chat; do not repeat it. " + (
+            "To send it, call hh_message_batch_confirm with the same draft_id, negotiation_ids and text"
+            if kind == BATCH else "To save it, call hh_vacancy_save_confirm with the same draft_id, fields, "
+            "hh_draft_id and employer_service_id (saving publishes nothing)")
+            + ": Hermes asks the person to approve it by the number the message ends with.")
         return out
 
     def evidence(self, session: str, call: str):
@@ -500,16 +515,17 @@ class Shell:
         state = self.open_state()
         try:
             draft = Gate(state, session, clock=self.clock).check(str(args.get("draft_id", "")), kind, payload_of(args))
-            text = batch_preview(draft, state) if kind == BATCH else preview_text(draft)
+            view = batch_view(draft, state) if kind == BATCH else None
+            text = batch_text(draft, view) if view is not None else preview_text(draft)
         except ConfirmError as exc:
             return {"action": "block", "message": str(exc)}
         finally:
             state.close()
         card = text
-        if kind == vacancy.SAVE:          # the whole preview is the plugin's message; the card names its fingerprint
+        if kind in AGAIN:                 # the whole preview is the plugin's message; the card names its fingerprint
             if (self.shown.get(draft.id) or ("",))[0] != seen(draft, text):
-                return {"action": "block", "message": NOT_SHOWN}
-            card = save_card(draft)
+                return {"action": "block", "message": NOT_SHOWN.format(again=AGAIN[kind])}
+            card = batch_card(draft, text, len(view["todo"])) if view is not None else save_card(draft)
         why = display.unfit(card, self.platform())
         if why:
             return {"action": "block", "message": why}

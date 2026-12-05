@@ -824,7 +824,10 @@ class McpShell(Base):
 
 
 class HermesShell(unittest.TestCase):
-    """The Hermes plugin: the person approves the batch once in Hermes, and only where the preview is seen whole."""
+    """The Hermes plugin: the whole list and the text are longer than Hermes's approval card, so the plugin posts them
+    to the chat as its own message and the card names the number that message ends with (the owner's decision of
+    05.12, (г) of the plan). The person approves once; the approval holds only for the very list posted; a list too
+    long for one message is cut to what it holds; a batch going on after a stop is drafted and posted again."""
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -849,11 +852,16 @@ class HermesShell(unittest.TestCase):
 
     def test_the_person_approves_the_batch_once_and_saw_every_recipient(self):
         d = self.draft(NIDS[:2])
-        self.assertIn("draft_id", d, d)
+        self.assertTrue(d.get("preview_posted"), d)
+        self.assertEqual(len(self.hermes.posted), 1)
+        shown = self.hermes.posted[0]
+        self.assertEqual(recipients(shown), NIDS[:2])
+        self.assertIn(d["text"], shown)
         out = self.confirm(d)
         self.assertEqual(out.get("sent"), NIDS[:2], out)
         self.assertEqual(len(self.hermes.asked), 1)
-        self.assertEqual(recipients(self.hermes.asked[0]), NIDS[:2])
+        self.assertIn(shown.rsplit("\n", 1)[-1], self.hermes.asked[0])          # «Пакет …, черновик …»
+        self.assertIn("2 кандидатам", self.hermes.asked[0])
         self.assertEqual(self.hh.delivered(), 2)
 
     def test_a_batch_with_nothing_left_is_refused_before_anyone_is_asked(self):
@@ -868,18 +876,21 @@ class HermesShell(unittest.TestCase):
         self.assertEqual(len(self.hermes.asked), 2)
         self.assertEqual(self.hh.delivered(), 2)
 
-    def test_a_batch_stopped_at_the_limit_of_telegram_is_still_shown_whole_when_it_goes_on(self):
-        out = self.draft(NIDS)
-        fit = int(re.search(r"at most (\d+)", out["error"]).group(1))
-        d = self.draft(NIDS[:fit])
-        self.hh.lose_answer.add(CHAT[NIDS[0]])           # the first may be delivered: one more line to show
+    def test_a_batch_that_goes_on_after_a_stop_is_posted_and_approved_again(self):
+        """Confirming the same draft after a stop would send to another list than the one posted: blocked before
+        anyone is asked; a new draft of the same operation posts the list as it stands."""
+        d = self.draft(NIDS[:3])
+        self.hh.lose_answer.add(CHAT[NIDS[0]])           # the first may be delivered: it waits for a check
         self.assertEqual(self.confirm(d).get("needs_check"), NIDS[:1])
         self.hh.lose_answer.clear()
-        again = self.confirm(d)
-        self.assertNotIn("blocked", again)
-        self.assertEqual(again.get("sent"), NIDS[1:fit])
-        self.assertIn("Ждут ручной сверки в hh", self.hermes.asked[-1])
-        self.assertLessEqual(display.units(self.hermes.asked[-1]), display.PLATFORM_BUDGET["telegram"])
+        asked = len(self.hermes.asked)
+        self.assertIn("same operation", self.confirm(d).get("blocked", ""))
+        self.assertEqual(len(self.hermes.asked), asked)
+        again = self.hermes.call("hh_message_batch_draft", {"negotiation_ids": NIDS[:3], "text": d["text"],
+                                                            "operation": d["operation"]})
+        self.assertIn("Ждут ручной сверки в hh: 1", self.hermes.posted[-1])
+        self.assertEqual(recipients(self.hermes.posted[-1]), NIDS[1:3])
+        self.assertEqual(self.confirm(again).get("sent"), NIDS[1:3])
 
     def test_hermes_on_this_computer_does_not_take_batches(self):
         self.hermes.policy_source, self.hermes.session_env = "cli", {}
@@ -896,19 +907,21 @@ class HermesShell(unittest.TestCase):
         def flip(status):
             with db:
                 db.execute("UPDATE batch_items SET status = ? WHERE negotiation = ?", (status, NIDS[0]))
-        flip("unknown")                       # another confirmation is sending to the first one now…
+        flip("unknown")                       # another confirmation is sending to the first one now
+        self.assertIn("same operation", self.confirm(d).get("blocked", ""))     # not the list posted: nobody asked
+        self.assertEqual(self.hermes.asked, [])
+        flip("pending")                       # hh refused it (429): the list is the one posted again
 
         def person(message):
-            flip("pending")                   # …and hh refused it (429) while the person reads the question
+            flip("unknown")                   # …and it changes while the person reads the question
             return "once"
         self.hermes.human = person
         out = self.confirm(d)
-        self.assertEqual(recipients(self.hermes.asked[0]), NIDS[1:2])
         self.assertIn("did not get a person's approval", out.get("error", ""))
         self.assertEqual(self.hh.chat_writes(), [])
+        flip("pending")
         self.hermes.human = "once"
-        self.assertEqual(self.confirm(d).get("sent"), NIDS[:2])          # asked again, with both shown
-        self.assertEqual(recipients(self.hermes.asked[-1]), NIDS[:2])
+        self.assertEqual(self.confirm(d).get("sent"), NIDS[:2])          # the list posted, approved and sent
 
     def test_yolo_sends_nothing(self):
         d = self.draft(NIDS[:2])
@@ -929,13 +942,19 @@ class HermesShell(unittest.TestCase):
                                    "HERMES_SESSION_ACTOR_ID": "111"}
         self.hermes.settings["allowed_user_ids"] = ["telegram:111"]
 
-    def test_in_telegram_the_batch_is_cut_to_what_the_approval_shows(self):
-        out = self.draft(NIDS)
-        self.assertIn("at most", out.get("error", ""), out)
-        fit = int(re.search(r"at most (\d+)", out["error"]).group(1))
-        d = self.draft(NIDS[:fit])
-        self.assertEqual(self.confirm(d).get("sent"), NIDS[:fit])
-        self.assertLessEqual(display.units(self.hermes.asked[0]), display.PLATFORM_BUDGET["telegram"])
+    def test_in_telegram_twenty_go_in_one_message_and_a_longer_list_is_cut_to_what_it_holds(self):
+        d = self.draft(NIDS)
+        self.assertEqual(recipients(self.hermes.posted[-1]), NIDS)
+        self.assertLessEqual(display.units(self.hermes.posted[-1]), display.MESSAGE_BUDGET["telegram"])
+        self.assertEqual(self.confirm(d).get("sent"), NIDS)
+        self.assertLessEqual(display.units(self.hermes.asked[-1]), display.PLATFORM_BUDGET["telegram"])
+        posted = len(self.hermes.posted)
+        out = self.draft(NIDS, text="Спасибо за отклик! " * 195)        # a long text leaves room for a few
+        fit = int(re.search(r"at most (\d+)", out.get("error", "")).group(1))
+        self.assertLess(fit, 20)
+        self.assertEqual(len(self.hermes.posted), posted)               # nothing posted, nothing drafted
+        d = self.draft(NIDS[:fit], text="Спасибо за отклик! " * 195)
+        self.assertLessEqual(display.units(self.hermes.posted[-1]), display.MESSAGE_BUDGET["telegram"])
 
 
 if __name__ == "__main__":

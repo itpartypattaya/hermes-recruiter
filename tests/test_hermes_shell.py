@@ -546,6 +546,15 @@ class Vacancies(Base):
         self.assertIn("no ctx.post_message", self.save_draft().get("error", ""))
         self.assertEqual((self.hermes.asked, self.hermes.posted, self.saves()), ([], [], []))
 
+    def test_a_save_preview_longer_than_one_message_is_refused_before_it_is_posted(self):
+        """Hermes cuts a plugin's message longer than the platform's limit (4096 in Telegram), the number at its end
+        too: such a preview is not posted and no save is drafted."""
+        self.gateway()
+        long = dict(self.FIELDS, description="Приём и выдача товара, учёт остатков, сборка заказов. " * 90)
+        out = self.save_draft(fields=long)
+        self.assertIn("Too long for one message in Telegram", out.get("error", ""), out)
+        self.assertEqual((self.hermes.posted, self.hermes.asked, self.saves()), ([], [], []))
+
     def test_a_save_whose_preview_was_not_posted_here_is_blocked_before_anyone_is_asked(self):
         self.gateway()
         d = self.save_draft()

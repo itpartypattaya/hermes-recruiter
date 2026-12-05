@@ -25,6 +25,11 @@ LOCAL_ROWS = 10
 NAMES = {"telegram": "Telegram", "discord": "Discord", "slack": "Slack"}
 
 
+# messaging platform → the longest message of a plugin (ctx.post_message) Hermes 0.23.6 delivers whole: the adapter's
+# MAX_MESSAGE_LENGTH; gateway/plugin_messages.py `_fit` cuts a longer one with «…», never splits it
+MESSAGE_BUDGET = {"telegram": 4096, "discord": 2000, "slack": 39000}
+
+
 def units(text: str) -> int:
     """Length after HTML escaping, in UTF-16 code units (what Telegram counts)."""
     return len(html.escape(text).encode("utf-16-le")) // 2
@@ -55,3 +60,19 @@ def unfit(preview: str, platform: str) -> str | None:
     return (f"Too long to approve in {NAMES.get(platform, platform)}: Hermes shows {budget} characters of the approval "
             f"text there (quotes and & count extra) and would hide the end. Nothing was sent. Shorten the message by "
             f"at least {over} characters, or confirm it in Hermes on the computer, or send it from the hh account.")
+
+
+def post_unfit(text: str, platform: str) -> str | None:
+    """None when the plugin's own message of `text` reaches the chat whole — the number it ends with included;
+    otherwise why not, for the model to act on."""
+    platform = (platform or "").strip().lower()
+    budget = MESSAGE_BUDGET.get(platform)
+    if budget is None:
+        return (f"Hermes on {platform or 'this computer'} cannot post the preview as a message of its own, or may cut "
+                "it. Nothing was drafted. Use a direct chat with the bot in Telegram, the MCP server or the hh account.")
+    if units(text) <= budget:
+        return None
+    over = units(text) - budget
+    return (f"Too long for one message in {NAMES.get(platform, platform)}: Hermes posts {budget} characters of a "
+            f"plugin's message and cuts the rest, the number at its end too. Nothing was drafted. Make it shorter by at "
+            f"least {over} characters, or use the MCP server or the hh account.")

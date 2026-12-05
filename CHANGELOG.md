@@ -77,6 +77,13 @@
   units with the frame), Hermes's approval in Telegram (500 after HTML escaping), Discord or Slack — is refused with
   how many of its responses fit; the room for the line a confirmation after a stop adds is kept. Hermes on the
   computer does not take batches: its panel holds about one recipient and may cut the text in a short window.
+- In Hermes (since the vacancy work, the owner's (г) of the plan): the plugin posts the whole list and the text to
+  the chat as its own message (`ctx.post_message`, Hermes 0.23.6+, gateway chats only) and the approval card names
+  the «Пакет …, черновик …» line that message ends with. The list is cut to what one message holds (Hermes cuts a
+  longer plugin message, the number at its end too: 4096 in Telegram, 2000 in Discord), so all 20 fit with a usual
+  text. The approval holds only for the very list posted: confirming the same draft after a stop is blocked, and a
+  new draft of the same operation posts the list as it stands. The same check guards the posted save preview of a
+  vacancy (a description up to 10 000 characters may not fit).
 - The approval holds only for the preview the human was shown (the MCP form's answer and Hermes's approval are
   tied to its text): if the list changed before sending — another confirmation gave a response back — nothing is
   sent and the human is asked again.

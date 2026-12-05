@@ -83,10 +83,11 @@ _IDS = {"type": "array", "items": _ID, "description": "hh response ids, up to 20
 HH_MESSAGE_BATCH_DRAFT = _tool(
     "hh_message_batch_draft",
     "Prepare one message to up to 20 candidates (their response ids), e.g. a refusal to those not chosen. Sends "
-    "nothing. Show the human the preview it returns as it is — the account, every recipient and the text; to send "
-    "it, call hh_message_batch_confirm with the same values. operation: go on with a batch that stopped, after its "
-    "draft expired — what was sent or waits for a check is left out. A list too long for the person's approval "
-    "screen is refused with how many fit.",
+    "nothing. The whole preview — the account, every recipient and the text — is longer than Hermes's approval "
+    "card, so the plugin posts it to this chat as its own message, ending with «Пакет …, черновик …»; do not repeat "
+    "it. To send it, call hh_message_batch_confirm with the same values. operation: go on with a batch that stopped "
+    "— what was sent or waits for a check is left out, and the plugin posts the new list. A list too long for one "
+    "message of the chat is refused with how many fit. Only in a chat of the messaging gateway.",
     {"negotiation_ids": _IDS, "text": {"type": "string", "description": "The message, as each candidate will see it."},
      "operation": {"type": "string", "description": "The operation of a batch to go on with (from its last result)."}},
     ("negotiation_ids", "text"))
@@ -95,7 +96,8 @@ HH_MESSAGE_BATCH_CONFIRM = _tool(
     "hh_message_batch_confirm",
     "Send a drafted batch. Pass exactly the draft_id, negotiation_ids and text that hh_message_batch_draft returned. "
     "Hermes asks the person to approve the whole batch once; then it goes out in order and stops at the first "
-    "response hh does not take, naming it and why. Confirm the same draft again later to send the rest.",
+    "response hh does not take, naming it and why. To send the rest later, draft again with its operation: the "
+    "person approves the list the plugin posts then.",
     {"draft_id": {"type": "string"}, "negotiation_ids": _IDS, "text": {"type": "string"}},
     ("draft_id", "negotiation_ids", "text"))
 

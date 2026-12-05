@@ -58,8 +58,9 @@ the list you were shown: if it changed before sending, you are asked again. A li
 whole where you confirm (a Telegram message, Hermes's approval window) is refused with how many fit. The journal
 lives in the data folder and keeps a batch for 180 days: the guard against sending the same text twice covers one
 installation (the MCP server and the Hermes plugin keep separate folders) and that time. In Hermes, batches are
-confirmed only in a direct chat with the bot, and few recipients fit its 500-character approval text; the MCP server
-(a form in the client, or your Telegram bot with 4096 characters) takes all 20.
+confirmed only in a direct chat with the bot: the plugin posts the whole list and the text as its own message (all 20
+fit one Telegram message with a usual text), and the approval card names the number that message ends with; a batch
+that goes on after a stop is drafted again and posted anew.
 
 Clients differ in what they do with such a question in auto-approve modes, so **writing is off until you
 enable it for a client** you have checked: put its name into `RECRUITER_MCP_CONFIRM_CLIENTS` in
