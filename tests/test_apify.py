@@ -47,14 +47,17 @@ PHONE = "+7 (000) 000-00-41"
 MAIL = "hr@example.com"
 
 
-def avito(n, salary_text, seller_type="Компания", seller="ООО «Пример-Сервис»", title=None):
-    return {"id": 3000 + n, "url": f"https://www.avito.ru//novosibirsk/vakansii/menedzher_{3000 + n}",
+def avito(n, price_text, seller_type="company", seller="ООО «Пример-Сервис»", title=None):
+    """A row of dami_studio/avito-listings-scraper as it came back live (06.12.2026), with made-up values."""
+    return {"listingId": str(3000 + n), "url": f"https://www.avito.ru/novosibirsk/vakansii/menedzher_{3000 + n}",
             "title": title or f"Менеджер по продажам {n}", "description": f"Звоните {PHONE}",
-            "category": "Вакансии", "salary_value": 60000, "salary_text": salary_text,
-            "published_timestamp": 1796000000000, "location": "Новосибирск", "address": "ул. Примерная, 1",
-            "latitude": "55.0", "longitude": "82.9", "seller_name": seller, "seller_type": seller_type,
-            "seller_url": "https://www.avito.ru/user/0a0a0a0a/profile", "has_phone_contact": True,
-            "images": ["https://img.example.com/1.jpg"]}
+            "categoryName": "Вакансии", "categorySlug": "vakansii", "price": 60000, "priceText": price_text,
+            "currency": "RUB", "priceNegotiable": False, "publishedAt": "2026-11-30T09:13:21.000Z",
+            "location": "Новосибирск", "addressLocality": "Новосибирск", "address": "ул. Примерная, 1",
+            "latitude": 55.0, "longitude": 82.9, "sellerName": seller, "sellerType": seller_type,
+            "sellerTypeText": "Компания" if seller_type == "company" else None,
+            "sellerUrl": "https://www.avito.ru/brands/0a0a0a0a", "sellerId": "0a0a0a0a",
+            "searchQuery": "менеджер по продажам", "images": ["https://img.example.com/1.jpg"]}
 
 
 def rabota(n, low, high, currency="RUB"):
@@ -140,21 +143,25 @@ class AllowListAndCaps(Base):
         fake = FakeApify([avito(1, "от 60 000 ₽ на руки")])
         self.snap(fake, ["avito"], where=A.Where(avito_city="novosibirsk"), limit=20)
         [(_, path, params, body)] = fake.started()
-        self.assertEqual(path, "/acts/stealth_mode~avito-jobs-search-scraper/runs")
-        self.assertEqual(params["build"], "0.0.6")
+        self.assertEqual(path, "/acts/dami_studio~avito-listings-scraper/runs")
+        self.assertEqual(params["build"], "0.1.107")
         self.assertEqual(params["maxItems"], 20)
-        self.assertEqual(body["max_items_per_url"], 20)                    # the actor's own cap: priced per event
-        self.assertEqual(params["maxTotalChargeUsd"], "0.14")              # 2 × (2 starts × 0.005 + 20 × 0.003)
-        self.assertEqual(body["urls"], ["https://www.avito.ru/novosibirsk/vakansii?q=%D0%BC%D0%B5%D0%BD%D0%B5"
-                                        "%D0%B4%D0%B6%D0%B5%D1%80+%D0%BF%D0%BE+%D0%BF%D1%80%D0%BE%D0%B4%D0%B0"
-                                        "%D0%B6%D0%B0%D0%BC"])
+        self.assertEqual(body["maxItems"], 20)                             # the actor's own cap: priced per event
+        self.assertEqual(params["maxTotalChargeUsd"], "0.02")              # 2 × (0.0025 + 20 × 0.0003), up to cents
+        self.assertEqual(body, {"query": "менеджер по продажам", "category": ["jobs"], "region": ["novosibirsk"],
+                                "maxItems": 20, "maxPagesPerSearch": 1, "trackChanges": False})
+
+    def test_avito_across_the_country_has_no_region_and_reads_enough_pages(self):
+        body = A.ACTORS["avito"].make_input("менеджер", A.Where(avito_city="all"), 120)
+        self.assertNotIn("region", body)
+        self.assertEqual((body["maxItems"], body["maxPagesPerSearch"]), (120, 3))      # 50 listings a page
 
     def test_the_money_cap_never_exceeds_the_setting_and_the_limit_defaults_to_50(self):
         fake = FakeApify([])
-        self.snap(fake, ["avito"], max_usd=0.05)
+        self.snap(fake, ["avito"], max_usd=0.02)                       # below twice the estimate, $0.04
         [(_, _, params, body)] = fake.started()
-        self.assertEqual(params["maxTotalChargeUsd"], "0.05")
-        self.assertEqual((params["maxItems"], body["max_items_per_url"]), (50, 50))
+        self.assertEqual(params["maxTotalChargeUsd"], "0.02")
+        self.assertEqual((params["maxItems"], body["maxItems"]), (50, 50))
 
     def test_every_board_has_a_pinned_build_and_a_price(self):
         self.assertEqual(set(A.BOARDS), {"avito", "rabota", "linkedin", "indeed", "hh"})
@@ -231,8 +238,23 @@ class AtTheDoor(Base):
         fake = FakeApify([{"name": "?"}, {"x": 1}, avito(1, "от 60 000 ₽")])
         out = self.snap(fake, ["avito"])
         self.assertNotIn("avito", out["sources"])
-        self.assertIn("0.0.6", out["failed"][-1])
+        self.assertIn("0.1.107", out["failed"][-1])
         self.assertIn("output changed", out["failed"][-1])
+
+    def test_avito_no_results_is_an_empty_source(self):
+        fake = FakeApify([{"_diagnostic": True, "charged": False, "errorCode": "NO_RESULTS"}])
+        out = self.snap(fake, ["avito"])
+        self.assertIn("avito", out["sources"])
+        self.assertEqual(out["sources"]["avito"]["listings"], 0)
+        self.assertEqual(out["apify"][0]["unreadable"], 0)
+        self.assertFalse(out["failed"])
+
+    def test_avito_sample_is_not_counted_as_a_vacancy(self):
+        sample = dict(avito(1, "от 60 000 ₽"), _sample=True, charged=False)
+        real = avito(2, "от 70 000 ₽")
+        out = self.snap(FakeApify([sample, real]), ["avito"])
+        self.assertEqual([row["id"] for row in out["examples"] if row["source"] == "avito"], ["3002"])
+        self.assertEqual(out["apify"][0]["items"], 1)
 
     def test_the_actors_own_failed_rows_are_not_listings(self):
         fake = FakeApify([rabota(1, 90_000, 120_000), {"result_type": "rabota_search", "status": "failed",
@@ -244,7 +266,8 @@ class AtTheDoor(Base):
 class NoContacts(Base):
     def test_no_contact_of_anyone_leaves_the_module(self):
         fakes = {"avito": FakeApify([avito(1, "от 60 000 ₽", title=f"Менеджер, звоните {PHONE}"),
-                                     avito(2, "от 70 000 ₽", seller_type="Частное лицо", seller="Сидоров Пётр")]),
+                                     avito(2, "от 70 000 ₽", seller_type="private", seller="Сидоров Пётр"),
+                                     avito(3, "от 70 000 ₽", seller_type="", seller="Сидоров Пётр")]),
                  "rabota": FakeApify([rabota(1, 90_000, 120_000)]),
                  "linkedin": FakeApify([linkedin(1, "$120,000.00/yr - $150,000.00/yr")]),
                  "indeed": FakeApify([indeed(1, {"min": 60000, "max": 72000, "unitOfWork": "YEAR",
@@ -255,10 +278,12 @@ class NoContacts(Base):
             for secret in ("000-00-41", MAIL, "Петрова", "Сидоров", "Mustermann", "erika-example", "Jane Example",
                            "ул. Примерная", "0a0a0a0a", "Example St"):
                 self.assertNotIn(secret, dump, (board, secret))
-        avito_rows = A.read_avito(avito(1, "от 60 000 ₽")), A.read_avito(avito(2, "от 60 000 ₽", "Частное лицо"))
-        self.assertEqual([r["employer"] for r in avito_rows], ["ООО «Пример-Сервис»", ""])
+        avito_rows = [A.read_avito(avito(1, "от 60 000 ₽")), A.read_avito(avito(2, "от 60 000 ₽", "private")),
+                      A.read_avito(avito(3, "от 60 000 ₽", ""))]           # no type: not known to be a company
+        self.assertEqual([r["employer"] for r in avito_rows], ["ООО «Пример-Сервис»", "", ""])
+        self.assertEqual([r["id"] for r in avito_rows], ["3001", "3002", "3003"])
         self.assertEqual(avito_rows[0]["url"], "https://www.avito.ru/novosibirsk/vakansii/menedzher_3001")
-        self.assertEqual(avito_rows[0]["published"], "2026-11-30")            # 1796000000000 ms, UTC
+        self.assertEqual(avito_rows[0]["published"], "2026-11-30")
 
 
 class Pay(Base):
@@ -412,8 +437,8 @@ class McpApify(McpBase):
         data = self.data(out)
         self.assertEqual(tokens, [TOKEN])
         self.assertEqual(data["sources"]["avito_net"]["listings"], 1)
-        self.assertEqual(data["apify"][0]["build"], "0.0.6")
-        self.assertEqual(fake.started()[0][3]["max_items_per_url"], 10)
+        self.assertEqual(data["apify"][0]["build"], "0.1.107")
+        self.assertEqual(fake.started()[0][3]["maxItems"], 10)
         self.assertNotIn(TOKEN, text(out))
 
     def test_a_bad_cap_setting_is_explained(self):
@@ -468,7 +493,7 @@ class CodexReview(Base):
     the documented prices are the ones the estimate uses."""
 
     def test_the_money_cap_sent_to_apify_is_never_above_the_setting(self):
-        for setting, sent in ((0.019, "0.01"), (0.29, "0.29"), (0.25, "0.25")):
+        for setting, sent in ((0.019, "0.01"), (0.129, "0.12"), (0.1, "0.10")):     # twice the estimate: $0.13
             fake = FakeApify([avito(1, "от 60 000 ₽")])
             out = self.snap(fake, ["avito"], max_usd=setting, limit=200)
             [(_, _, params, _)] = fake.started()

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Avito through Apify: the actor is now `dami_studio/avito-listings-scraper` at build 0.1.107 ($0.30 per 1,000
+  listings + $0.0025 a run). The old one (`stealth_mode/avito-jobs-search-scraper` 0.0.6) returned no vacancies in two
+  live runs; the new one returned 20 of 375 for «менеджер по продажам» in Novosibirsk on 06.12.2026, for $0.0085. A
+  private seller, or one of no known type, is still not named.
+
 ## 0.1.0a2 — 2026-12-06
 
 The second pre-release and the first from the public repository; not on PyPI. Since 0.1.0a1: stage changes in

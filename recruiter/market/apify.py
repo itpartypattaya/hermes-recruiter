@@ -24,7 +24,6 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Awaitable, Callable
-from urllib.parse import quote, quote_plus
 
 API = "https://api.apify.com/v2"
 TOKEN_SETTING, MAX_USD_SETTING = "APIFY_TOKEN", "RECRUITER_APIFY_MAX_USD"
@@ -149,14 +148,15 @@ def abroad_text(text: str) -> tuple[int | None, int | None, str]:
 
 
 def read_avito(item: dict) -> dict | None:
+    if item.get("_sample") or (item.get("_diagnostic") and item.get("errorCode") == "NO_RESULTS"):
+        return {}  # The actor labels these rows separately from vacancies.
     title = item.get("title")
-    if not _text(title) and not _text(item.get("id")):
+    if not _text(title) and not _text(item.get("listingId")):
         return None
-    low, high, gross = rub_text(_text(item.get("salary_text")))
-    company = _text(item.get("seller_type")) in ("Компания", "Агентство")          # a private person is not named
-    url = _text(item.get("url")).replace("avito.ru//", "avito.ru/")
-    return listing("avito", item.get("id"), title, item.get("seller_name") if company else "", item.get("location"),
-                   low, high, url, _date(item.get("published_timestamp")), gross)
+    low, high, gross = rub_text(_text(item.get("priceText")))
+    company = _text(item.get("sellerType")) == "company"       # a private person, or no type at all, is not named
+    return listing("avito", item.get("listingId"), title, item.get("sellerName") if company else "",
+                   item.get("location"), low, high, item.get("url"), _date(item.get("publishedAt")), gross)
 
 
 def read_rabota(item: dict) -> dict | None:
@@ -211,8 +211,10 @@ def read_hh(item: dict) -> dict | None:
 # ── the allow list ────────────────────────────────────────────────────────────
 
 def _avito_input(text: str, where: Where, limit: int) -> dict:
-    return {"urls": [f"https://www.avito.ru/{quote(where.avito_city)}/vakansii?q={quote_plus(text)}"],
-            "max_items_per_url": limit, "ignore_url_failures": True, "include_raw_data": False}
+    # Avito's «Вакансии» category; a page is 50 listings; no region — the whole country
+    return {"query": text, "category": ["jobs"],
+            **({"region": [where.avito_city]} if where.avito_city != "all" else {}),
+            "maxItems": limit, "maxPagesPerSearch": math.ceil(limit / 50), "trackChanges": False}
 
 
 def _rabota_input(text: str, where: Where, limit: int) -> dict:
@@ -236,7 +238,8 @@ def _hh_input(text: str, where: Where, limit: int) -> dict:
 
 
 ACTORS = {a.board: a for a in (
-    Actor("avito", "stealth_mode/avito-jobs-search-scraper", "0.0.6", "Авито Работа", 0.003, 0.005, 2,
+    # «request» ($0.0077) is not charged for runs started through the API; change tracking is off
+    Actor("avito", "dami_studio/avito-listings-scraper", "0.1.107", "Авито Работа", 0.0003, 0.0025, 1,
           _avito_input, read_avito),
     Actor("rabota", "scrapingmonkey/rabota-ru-scraper", "0.0.1", "rabota.ru", 0.003, 0.00005, 1,
           _rabota_input, read_rabota),

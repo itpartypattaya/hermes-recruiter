@@ -151,8 +151,8 @@ versions. SuperJob is MCP-only. The full list is in [plugin.yaml](plugin.yaml).
 **Other boards (optional).** With your own Apify token, `recruiter_market` also reads Avito Rabota, rabota.ru, and
 LinkedIn and Indeed for roles abroad ([docs/setup/apify.md](docs/setup/apify.md), Russian). Apify's Free plan gives
 $5 of credit a month without a card; when it runs out, Apify stops until the next month instead of charging you. At
-$2–3 per 1,000 results that is about 1,700–2,500 vacancies a month. Each run has a dollar cap. The Avito source has
-not returned listings in a live test yet.
+$0.30 per 1,000 on Avito that is about 14,000 vacancies a month, at $3 on rabota.ru about 1,600. Each run has a dollar
+cap.
 
 The repository also ships agent skills for MCP clients (setup, client CV, market, vacancy, company check and a
 TenHunter assistant that makes no network calls): `hermes-recruiter skills install` copies them into
