@@ -453,7 +453,9 @@ class RecruiterService:
                                  "vacancy": (item.get("vacancy") or {}).get("name"),
                                  "from_state_id": (item.get("employer_state") or {}).get("id"),
                                  "from_state": (item.get("employer_state") or {}).get("name"),
-                                 "to_state": (found.get("resulting_employer_state") or {}).get("name")},
+                                 "to_state": (found.get("resulting_employer_state") or {}).get("name"),
+                                 # the stage the human approves moving to: checked against hh again at the confirmation
+                                 "to_state_id": (found.get("resulting_employer_state") or {}).get("id") or action},
                                 *await self.client.current_account())
         return {"draft_id": draft.id, "negotiation_id": str(negotiation_id), "action": action,
                 "action_name": found.get("name"), "candidate": person(item.get("resume")),
@@ -470,7 +472,12 @@ class RecruiterService:
 
         async def run(draft: Draft) -> tuple[dict, dict]:
             nid, act = draft.payload["negotiation_id"], draft.payload["action"]
-            result = await self.client.change_stage(nid, act, expected_state=draft.preview.get("from_state_id"))
+            target = draft.preview.get("to_state_id")
+            if not target:
+                raise hh.StageActionError("This draft does not say which stage its action leads to (an older version "
+                                          "made it); nothing was changed. Make a new draft.")
+            result = await self.client.change_stage(nid, act, expected_state=draft.preview.get("from_state_id"),
+                                                    expected_target=target)
             return ({"action": act, **result}, {"done": True, "negotiation_id": nid, "action": act})
         return await self._confirm(draft_id, STAGE, payload, approve, run)
 

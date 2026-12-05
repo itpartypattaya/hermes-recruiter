@@ -238,6 +238,44 @@ class StageConfirmation(Base):
         self.assertEqual(self.hh.writes, [])
         self.assertEqual(self.state.get_draft(d["draft_id"])["status"], "done")
 
+    def lead(self, action: str, to: dict):
+        """hh now leads the action `action` of the response to another stage than when the draft was made."""
+        for a in self.hh.negotiations["4000000001"]["actions"]:
+            if a["id"] == action:
+                a["resulting_employer_state"] = dict(to)
+
+    def test_hh_leading_the_action_to_another_stage_than_the_preview_changes_nothing(self):
+        """Codex, README review 06.12 (blocker 3): the human approved «→ Отказ»; by the confirmation hh lists the same
+        action id leading elsewhere. The batch checks this; one stage change must too: zero PUT, a new draft."""
+        d = run(self.svc.stage_draft("4000000001", "discard_by_employer"))
+        self.lead("discard_by_employer", {"id": "phone_interview", "name": "Телефонное интервью"})
+        with self.assertRaisesRegex(C.StageActionError, "another stage than the draft"):
+            run(self.svc.stage_confirm(d["draft_id"], "4000000001", "discard_by_employer"))
+        self.assertEqual(self.hh.writes, [])
+        self.assertEqual(self.state.get_draft(d["draft_id"])["status"], "pending")
+
+    def test_a_substituted_target_the_response_is_on_is_not_taken_for_done(self):
+        """hh leads the action elsewhere and the response already stands there: that is not the stage the human
+        approved, so it is no «already done» either — the response moved, nothing is changed and the draft stays."""
+        d = run(self.svc.stage_draft("4000000001", "discard_by_employer"))
+        self.lead("discard_by_employer", {"id": "phone_interview", "name": "Телефонное интервью"})
+        self.hh.negotiations["4000000001"]["employer_state"] = {"id": "phone_interview", "name": "Телефонное интервью"}
+        with self.assertRaises(C.StageActionError):
+            run(self.svc.stage_confirm(d["draft_id"], "4000000001", "discard_by_employer"))
+        self.assertEqual(self.hh.writes, [])
+        self.assertNotEqual(self.state.get_draft(d["draft_id"])["status"], "done")
+
+    def test_a_stage_draft_without_its_target_is_refused_not_run_unchecked(self):
+        """A draft made before the target was recorded (an upgrade within its 10 minutes) is not run blind."""
+        from recruiter.service import STAGE
+        employer, manager = run(self.svc.client.current_account())
+        d = self.svc.gate.draft(STAGE, {"negotiation_id": "4000000001", "action": "discard_by_employer"},
+                                {"candidate": "Алексей", "from_state_id": "response", "from_state": "Отклик",
+                                 "to_state": "Отказ"}, employer, manager)
+        with self.assertRaisesRegex(C.StageActionError, "new draft"):
+            run(self.svc.stage_confirm(d.id, "4000000001", "discard_by_employer"))
+        self.assertEqual(self.hh.writes, [])
+
     def test_hh_limit_on_stage_change_is_reported_and_draft_kept(self):
         d = run(self.svc.stage_draft("4000000001", "consider"))
         self.hh.fail_next[("PUT", r"/negotiations/consider/\d+")] = error("in_a_row_limit")

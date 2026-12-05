@@ -111,6 +111,8 @@
   only market fields are kept: phones, e-mails, contact persons, recruiters, private sellers' names never leave.
   Pay is monthly: Авито's «на руки» and «до вычета» apart, no pay per shift or hour; abroad a row per currency.
 - hh.ru through Apify only for a user without a working hh sign-in, with a warning about hh's terms (п. 6.1.38).
+- The Avito actor is not confirmed on live listings: two runs at its pinned build (06.12) started and kept to both
+  caps (about $0.01 each) but loaded no page of Avito and returned nothing. The other actors were not run live.
 - `doctor` names the Apify setup; the token goes only into the Authorization header.
 
 ### Housekeeping
@@ -123,6 +125,9 @@
 - The etalon without hh's history: a run whose recall and knock-outs pass and whose cut does not is «not proven»
   (`not_proven`), not failed — refusals after a call stay among the rejected and pull the measured cut down; the
   report says so. A recall below its threshold still fails; with `--history` the verdicts are as before.
+- One stage change (`hh_stage_confirm`) now checks, as a batch does, that hh still leads the action to the stage the
+  person approved (the draft records its id): otherwise nothing is changed and a new draft is asked for. «Already on
+  the stage» counts only the approved stage, never the one hh names at the confirmation. Found by Codex's review.
 - Tests: the bot-lock test on Windows killed the venv redirector instead of the interpreter holding the lock, and now
   and then found the lock still taken; it now starts the real interpreter.
 
