@@ -265,16 +265,21 @@ async def snapshot(client, text: str, area: str | None = None, region: str | Non
         if apify is None:
             failed.append(f"{actor.name}: no APIFY_TOKEN — the setup is in docs/setup/apify.md")
             continue
+        if board == "hh":
+            warnings.append(A.HH_TERMS)          # said before the run: the collection is the user's, whatever comes back
         try:
             got = await apify.run(actor, text, where, limit or A.DEFAULT_LIMIT)
         except A.ApifyError as exc:
-            failed.append(f"Apify, {actor.name}: {exc}")
+            if exc.run:                           # it started, so it may have spent credit: say how much at most
+                runs.append(exc.run)
+                failed.append(f"Apify, {actor.name}: {exc}. The run started: up to ${exc.run['cap_usd']:.2f} could be "
+                              f"spent (estimate ${exc.run['estimate_usd']}).")
+            else:
+                failed.append(f"Apify, {actor.name}: {exc}")
             continue
         parts.update(parts_of("apify_hh" if board == "hh" else board, got["listings"]))
         runs.append(got["run"])
         examples += [i for i in got["listings"] if i["from"] or i["to"]][:share]
-        if board == "hh":
-            warnings.append(A.HH_TERMS)
     if not parts:
         raise MarketError("; ".join(failed) or "no source was read")
     out = {"text": text, "sources": parts, "failed": failed, "examples": examples, "table": table(text, parts),

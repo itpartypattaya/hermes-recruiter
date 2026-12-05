@@ -101,6 +101,8 @@ LOCAL = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
 DOWNLOAD = ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=True)
 CARD = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False)
 WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint=False, openWorldHint=True)
+# reads, but may start a paid run on the user's Apify account (recruiter_market with boards): not read-only
+PAID = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=True)
 
 # Refusals the model must read to act on (wrong draft, hh limit, sign-in lost): their text is safe by
 # construction (no tokens, only hh codes). Anything else stays a generic "Error executing tool".
@@ -523,7 +525,7 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         no model, no brand. From an hh resume (resume_id) or a local file (path)."""
         return await explained(versions("clean", resume_id=resume_id, path=path, format=format))
 
-    @server.tool(annotations=READ)
+    @server.tool(annotations=PAID)
     async def recruiter_market(text: str, area_id: str | None = None, trudvsem_region: str | None = None,
                                boards: list[str] | None = None, avito_city: str | None = None,
                                rabota_region_id: int | None = None, abroad_location: str | None = None,

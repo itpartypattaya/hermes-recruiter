@@ -459,3 +459,88 @@ class Doctor(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CodexReview(Base):
+    """Codex's review of 06.12 (findings 1–4, 9): the money cap is never above the setting; the run is not passed off
+    as read-only, and the hh warning and the spend are there even when reading its listings fails; the deadline bounds
+    the waiting and an abort Apify did not confirm is not called «aborted»; one odd row is one unreadable row;
+    the documented prices are the ones the estimate uses."""
+
+    def test_the_money_cap_sent_to_apify_is_never_above_the_setting(self):
+        for setting, sent in ((0.019, "0.01"), (0.29, "0.29"), (0.25, "0.25")):
+            fake = FakeApify([avito(1, "от 60 000 ₽")])
+            out = self.snap(fake, ["avito"], max_usd=setting, limit=200)
+            [(_, _, params, _)] = fake.started()
+            self.assertEqual(params["maxTotalChargeUsd"], sent, setting)
+            self.assertLessEqual(float(params["maxTotalChargeUsd"]), setting)
+            self.assertEqual(out["apify"][0]["cap_usd"], float(sent))
+        with self.assertRaises(A.ApifyError):
+            A.from_settings({"APIFY_TOKEN": TOKEN, "RECRUITER_APIFY_MAX_USD": "0.005"}.get)   # no cent to cap at
+
+    def test_the_mcp_tool_that_may_start_a_paid_run_is_not_read_only(self):
+        from recruiter.mcp.server import build_server
+        from recruiter.service import RecruiterService
+        server = build_server(RecruiterService(HHConfig.from_settings(SETTINGS, self.home)))
+        tools = {t.name: t for t in run(server.list_tools())}
+        self.assertFalse(tools["recruiter_market"].annotations.read_only_hint)
+
+    def no_sign_in(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        return HHClient(HHConfig.from_settings(SETTINGS, Path(tmp.name)))
+
+    def test_the_hh_warning_and_the_spend_come_even_when_the_listings_cannot_be_read(self):
+        fake = FakeApify([hh_apify(1, 90_000, 120_000)], items_status=500)
+        out = self.snap(fake, ["hh"], client=self.no_sign_in())
+        self.assertEqual(out["warnings"], [A.HH_TERMS])
+        [spent] = out["apify"]
+        self.assertEqual((spent["board"], spent["items"]), ("hh", 0))
+        self.assertGreater(spent["cap_usd"], 0)
+        self.assertIn("estimate_usd", spent)
+        self.assertIn("could be spent", out["failed"][-1])
+
+    def test_the_deadline_bounds_the_wait_of_every_poll(self):
+        now = [0.0]
+        fake = FakeApify([avito(1, "от 60 000 ₽")], statuses=["RUNNING"] * 50)
+        polls = []
+
+        async def request(method, path, params, body):
+            if path.startswith("/actor-runs/") and method == "GET":
+                polls.append(params["waitForFinish"])
+                now[0] += params["waitForFinish"]                    # Apify holds the poll that long
+            return await fake(method, path, params, body)
+        account = A.Apify(TOKEN, 0.25, request=request, clock=lambda: now[0], deadline=150)
+        run(M.snapshot(self.client, "менеджер", fetch=tv_fetch([]), boards=["avito"], apify=account))
+        self.assertEqual(polls, [60, 60, 30])                          # 150 s and not a second more
+        self.assertLessEqual(now[0], 150)
+        self.assertTrue(fake.aborted)
+
+    def test_an_abort_apify_did_not_confirm_is_not_called_aborted(self):
+        fake = FakeApify([avito(1, "от 60 000 ₽")], statuses=["RUNNING"] * 20)
+
+        async def request(method, path, params, body):
+            if path.endswith("/abort"):
+                await fake(method, path, params, body)
+                return 500, {"error": {"type": "internal-server-error"}}
+            return await fake(method, path, params, body)
+        ticks = iter(range(0, 10_000, 100))
+        account = A.Apify(TOKEN, 0.25, request=request, clock=lambda: next(ticks), deadline=300)
+        out = run(M.snapshot(self.client, "менеджер", fetch=tv_fetch([]), boards=["avito"], apify=account))
+        self.assertNotEqual(out["apify"][0]["status"], "ABORTED")
+        self.assertIn("abort was not confirmed", out["apify"][0]["note"])
+
+    def test_one_odd_row_is_one_unreadable_row_and_the_rest_stays(self):
+        odd = {"title": "Менеджер", "salary": {"mode": 1}}
+        fake = FakeApify([hh_apify(1, 90_000, 120_000), odd, hh_apify(2, 100_000, 130_000)])
+        out = self.snap(fake, ["hh"], client=self.no_sign_in())
+        self.assertEqual((out["apify"][0]["items"], out["apify"][0]["unreadable"]), (2, 1))
+        self.assertIn("trudvsem", out["sources"])
+
+    def test_the_documented_price_of_every_actor_is_the_one_the_estimate_uses(self):
+        doc = (Path(__file__).resolve().parents[1] / "docs" / "setup" / "apify.md").read_text(encoding="utf-8")
+        for actor in A.ACTORS.values():
+            [row] = [line for line in doc.splitlines() if f"`{actor.id}`" in line and line.startswith("|")]
+            per_1000 = round(actor.item_usd * 1000, 4)
+            price = (f"${per_1000:g}" if per_1000 >= 1 else f"${per_1000:.2f}").replace(".", ",") + " за 1 000"
+            self.assertIn(price, row, actor.id)

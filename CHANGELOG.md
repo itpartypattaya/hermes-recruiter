@@ -105,12 +105,16 @@
   access stops until the next month and nothing is charged.
 - Only actors of an allow list run, each at a pinned build. Every run is capped twice: the listings in the actor's
   own input and `maxItems` (`apify_limit`, default 50, at most 200), and `maxTotalChargeUsd` — twice the estimate at
-  the store prices, never above `RECRUITER_APIFY_MAX_USD` (default $0.25). A run still going after 7 minutes is
-  aborted and what it collected is kept; each run's estimate is in the answer.
+  the store prices, rounded down to a cent and never above `RECRUITER_APIFY_MAX_USD` (default $0.25, at least
+  $0.01). No wait goes past 7 minutes: then the run is aborted and what it collected is kept; an abort Apify did not
+  confirm is said so (the run may go on to its cap). Each run's estimate and cap are in the answer — also when the
+  run started and its listings could not be read. The MCP tool is not marked read-only: it may start a paid run.
 - What an actor returns is checked at the door (an actor that changed its output is an error naming the build), and
-  only market fields are kept: phones, e-mails, contact persons, recruiters, private sellers' names never leave.
+  only market fields are kept: phones, e-mails, contact persons, recruiters, private sellers' names never leave. A
+  row of a shape this version does not know is one unreadable row; the rest of the run and the other boards stay.
   Pay is monthly: Авито's «на руки» and «до вычета» apart, no pay per shift or hour; abroad a row per currency.
-- hh.ru through Apify only for a user without a working hh sign-in, with a warning about hh's terms (п. 6.1.38).
+- hh.ru through Apify only for a user without a working hh sign-in, with a warning about hh's terms (п. 6.1.38),
+  given before the run starts, whatever it brings back.
 - The Avito actor is not confirmed on live listings: two runs at its pinned build (06.12) started and kept to both
   caps (about $0.01 each) but loaded no page of Avito and returned nothing. The other actors were not run live.
 - `doctor` names the Apify setup; the token goes only into the Authorization header.
@@ -119,15 +123,19 @@
 
 - Drafts with a known outcome (never sent, declined, refused by hh, or done) are deleted 30 days after they were
   made — as long as the downloaded resumes are kept; a draft whose outcome is unknown, or that is stuck confirming, is
-  kept whatever its age.
+  kept whatever its age. A confirmation of a draft that is not found says it may have been done and deleted by
+  age, and to check the response in hh before making a new one.
 - `doctor` removes `hh_tokens.json.<pid>.tmp` (and SuperJob's) left by a process killed while saving a pair, when it
-  holds nothing new; one with a whole pair newer than the token file is kept and named — it may be the only valid one.
-- The etalon without hh's history: a run whose recall and knock-outs pass and whose cut does not is «not proven»
+  holds nothing new. Nothing is removed while the token file holds no whole pair (broken, or without a refresh token),
+  and one with a whole pair newer than the token file is kept and named — it may be the only valid one.
+- The etalon without hh's history: a run whose recall and knock-outs pass — over the scored part and over the whole
+  sample — and whose cut does not is «not proven»
   (`not_proven`), not failed — refusals after a call stay among the rejected and pull the measured cut down; the
   report says so. A recall below its threshold still fails; with `--history` the verdicts are as before.
 - One stage change (`hh_stage_confirm`) now checks, as a batch does, that hh still leads the action to the stage the
   person approved (the draft records its id): otherwise nothing is changed and a new draft is asked for. «Already on
-  the stage» counts only the approved stage, never the one hh names at the confirmation. Found by Codex's review.
+  the stage» counts only the approved stage, never the one hh names at the confirmation. An action hh names no
+  stage for is not drafted, and the id of an action is never taken for a stage. Found by Codex's review.
 - Tests: the bot-lock test on Windows killed the venv redirector instead of the interpreter holding the lock, and now
   and then found the lock still taken; it now starts the real interpreter.
 

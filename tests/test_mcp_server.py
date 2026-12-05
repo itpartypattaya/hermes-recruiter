@@ -26,7 +26,7 @@ READS = {"hh_vacancies", "hh_response_collections", "hh_responses", "hh_response
          "recruiter_setup_guide",
          "recruiter_card", "recruiter_card_prepare", "recruiter_fit_prepare", "recruiter_pair_prepare",
          "recruiter_summary_prepare", "recruiter_score_queue", "recruiter_matrix", "recruiter_shortlist",
-         "recruiter_cv_prepare", "recruiter_market", "recruiter_verify_companies", "recruiter_reference_request",
+         "recruiter_cv_prepare", "recruiter_verify_companies", "recruiter_reference_request",
          "recruiter_references", "sj_vacancies", "sj_responses", "sj_resume", "hh_vacancy_check",
          "hh_vacancy_publications", "hh_vacancy_save_draft", "hh_vacancy_publish_draft", "hh_stage_batch_draft",
          "hh_batch_check_draft", "hh_vacancy_publish_check_draft"}
@@ -37,6 +37,8 @@ LOCAL_WRITES = {"hh_resume_pdf", "recruiter_card_save", "recruiter_submit", "rec
                 "hh_batch_check_confirm", "hh_vacancy_publish_check_confirm"}
 WRITES = {"hh_message_confirm", "hh_stage_confirm", "hh_message_batch_confirm", "hh_vacancy_save_confirm",
           "hh_vacancy_publish_confirm", "hh_stage_batch_confirm"}
+# reads, but may start a paid run on the user's Apify account (Codex 06.12, finding 2): not read-only, not destructive
+PAID = {"recruiter_market"}
 
 
 def text_of(result) -> str:
@@ -64,13 +66,13 @@ class ServerTools(unittest.TestCase):
 
     def test_only_confirm_tools_write_and_they_are_destructive(self):
         tools = {t.name: t for t in asyncio.run(self.server.list_tools())}
-        self.assertEqual(set(tools), READS | WRITES | LOCAL_WRITES)
+        self.assertEqual(set(tools), READS | WRITES | LOCAL_WRITES | PAID)
         for name, tool in tools.items():
             ann = tool.annotations.model_dump(by_alias=True)       # what the client receives
             if name in WRITES:
                 self.assertIs(ann["readOnlyHint"], False, name)
                 self.assertIs(ann["destructiveHint"], True, name)
-            elif name in LOCAL_WRITES:
+            elif name in LOCAL_WRITES or name in PAID:
                 self.assertIs(ann["readOnlyHint"], False, name)
                 self.assertIs(ann["destructiveHint"], False, name)
             else:

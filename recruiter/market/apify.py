@@ -36,13 +36,15 @@ WAIT_S = 60                     # Apify's longest wait per poll
 HTTP_TIMEOUT_S = WAIT_S + 30
 UNREADABLE_SHARE = 0.5
 TERMINAL = {"SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"}
-HH_TERMS = ("hh.ru прочитан через Apify, потому что входа в hh нет. Условия использования сайтов hh.ru (п. 6.1.38) "
+HH_TERMS = ("hh.ru читается через Apify, потому что входа в hh нет. Условия использования сайтов hh.ru (п. 6.1.38) "
             "запрещают автоматизированный сбор информации с сайта: такой сбор — на ответственности пользователя. С "
             "входом в hh тот же поиск идёт официально, через API hh, и Apify для hh не нужен.")
 
 
 class ApifyError(RuntimeError):
-    """A run that could not start or finish; the text says what to do. Never holds the token or a response body."""
+    """A run that could not start or finish; the text says what to do. Never holds the token or a response body.
+    run: what is known of a run that did start (its money cap and estimate) — it may have spent credit."""
+    run: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -241,7 +243,8 @@ ACTORS = {a.board: a for a in (
     Actor("linkedin", "valig/linkedin-jobs-scraper", "0.0.23", "LinkedIn", 0.0004, 0.001, 1,
           _linkedin_input, read_linkedin),
     Actor("indeed", "valig/indeed-jobs-scraper", "0.0.18", "Indeed", 0.0001, 0.001, 1, _indeed_input, read_indeed),
-    Actor("hh", "memo23/hh-ru-scraper", "0.0.86", "hh.ru через Apify", 0.003, 0.0001, 1, _hh_input, read_hh),
+    # «additional-data» ($0.001) is charged only with the e-mail search, which the input turns off
+    Actor("hh", "memo23/hh-ru-scraper", "0.0.86", "hh.ru через Apify", 0.002, 0.0001, 1, _hh_input, read_hh),
 )}
 BOARDS = tuple(ACTORS)
 
@@ -304,8 +307,10 @@ class Apify:
         self.deadline = deadline
 
     def cap(self, actor: Actor, limit: int) -> float:
-        """The run's money cap: twice the estimate, rounded up to a cent, never above max_usd."""
-        return min(self.max_usd, math.ceil(2 * actor.estimate(limit) * 100) / 100)
+        """The run's money cap: twice the estimate rounded up to a cent, or max_usd if that is less — rounded down to a
+        cent, so what Apify gets is never above the setting (which is at least a cent)."""
+        twice = math.ceil(2 * actor.estimate(limit) * 100 - 1e-9) / 100
+        return math.floor(min(self.max_usd, twice) * 100 + 1e-9) / 100
 
     async def run(self, actor: Actor, text: str, where: Where, limit: int) -> dict:
         """Run one actor of the allow list (ACTORS) at its pinned build under both caps; its listings and what it
@@ -322,39 +327,59 @@ class Apify:
         run_id, dataset = str(run.get("id") or ""), str(run.get("defaultDatasetId") or "")
         if not re.fullmatch(r"[A-Za-z0-9]{1,40}", run_id) or not re.fullmatch(r"[A-Za-z0-9]{1,40}", dataset):
             raise ApifyError("Apify started no run (its answer has no run id)")
-        state, started, aborted = str(run.get("status") or ""), self.clock(), False
+        info = {"board": actor.board, "actor": actor.id, "build": actor.build, "status": str(run.get("status") or ""),
+                "items": 0, "unreadable": 0, "cap_usd": cap, "estimate_usd": round(actor.estimate(limit), 4)}
+        try:
+            return await self._finish(actor, run_id, dataset, limit, info)
+        except ApifyError as exc:                 # the run started: say what it may have spent
+            exc.run = info
+            raise
+
+    async def _finish(self, actor: Actor, run_id: str, dataset: str, limit: int, info: dict) -> dict:
+        """Wait for a started run until the deadline — no poll waits past it — then abort it, and read what it
+        collected. An abort Apify did not confirm is said so: the run may go on until its cap."""
+        state, started = info["status"], self.clock()
         while state not in TERMINAL:
-            if self.clock() - started > self.deadline:
-                await self._request("POST", f"/actor-runs/{run_id}/abort", None, None)
-                aborted = True
+            left = self.deadline - (self.clock() - started)
+            if left <= 0:
+                status, _ = await self._request("POST", f"/actor-runs/{run_id}/abort", None, None)
+                if 200 <= status < 300:
+                    state = "ABORTED"
+                else:
+                    state = "ABORT_UNCONFIRMED"
+                    info["note"] = (f"the abort was not confirmed (Apify answered {status}): the run may go on until "
+                                    f"its cap of ${info['cap_usd']:.2f}")
                 break
-            status, body = await self._request("GET", f"/actor-runs/{run_id}", {"waitForFinish": WAIT_S}, None)
+            status, body = await self._request("GET", f"/actor-runs/{run_id}",
+                                               {"waitForFinish": max(1, min(WAIT_S, int(left)))}, None)
             if status != 200:
                 raise refusal(status, body)
             data = body.get("data") if isinstance(body, dict) and isinstance(body.get("data"), dict) else {}
             state = str(data.get("status") or state)
+        info["status"] = state
         status, items = await self._request("GET", f"/datasets/{dataset}/items",
                                             {"clean": "true", "format": "json", "limit": limit}, None)
         if status != 200 or not isinstance(items, list):
             raise ApifyError(f"the listings of the run could not be read (Apify answered {status})")
         rows, unreadable = [], 0
         for item in items[:limit]:
-            row = actor.read(item) if isinstance(item, dict) else None
+            try:
+                row = actor.read(item) if isinstance(item, dict) else None
+            except (AttributeError, TypeError, ValueError, KeyError):   # a shape of a field this version does not know
+                row = None
             if row is None:
                 unreadable += 1
             elif row:
                 rows.append(row)
+        info.update(items=len(rows), unreadable=unreadable,
+                    estimate_usd=round(actor.starts * actor.start_usd + len(items[:limit]) * actor.item_usd, 4))
         if items and unreadable > UNREADABLE_SHARE * len(items[:limit]):
             raise ApifyError(f"{actor.name}: {unreadable} of {len(items[:limit])} items are not listings this "
                              f"version knows — the actor's output changed (build {actor.build}); update "
                              "hermes-recruiter")
         if not rows and state != "SUCCEEDED":
-            raise ApifyError(f"{actor.name}: the run ended {'aborted after the wait' if aborted else state} with "
-                             "no listings")
-        return {"listings": rows, "run": {
-            "board": actor.board, "actor": actor.id, "build": actor.build, "status": "ABORTED" if aborted else state,
-            "items": len(rows), "unreadable": unreadable, "cap_usd": cap,
-            "estimate_usd": round(actor.starts * actor.start_usd + len(items[:limit]) * actor.item_usd, 4)}}
+            raise ApifyError(f"{actor.name}: the run ended {state} with no listings")
+        return {"listings": rows, "run": info}
 
 
 def _http(token: str) -> Request:
@@ -385,6 +410,6 @@ def from_settings(get: Callable[[str], str | None]) -> Apify | None:
         max_usd = float(raw) if raw else DEFAULT_MAX_USD
     except ValueError:
         raise ApifyError(f"{MAX_USD_SETTING} is dollars per run, like 0.25") from None
-    if not (0 < max_usd <= 100):
-        raise ApifyError(f"{MAX_USD_SETTING} is dollars per run, between 0 and 100, like 0.25")
+    if not (0.01 <= max_usd <= 100):
+        raise ApifyError(f"{MAX_USD_SETTING} is dollars per run, from 0.01 to 100, like 0.25")
     return Apify(token, max_usd)
