@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+### Stage batches and checks by hand (v0.3.1)
+
+- `hh_stage_batch_draft` → `hh_stage_batch_confirm` (MCP and Hermes): one stage change (an hh action without
+  required arguments, e.g. `discard_by_employer`) for up to 20 responses, with one message to them or without, under
+  one approval. The preview names the account, each response with its stage now, the stage they go to and the text.
+  For each response the stage changes first (hh documents that order for the candidate's status) and the message goes
+  only after hh answered 204 or the response is on the new stage. A response already there is not changed again
+  («already», apart from «changed»); one that moved to another stage since the preview is not touched and stops the
+  batch. A stage change needs no reservation: it is read before the request and read back after an unclear answer,
+  so a repeat finds it done; an unclear one still off the new stage stops the batch with no second request. A message
+  refused after the stage changed leaves the pair `staged`: going on sends only the message. A response that got the
+  same text from another batch is left out before its stage changes, also when that happens while the human answers.
+- Journal schema 8: `batch_items` is made again with the action, the stages from and to, the `staged` status, how the
+  stage got there (`changed` / `already`) and the check by hand (which, when, by which approved draft); the pairs of
+  schema 7 are kept as they were, in their order.
+- `hh_batch_check_draft` → `hh_batch_check_confirm`: a person who looked at the chat of a response waiting for a check
+  marks it «the message is there» (counted as sent, never sent again) or «it is not» (a new draft of the batch may send
+  it again, with the same idempotency key; in a stage batch only the message). A mark is a write of its own with the
+  person's approval; only a pair whose request is over can be marked, and the next draft shows the pair as sent again
+  after the check.
+- `hh_vacancy_publish_check_draft` → `hh_vacancy_publish_check_confirm`: a publication with an unknown outcome the
+  person found in the hh account is marked published (with the vacancy ids they found, or without), only for the
+  attempt the draft saw; nothing is published from that hh draft again. «Not published» stays the retry with
+  `retry_unknown`.
+- Hermes, against a forged preview: the plugin and the model write to the chat through one bot, and the model could
+  learn the number a posted preview ended with (from the tool's result, and from Hermes's refusal text after a decline,
+  which quotes the card). A posted preview now ends with a random check code, new for every post and kept only in
+  memory; the model gets neither the preview nor the code, and a code serves one approval card — after a decline or
+  a timeout the preview is posted again with a new one.
+- `HHClient.run_action()`: one action of a response by the method and URL hh gave (`change_stage` is built on it).
+- After Codex's code review: a pair's message is reserved only at the attempt count the approved preview saw (the
+  journal counts attempts), so a run approved before a check never sends the repeat the check allowed, and a mark
+  applies only to the attempt the person checked; before changing a stage the run reads its pair in the journal
+  again and leaves one another run already did (and the person may have moved back by hand); «changed» in the report
+  only on hh's 204 — a stage found by reading back after an unclear answer is «already»; a mark «published» without
+  numbers keeps the vacancy ids hh named and shows them. After Codex's recheck: a response sent again after a check
+  is shown with the attempt it will be («повторно после сверки (попытка 2)»), so a yes given to one repeat does not
+  cover a later one (the MCP form compares the text).
+
 ## 0.1.0a1 — 2026-12-05
 
 The first pre-release: a tag in the private repository, not published to PyPI. It holds the work from the plan's

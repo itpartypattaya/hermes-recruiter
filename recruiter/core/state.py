@@ -13,7 +13,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     1: (
@@ -150,6 +150,46 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
             PRIMARY KEY (employer, hh_draft)
         )""",
     ),
+    8: (
+        # Batches of stage changes (recruiter.service, stage_batch_*) and marks after a check by hand. batch_items is
+        # made again with: the hh action of a stage batch ('' in a batch of messages) and the stages a response was
+        # drafted from and goes to; 'staged' — its stage was changed, its message not sent yet; how its stage got
+        # there ('changed' by the batch, or 'already' on it); how many times its message was reserved (`attempt`: a
+        # run approved before a later attempt, and a mark made for an earlier one, no longer match it); the mark a
+        # person approved after checking the chat in hh, when, and the draft of that approval. text_digest is '' in
+        # a batch without a text.
+        """CREATE TABLE batch_items_8 (
+            operation    TEXT NOT NULL,
+            negotiation  TEXT NOT NULL,
+            employer     TEXT NOT NULL,
+            manager      TEXT NOT NULL,
+            text_digest  TEXT NOT NULL,
+            action       TEXT NOT NULL DEFAULT '',
+            from_state   TEXT NOT NULL DEFAULT '',
+            to_state     TEXT NOT NULL DEFAULT '',
+            status       TEXT NOT NULL DEFAULT 'pending'
+                         CHECK (status IN ('pending', 'staged', 'sent', 'unknown')),
+            stage        TEXT NOT NULL DEFAULT '' CHECK (stage IN ('', 'changed', 'already')),
+            attempt      INTEGER NOT NULL DEFAULT 0,
+            message_id   TEXT,
+            error        TEXT,
+            checked      TEXT CHECK (checked IN ('delivered', 'not_delivered')),
+            checked_at   REAL,
+            check_draft  TEXT,
+            created_at   REAL NOT NULL,
+            updated_at   REAL NOT NULL,
+            PRIMARY KEY (operation, negotiation)
+        )""",
+        "INSERT INTO batch_items_8 (operation, negotiation, employer, manager, text_digest, status, message_id, error, "
+        "created_at, updated_at) SELECT operation, negotiation, employer, manager, text_digest, status, message_id, "
+        "error, created_at, updated_at FROM batch_items ORDER BY rowid",
+        "DROP TABLE batch_items",
+        "ALTER TABLE batch_items_8 RENAME TO batch_items",
+        "CREATE INDEX batch_items_by_pair ON batch_items (employer, negotiation, text_digest)",
+        # A publication a person marked as published after checking the hh account: when, and the approved draft.
+        "ALTER TABLE vacancy_publications ADD COLUMN checked_at REAL",
+        "ALTER TABLE vacancy_publications ADD COLUMN check_draft TEXT",
+    ),
 }
 
 
@@ -228,20 +268,26 @@ class State:
             (json.dumps(result, ensure_ascii=False, sort_keys=True), done_at, draft_id))
         return cur.rowcount == 1
 
-    # ── batch messages ────────────────────────────────────────────────────────
-    # pending ──reserve──▶ unknown ──hh accepted──▶ sent
-    #                         ├──hh refused (429, a limit, no chat)──▶ pending
-    #                         └──no clear answer, 409, a crash──▶ stays unknown: a person checks the chat
+    # ── batches ───────────────────────────────────────────────────────────────
+    # messages:  pending ──reserve──▶ unknown ──hh accepted──▶ sent
+    #                                    ├──hh refused (429, a limit, no chat)──▶ pending
+    #                                    └──no clear answer, 409, a crash──▶ stays unknown: a person checks the chat
+    # a stage batch: pending ──the stage changed (or already there)──▶ staged ──the message, as above──▶ sent
+    #                (no text: the stage done ──▶ sent); a refused message goes back to staged
+    # a person's check of an unknown pair: the message is there ──▶ sent; it is not ──▶ pending (staged)
 
     def insert_batch_items(self, operation: str, employer: str, manager: str, text_digest: str,
-                           negotiations: list[str], now: float, keep_after: float) -> None:
+                           negotiations: list[str], now: float, keep_after: float, action: str = "",
+                           stages: dict[str, tuple[str, str]] | None = None) -> None:
         """The pairs of a batch, pending; a pair the batch already has is left as it is. Rows of any batch not
-        touched since keep_after go first."""
+        touched since keep_after go first. A stage batch gives its action and, by response, the stages (from, to)."""
         self._db.execute("DELETE FROM batch_items WHERE updated_at < ?", (keep_after,))
+        stages = stages or {}
         self._db.executemany(
-            "INSERT OR IGNORE INTO batch_items (operation, negotiation, employer, manager, text_digest, created_at, "
-            "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            [(operation, n, employer, manager, text_digest, now, now) for n in negotiations])
+            "INSERT OR IGNORE INTO batch_items (operation, negotiation, employer, manager, text_digest, action, "
+            "from_state, to_state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(operation, n, employer, manager, text_digest, action, *(stages.get(n) or ("", "")), now, now)
+             for n in negotiations])
 
     def batch_items(self, operation: str) -> list[sqlite3.Row]:
         """The pairs of a batch in the order they were added."""
@@ -261,17 +307,48 @@ class State:
                 found[row["negotiation"]] = row["status"]
         return found
 
-    def batch_reserve(self, operation: str, negotiation: str, now: float) -> bool:
-        """pending → unknown, before the request to hh: one atomic statement, so of two confirmations (of this
-        batch or of another one with the same text for the same response) only one gets the pair. False when the
-        pair is not pending any more or another batch sent, or is sending, this text to this response."""
+    def batch_item(self, operation: str, negotiation: str) -> sqlite3.Row | None:
+        return self._db.execute("SELECT * FROM batch_items WHERE operation = ? AND negotiation = ?",
+                                (operation, negotiation)).fetchone()
+
+    def batch_reserve(self, operation: str, negotiation: str, now: float, from_status: str = "pending",
+                      attempt: int | None = None) -> bool:
+        """pending (staged in a stage batch) → unknown, before the message to hh, counting the attempt: one atomic
+        statement, so of two confirmations (of this batch or of another one with the same text for the same response)
+        only one gets the pair. `attempt`: the count the approved preview saw — a pair sent (or tried) since is not
+        taken by a run approved before that. False when the pair is not in from_status (or at that attempt) any
+        more, or another batch sent, or is sending, this text to this response."""
         cur = self._db.execute(
-            "UPDATE batch_items SET status = 'unknown', error = NULL, updated_at = ? "
-            "WHERE operation = ? AND negotiation = ? AND status = 'pending' AND NOT EXISTS ("
+            "UPDATE batch_items SET status = 'unknown', attempt = attempt + 1, error = NULL, updated_at = ? "
+            "WHERE operation = ? AND negotiation = ? AND status = ? AND (? IS NULL OR attempt = ?) AND NOT EXISTS ("
             "SELECT 1 FROM batch_items o WHERE o.employer = batch_items.employer "
             "AND o.negotiation = batch_items.negotiation AND o.text_digest = batch_items.text_digest "
             "AND o.operation <> batch_items.operation AND o.status IN ('sent', 'unknown'))",
-            (now, operation, negotiation))
+            (now, operation, negotiation, from_status, attempt, attempt))
+        return cur.rowcount == 1
+
+    def batch_staged(self, operation: str, negotiation: str, stage: str, done: bool, now: float) -> bool:
+        """pending → staged once the response is on its new stage (`stage`: 'changed' by the batch or 'already' on
+        it), or → sent when the batch has no text. False when the pair was not pending (another run got there)."""
+        cur = self._db.execute(
+            "UPDATE batch_items SET status = ?, stage = ?, updated_at = ? "
+            "WHERE operation = ? AND negotiation = ? AND status = 'pending'",
+            ("sent" if done else "staged", stage, now, operation, negotiation))
+        return cur.rowcount == 1
+
+    def batch_check(self, operation: str, negotiation: str, delivered: bool, now: float, stale_before: float,
+                    check_draft: str, attempt: int) -> bool:
+        """A person's mark of an unknown pair after checking its chat in hh: delivered → sent; not delivered → back
+        to what it was before the message (pending, or staged in a stage batch). Only for the attempt the person
+        checked, and only once its request is over: answered without a clear yes (an error is kept), or reserved
+        before stale_before (a crash). False otherwise."""
+        cur = self._db.execute(
+            "UPDATE batch_items SET status = CASE WHEN ? THEN 'sent' WHEN action <> '' THEN 'staged' ELSE 'pending' "
+            "END, checked = ?, checked_at = ?, check_draft = ?, updated_at = ? "
+            "WHERE operation = ? AND negotiation = ? AND attempt = ? AND status = 'unknown' "
+            "AND (error IS NOT NULL OR updated_at < ?)",
+            (int(delivered), "delivered" if delivered else "not_delivered", now, check_draft, now, operation,
+             negotiation, attempt, stale_before))
         return cur.rowcount == 1
 
     def batch_mark(self, operation: str, negotiation: str, status: str, now: float, message_id: str | None = None,
@@ -288,6 +365,7 @@ class State:
     #                                ├──hh refused──▶ refused
     #                                ├──no clear answer──▶ unknown ──a person decides, retry──▶ sending
     #                                └──a crash: stays sending; older than a request can last, it counts as unknown
+    # unknown ──a person checked the hh account and approved «published»──▶ published
 
     def publication(self, employer: str, hh_draft: str) -> sqlite3.Row | None:
         return self._db.execute("SELECT * FROM vacancy_publications WHERE employer = ? AND hh_draft = ?",
@@ -332,6 +410,20 @@ class State:
             "WHERE employer = ? AND hh_draft = ? AND attempt = ? AND status = 'sending'",
             (status, json.dumps(vacancy_ids) if vacancy_ids is not None else None, error, now, employer, hh_draft,
              attempt))
+
+    def publication_check(self, employer: str, hh_draft: str, attempt: str, vacancy_ids: list[str], now: float,
+                          stale_before: float, check_draft: str) -> bool:
+        """A person checked the hh account and says attempt `attempt` published the vacancy: → published, with the
+        vacancy ids they found — none given keeps the ids hh named, if it did. Only while that attempt is the last
+        one and is over: unknown, or sending since before stale_before. False otherwise."""
+        ids = json.dumps(vacancy_ids)
+        cur = self._db.execute(
+            "UPDATE vacancy_publications SET status = 'published', "
+            "vacancy_ids = CASE WHEN ? = '[]' THEN COALESCE(vacancy_ids, '[]') ELSE ? END, checked_at = ?, "
+            "check_draft = ?, updated_at = ? WHERE employer = ? AND hh_draft = ? AND attempt = ? "
+            "AND (status = 'unknown' OR (status = 'sending' AND updated_at < ?))",
+            (ids, ids, now, check_draft, now, employer, hh_draft, attempt, stale_before))
+        return cur.rowcount == 1
 
     # ── criteria cards ────────────────────────────────────────────────────────
 

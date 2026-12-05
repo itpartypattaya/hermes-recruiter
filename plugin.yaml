@@ -41,12 +41,18 @@ provides_tools:
   - hh_stage_confirm
   - hh_message_batch_draft
   - hh_message_batch_confirm
+  - hh_stage_batch_draft
+  - hh_stage_batch_confirm
+  - hh_batch_check_draft
+  - hh_batch_check_confirm
   - hh_vacancy_check
   - hh_vacancy_publications
   - hh_vacancy_save_draft
   - hh_vacancy_save_confirm
   - hh_vacancy_publish_draft
   - hh_vacancy_publish_confirm
+  - hh_vacancy_publish_check_draft
+  - hh_vacancy_publish_check_confirm
   - recruiter_doctor
   - recruiter_setup_guide
   - recruiter_card

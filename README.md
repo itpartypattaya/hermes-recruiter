@@ -16,9 +16,12 @@ stage **only after a human confirms**, with the confirmation enforced inside the
 | `hh_message_draft` → `hh_message_confirm` | message to a candidate in the chat of their response |
 | `hh_stage_draft` → `hh_stage_confirm` | change the stage of a response (invite, consider, refuse…) |
 | `hh_message_batch_draft` → `hh_message_batch_confirm` | one message to up to 20 candidates — a refusal to those not chosen, say — under one confirmation |
+| `hh_stage_batch_draft` → `hh_stage_batch_confirm` | one stage change for up to 20 responses — «Отказ», say — with one message to them or without, under one confirmation |
+| `hh_batch_check_draft` → `hh_batch_check_confirm` | after you looked at a chat hh gave no clear answer about: «the message is there» or «it is not» (then a batch may send it again) |
 | `hh_vacancy_check`, `hh_vacancy_publications` | check a vacancy text before it goes to hh, without the network (a limit by age, sex and the like is refused, as hh refuses it); the publication types and packages left for a region and role |
 | `hh_vacancy_save_draft` → `hh_vacancy_save_confirm` | save the vacancy as a draft in your hh account (candidates do not see it) |
 | `hh_vacancy_publish_draft` → `hh_vacancy_publish_confirm` | publish an hh draft (paid): the preview shows the publication type, what is left of the quota and the duplicates hh found; **off unless `RECRUITER_HH_VACANCY_WRITES=1`** |
+| `hh_vacancy_publish_check_draft` → `hh_vacancy_publish_check_confirm` | after a publication hh gave no clear answer to, you found it in the hh account: mark it published, so it is never published again |
 | `recruiter_doctor`, `recruiter_setup_guide` | check the setup, walk the user through registering an hh app |
 | `recruiter_card`, `recruiter_card_save` | the criteria card of a vacancy, set by you and versioned (local, hh is not touched) |
 | `recruiter_card_prepare`, `recruiter_fit_prepare`, `recruiter_pair_prepare`, `recruiter_summary_prepare` → `recruiter_submit` | a task for your client's model (draft a card, fit to the card, two resumes side by side, a candidate summary); the server checks the answer, every quote against the resume, and computes the score itself |
@@ -59,8 +62,21 @@ whole where you confirm (a Telegram message, Hermes's approval window) is refuse
 lives in the data folder and keeps a batch for 180 days: the guard against sending the same text twice covers one
 installation (the MCP server and the Hermes plugin keep separate folders) and that time. In Hermes, batches are
 confirmed only in a direct chat with the bot: the plugin posts the whole list and the text as its own message (all 20
-fit one Telegram message with a usual text), and the approval card names the number that message ends with; a batch
-that goes on after a stop is drafted again and posted anew.
+fit one Telegram message with a usual text) ending with a random check code, and the approval card names that code.
+The model writes to the chat through the same bot, so it never gets the code, and a code serves one card: after you
+decline or do not answer, the list is posted again with a new one. Compare the code before you approve.
+
+**Moving many responses to one stage** — «Отказ» with a polite message, say — is a stage batch: the same journal,
+preview and single confirmation. For each response the stage changes first and the message goes only after hh
+confirmed it (or the response is already on that stage); a response that moved to another stage since the preview
+is not touched. If hh refuses the message after the stage changed, going on sends only the message. A stage change
+needs no reservation: it is read before the request and read back when hh gives no clear answer, so a repeat finds it
+done.
+
+**When hh gave no clear answer** — a message of a batch, a publication — nothing is repeated until you look in the hh
+account and say what you found, and that answer is a write of its own with your approval: «the message is there»
+closes it, «it is not» lets a new draft of the batch send it again with the same idempotency key; «the vacancy is
+published» stops any further publication of that draft (if it was not published, retry the publication instead).
 
 Clients differ in what they do with such a question in auto-approve modes, so **writing is off until you
 enable it for a client** you have checked: put its name into `RECRUITER_MCP_CONFIRM_CLIENTS` in

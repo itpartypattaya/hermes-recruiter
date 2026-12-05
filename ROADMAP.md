@@ -35,8 +35,9 @@ Each version is a finished release. Dates are not promised; the order is.
 
 ## v0.3.1 — batch replies
 - One confirmation for a list of replies: a digest of the list, the status of each pair stored, stop on rate
-  limits, a retry sends only what was not sent. Done for messages (one text to up to 20 responses); a batch
-  change of stage, and a message with a stage change, come later.
+  limits, a retry sends only what was not sent. Done: one text to up to 20 responses; one stage change for up to 20
+  responses, with one message (stage first, then the message) or without; a person's mark after checking in hh what
+  got no clear answer (a message, a publication), approved like any write.
 
 ## v0.4 — vacancies and the market
 - Brief → vacancy text → checks (discriminatory requirements, salary range, empty fields) → draft in the hh

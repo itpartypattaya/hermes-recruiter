@@ -429,9 +429,13 @@ class HHClient:
         if expected_state and current != expected_state:
             raise StageActionError(f"The response moved to another stage ({current}) since the draft; nothing was "
                                    "changed. Make a new draft.")
-        action = find_action(negotiation, action_id)
-        await self._request(action.get("method") or "PUT", action["url"])
+        await self.run_action(find_action(negotiation, action_id))
         return {"already": False}
+
+    async def run_action(self, action: dict) -> int:
+        """One action of a response (`find_action`), without arguments, by the method and URL hh gave: the status of
+        a 2xx answer (hh documents 204); HHError for 3xx and above."""
+        return (await self._request(action.get("method") or "PUT", action["url"]))[0]
 
     async def save_vacancy_draft(self, body: dict, draft_id: str | None = None) -> dict:
         """POST a new draft of a vacancy (201) or PUT the fields of draft `draft_id` (200); hh answers with the id,

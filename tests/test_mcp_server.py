@@ -28,12 +28,15 @@ READS = {"hh_vacancies", "hh_response_collections", "hh_responses", "hh_response
          "recruiter_summary_prepare", "recruiter_score_queue", "recruiter_matrix", "recruiter_shortlist",
          "recruiter_cv_prepare", "recruiter_market", "recruiter_verify_companies", "recruiter_reference_request",
          "recruiter_references", "sj_vacancies", "sj_responses", "sj_resume", "hh_vacancy_check",
-         "hh_vacancy_publications", "hh_vacancy_save_draft", "hh_vacancy_publish_draft"}
+         "hh_vacancy_publications", "hh_vacancy_save_draft", "hh_vacancy_publish_draft", "hh_stage_batch_draft",
+         "hh_batch_check_draft", "hh_vacancy_publish_check_draft"}
 # write nothing a candidate sees: a PDF, a criteria card, the kept score of a response, a client version file
 LOCAL_WRITES = {"hh_resume_pdf", "recruiter_card_save", "recruiter_submit", "recruiter_cv_submit", "recruiter_cv_clean",
-                "recruiter_reference_consent", "recruiter_reference_note", "recruiter_reference_delete"}
+                "recruiter_reference_consent", "recruiter_reference_note", "recruiter_reference_delete",
+                # marks after a check by hand: local, each approved by the human
+                "hh_batch_check_confirm", "hh_vacancy_publish_check_confirm"}
 WRITES = {"hh_message_confirm", "hh_stage_confirm", "hh_message_batch_confirm", "hh_vacancy_save_confirm",
-          "hh_vacancy_publish_confirm"}
+          "hh_vacancy_publish_confirm", "hh_stage_batch_confirm"}
 
 
 def text_of(result) -> str:

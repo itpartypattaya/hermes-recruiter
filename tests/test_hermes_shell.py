@@ -513,9 +513,10 @@ class Vacancies(Base):
     def saves(self):
         return [w for w in self.hh.writes if w[1].startswith("/vacancies/drafts")]
 
-    def test_a_save_is_shown_whole_in_its_own_message_and_approved_by_its_fingerprint(self):
+    def test_a_save_is_shown_whole_in_its_own_message_and_approved_by_its_check_code(self):
         """The save preview holds the whole description (hh wants 200 characters or more), longer than Hermes's
-        approval card: the plugin posts it to the chat as its own message, and the card names its fingerprint."""
+        approval card: the plugin posts it to the chat as its own message ending with a check code, and the card
+        names that code (06.12: a random code instead of the draft's fingerprint, which the model could learn)."""
         self.gateway()
         d = self.save_draft()
         self.assertTrue(d.get("preview_posted"), d)
@@ -524,12 +525,13 @@ class Vacancies(Base):
         shown = self.hermes.posted[0]
         self.assertIn(self.FIELDS["description"].strip(), shown)
         self.assertGreater(P.display.units(shown), 500)                # would not fit Telegram's card
-        mark = re.search(r"Черновик ([0-9a-f]{8})\.$", shown).group(1)
+        self.assertRegex(shown, r"\nЧерновик [0-9a-f]{8}\.\nКод сверки: [A-Z0-9]{6}$")
+        mark = re.search(r"Код сверки: ([A-Z0-9]{6})$", shown).group(1)
         self.assertEqual(self.saves(), [])
         out = self.save(d)
         self.assertTrue(out.get("saved"), out)
         card = self.hermes.asked[-1]
-        self.assertIn(f"Черновик {mark}.", card)
+        self.assertIn(f"«Код сверки: {mark}»", card)
         self.assertIn("«Кладовщик на склад»", card)
         self.assertIsNone(P.display.unfit(card, "telegram"))
         self.assertEqual([(m, p) for m, p, _ in self.saves()], [("POST", "/vacancies/drafts")])

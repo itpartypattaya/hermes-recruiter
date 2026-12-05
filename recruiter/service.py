@@ -13,6 +13,16 @@ draft: a batch stopped by hh (429, in_a_row_limit) goes on by confirming the sam
 by a new draft of the same operation after it expired, and only the pairs still pending are sent. A pair is reserved
 in the journal before its request; without a clear answer from hh it stays `unknown` and the batch never sends to it
 again — a person checks that chat.
+
+A stage batch (`stage_batch_*`) moves up to BATCH_MAX responses to one stage by one hh action and, with a text, sends
+them one message: for each response the stage first (hh documents that order), the message only once the response is
+on the new stage. A stage change needs no reservation: it is a state, read before the request and read back when hh
+gives no clear answer, so a repeat finds it done; the message is reserved as in a batch of messages. A pair whose
+stage changed and whose message was refused waits as `staged`: going on sends only the message.
+
+A pair waiting for a check is marked by a person who looked at its chat in hh (`batch_check_*`, a write of its own
+with the person's approval): the message is there → sent; it is not → the batch may send it again, under a new
+approval, with the same idempotency key.
 """
 from __future__ import annotations
 
@@ -33,8 +43,12 @@ from recruiter.vacancy import publish as vacancy
 MESSAGE = "hh_message"
 STAGE = "hh_stage"
 BATCH = "hh_message_batch"
+STAGE_BATCH = "hh_stage_batch"
+BATCHES = (BATCH, STAGE_BATCH)
+BATCH_CHECK = "hh_batch_check"
 BATCH_MAX = 20
 JOURNAL_DAYS = 180          # rows of the batch journal untouched this long go
+STALE_S = 600               # a request to hh ends well within this (60 s timeout, a token refresh, Hermes's own wait)
 
 
 class Refused(ValueError):
@@ -52,6 +66,8 @@ def preview_text(draft: Draft) -> str:
     channel; how to answer is added by the channel (a box in the client's form, buttons in Telegram)."""
     if draft.kind in vacancy.KINDS:
         return vacancy.text(draft)
+    if draft.kind == BATCH_CHECK:
+        return check_preview_text(draft)
     p, v = draft.payload, draft.preview
     who = f"{v.get('candidate', '?')}, вакансия «{v.get('vacancy') or '?'}», отклик {p['negotiation_id']}"
     tail = f"\n\nЧерновик {draft.digest[:8]}."
@@ -66,18 +82,46 @@ def normalize_text(text: str) -> str:
     return "\n".join(line.rstrip() for line in lines).strip()
 
 
+def _ids(value) -> list[str]:
+    """A list of ids as the model passed it: in order, each once; anything but a list is none."""
+    return list(dict.fromkeys(str(i) for i in value)) if isinstance(value, (list, tuple)) else []
+
+
 def batch_payload(negotiation_ids, text) -> dict:
     """What a batch draft holds and its confirmation repeats: the responses in order, each once, and the text."""
-    ids = negotiation_ids if isinstance(negotiation_ids, (list, tuple)) else []
-    return {"negotiation_ids": list(dict.fromkeys(str(i) for i in ids)), "text": normalize_text(text)}
+    return {"negotiation_ids": _ids(negotiation_ids), "text": normalize_text(text or "")}
+
+
+def stage_batch_payload(negotiation_ids, action, text) -> dict:
+    """…of a stage batch: also the hh action; the text may be empty (a stage change without a message)."""
+    return {**batch_payload(negotiation_ids, text), "action": str(action or "").strip()}
+
+
+def check_payload(operation, delivered, not_delivered) -> dict:
+    """What a mark after a check by hand holds: the batch and the responses by what the person found."""
+    return {"operation": str(operation or ""), "delivered": _ids(delivered), "not_delivered": _ids(not_delivered)}
 
 
 def text_digest(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+    return hashlib.sha256(text.encode("utf-8")).hexdigest() if text else ""
 
 
 def _candidates(n: int) -> str:
     return f"{n} кандидату" if n % 10 == 1 and n % 100 != 11 else f"{n} кандидатам"
+
+
+def _responses(n: int) -> str:
+    return f"{n} отклика" if n % 10 == 1 and n % 100 != 11 else f"{n} откликов"
+
+
+def _again(item: dict) -> str:
+    """The mark of a response sent again after a person's check: with the attempt it will be, so an approval of one
+    repeat is not the same text as an approval of a later one."""
+    return f", повторно после сверки (попытка {int(item.get('attempt') or 0) + 1})"
+
+
+def _account_line(account: dict) -> str:
+    return f"аккаунт hh: {account.get('employer_name') or '?'}, менеджер {account.get('manager_name') or '?'}"
 
 
 def batch_preview_text(account: dict, items: list[dict], text: str, operation: str, digest: str, sent: int = 0,
@@ -86,14 +130,14 @@ def batch_preview_text(account: dict, items: list[dict], text: str, operation: s
     by vacancy, with each name and response id —, the text once, and how far the batch got. Compact: Hermes in
     Telegram shows 500 characters. `items` come grouped by vacancy (the draft orders them so), numbered in the order
     they are sent. The responses waiting for a check are counted, not named: their ids are in the tool's result."""
-    lines = [f"Отправить одно сообщение {_candidates(len(items))} — аккаунт hh: "
-             f"{account.get('employer_name') or '?'}, менеджер {account.get('manager_name') or '?'}."]
+    lines = [f"Отправить одно сообщение {_candidates(len(items))} — {_account_line(account)}."]
     vacancy = None
     for n, item in enumerate(items, 1):
         if n == 1 or item.get("vacancy") != vacancy:
             vacancy = item.get("vacancy")
             lines.append(f"Вакансия «{vacancy or '?'}»:")
-        lines.append(f"{n}. {item.get('candidate') or '?'} — отклик {item['negotiation_id']}")
+        lines.append(f"{n}. {item.get('candidate') or '?'} — отклик {item['negotiation_id']}"
+                     + (_again(item) if item.get("recheck") else ""))
     lines += ["Кандидаты получат это сообщение:", text]
     if sent or unknown:
         lines.append(f"Уже отправлено в этом пакете: {sent}."
@@ -102,30 +146,91 @@ def batch_preview_text(account: dict, items: list[dict], text: str, operation: s
     return "\n".join(lines)
 
 
+def stage_batch_preview_text(account: dict, items: list[dict], text: str, action: str, operation: str, digest: str,
+                             done: int = 0, unknown: int = 0) -> str:
+    """What the human approves for a stage batch (Russian): the account, how many and who — by vacancy, with each
+    name, response id and stage now —, the stage they go to, the text once if there is one, and how far the batch
+    got. A response whose stage was changed already, or that is on the new stage, says so: only its message is left."""
+    targets = {i.get("to_state") or "?" for i in items}
+    one = len(targets) == 1
+    lines = [f"Сменить стадию {_responses(len(items))}" + (f" на «{next(iter(targets))}»" if one else "")
+             + f" (действие {action})" + (" и отправить одно сообщение" if text else "")
+             + f" — {_account_line(account)}."]
+    vacancy = None
+    for n, item in enumerate(items, 1):
+        if n == 1 or item.get("vacancy") != vacancy:
+            vacancy = item.get("vacancy")
+            lines.append(f"Вакансия «{vacancy or '?'}»:")
+        if item.get("staged"):
+            where = "стадия уже сменена"
+        elif item.get("already"):
+            where = f"уже «{item.get('to_state') or '?'}»"
+        else:
+            where = f"сейчас «{item.get('from_state') or '?'}»" + ("" if one else f" → «{item.get('to_state') or '?'}»")
+        lines.append(f"{n}. {item.get('candidate') or '?'} — отклик {item['negotiation_id']}, {where}"
+                     + (_again(item) if item.get("recheck") else ""))
+    lines += ["Кандидаты увидят смену стадии и получат это сообщение:", text] if text else \
+        ["Кандидаты увидят смену стадии."]
+    if done or unknown:
+        lines.append(f"Уже сделано в этом пакете: {done}." + (f" Ждут ручной сверки в hh: {unknown}." if unknown else ""))
+    lines.append(f"Пакет {operation[:8]}, черновик {digest[:8]}.")
+    return "\n".join(lines)
+
+
+def check_preview_text(draft: Draft) -> str:
+    """What the human approves to mark responses of a batch after checking their chats in the hh account."""
+    p, v = draft.payload, draft.preview
+    names = {i["negotiation_id"]: i.get("candidate") or "?" for i in v.get("items") or []}
+    lines = [f"Отметить по вашей проверке в кабинете hh — пакет {p['operation'][:8]}, "
+             f"{_account_line(v.get('account') or {})}."]
+    n = 0
+    for key, head in (("delivered", "Сообщение в чате есть — больше не отправлять:"),
+                      ("not_delivered", "Сообщения в чате нет — можно отправить снова (новым черновиком пакета и "
+                                        "новым одобрением):")):
+        if p[key]:
+            lines.append(head)
+            for nid in p[key]:
+                n += 1
+                lines.append(f"{n}. {names.get(nid, '?')} — отклик {nid}")
+    lines.append(f"Черновик {draft.digest[:8]}.")
+    return "\n".join(lines)
+
+
 def batch_view(draft: Draft, state: State) -> dict:
-    """A batch draft as the journal stands now. todo: its items to send now, in its order — pending in its batch, and
-    not sent (or being sent, or maybe sent) by another batch with the same text; taken: its pending responses that
-    another batch holds, with that batch's status; sent: how many pairs of its batch were sent; unknown: the
-    responses of its batch that wait for a check."""
+    """A batch draft as the journal stands now. todo: its items to do now, in its order — pending in its batch (in a
+    stage batch also staged: the message is left), and not sent (or being sent, or maybe sent) this text by another
+    batch; each flagged `staged` and `recheck` (marked «not there» after a check) as the journal says; taken: its open
+    responses that another batch holds with the same text, with that batch's status; sent: how many pairs of its batch
+    are done; unknown: the responses of its batch that wait for a check. Each todo item also carries the pair's
+    attempt count: its message goes only at that count (see State.batch_reserve)."""
     op = draft.preview["operation"]
-    rows = {r["negotiation"]: r["status"] for r in state.batch_items(op)}
-    pending = [i for i in draft.preview["items"] if rows.get(i["negotiation_id"]) == "pending"]
-    taken = state.batch_elsewhere(draft.employer, text_digest(draft.payload["text"]),
-                                  [i["negotiation_id"] for i in pending], op) if pending else {}
-    return {"todo": [i for i in pending if i["negotiation_id"] not in taken], "taken": taken,
-            "sent": sum(1 for s in rows.values() if s == "sent"), "unknown": [n for n, s in rows.items() if s == "unknown"]}
+    rows = {r["negotiation"]: r for r in state.batch_items(op)}
+    open_ = ("pending", "staged") if draft.kind == STAGE_BATCH else ("pending",)
+    items = [dict(i, staged=rows[n]["status"] == "staged", recheck=rows[n]["checked"] == "not_delivered",
+                  attempt=rows[n]["attempt"])
+             for i in draft.preview["items"] if (n := i["negotiation_id"]) in rows and rows[n]["status"] in open_]
+    text = draft.payload["text"]
+    taken = state.batch_elsewhere(draft.employer, text_digest(text), [i["negotiation_id"] for i in items], op) \
+        if items and text else {}
+    return {"todo": [i for i in items if i["negotiation_id"] not in taken], "taken": taken,
+            "sent": sum(1 for r in rows.values() if r["status"] == "sent"),
+            "unknown": [n for n, r in rows.items() if r["status"] == "unknown"]}
 
 
 def batch_text(draft: Draft, view: dict) -> str:
-    """The preview of a batch draft for this view; ConfirmError when nothing is left to send."""
+    """The preview of a batch draft for this view; ConfirmError when nothing is left to do."""
     if not view["todo"]:
         raise ConfirmError("used", nothing_left(view))
-    return batch_preview_text(draft.preview.get("account") or {}, view["todo"], draft.payload["text"],
-                              draft.preview["operation"], draft.digest, view["sent"], len(view["unknown"]))
+    account, op = draft.preview.get("account") or {}, draft.preview["operation"]
+    if draft.kind == STAGE_BATCH:
+        return stage_batch_preview_text(account, view["todo"], draft.payload["text"], draft.payload["action"], op,
+                                        draft.digest, view["sent"], len(view["unknown"]))
+    return batch_preview_text(account, view["todo"], draft.payload["text"], op, draft.digest, view["sent"],
+                              len(view["unknown"]))
 
 
 def batch_preview(draft: Draft, state: State) -> str:
-    """The preview of a batch draft as the journal stands now; ConfirmError when nothing is left to send."""
+    """The preview of a batch draft as the journal stands now; ConfirmError when nothing is left to do."""
     return batch_text(draft, batch_view(draft, state))
 
 
@@ -135,6 +240,58 @@ def nothing_left(view: dict) -> str:
     if view["unknown"]:
         out += f" Waiting for a check in hh (the message may be there): {', '.join(view['unknown'])}."
     return out
+
+
+def _batch_size(ids: list[str]) -> None:
+    if not ids:
+        raise Refused("No responses given: pass negotiation_ids, a list of hh response ids.")
+    if len(ids) > BATCH_MAX:
+        raise Refused(f"A batch holds at most {BATCH_MAX} responses ({len(ids)} given); split the list.")
+
+
+def _item(nid: str, item: dict) -> dict:
+    """What a batch draft keeps of a response: who, which vacancy, its stage now."""
+    state, vac = item.get("employer_state") or {}, item.get("vacancy") or {}
+    return {"negotiation_id": nid, "candidate": person(item.get("resume")), "vacancy": vac.get("name"),
+            "vacancy_id": vac.get("id"), "from_state_id": state.get("id"), "from_state": state.get("name")}
+
+
+def _writable(item: dict, nid: str, problems: list[str]) -> bool:
+    """Can the response get a message now? If not, the problem is noted."""
+    status = item.get("messaging_status")
+    if item.get("chat_id") is None:
+        problems.append(f"{nid}: no chat on hh")
+    elif status not in (None, "ok"):
+        problems.append(f"{nid}: hh does not let you write there now (messaging_status: {code(status)})")
+    else:
+        return True
+    return False
+
+
+def _target(item: dict, action: str, row, problems: list[str], nid: str) -> tuple[str, str] | None:
+    """The stage (id, name) a stage batch moves the response to, or None with the problem noted: the stage hh names
+    for the action. A response of the batch already on the batch's stage needs the action no more; one whose stage
+    the batch changed must still be on it."""
+    now_at = item.get("employer_state") or {}
+    if row is not None and row["to_state"]:
+        if row["status"] == "staged" and now_at.get("id") != row["to_state"]:
+            problems.append(f"{nid}: moved to another stage ({code(now_at.get('id'))}) after this batch changed it")
+            return None
+        if now_at.get("id") == row["to_state"]:
+            return row["to_state"], now_at.get("name") or row["to_state"]
+    try:
+        found = hh.find_action(item, action)
+    except hh.StageActionError as exc:
+        problems.append(f"{nid}: {exc} Its stage now: {code(now_at.get('id'))}")
+        return None
+    target = found.get("resulting_employer_state") or {}
+    if not target.get("id"):
+        problems.append(f"{nid}: hh does not say which stage the action {action} leads to")
+        return None
+    if row is not None and row["to_state"] and target["id"] != row["to_state"]:
+        problems.append(f"{nid}: the action {action} leads to another stage now than when this batch began")
+        return None
+    return str(target["id"]), str(target.get("name") or target["id"])
 
 
 def _grouped(items: list[dict]) -> list[dict]:
@@ -329,48 +486,27 @@ class RecruiterService:
         ids, text = payload["negotiation_ids"], payload["text"]
         if not text:
             raise Refused("The message is empty.")
-        if not ids:
-            raise Refused("No responses given: pass negotiation_ids, a list of hh response ids.")
-        if len(ids) > BATCH_MAX:
-            raise Refused(f"A batch holds at most {BATCH_MAX} responses ({len(ids)} given); split the list.")
+        _batch_size(ids)
         account = await self.client.account()
         digest = text_digest(text)
-        own: dict[str, str] = {}
-        if operation:
-            own = self._batch_of(str(operation), account, digest, ids)
+        own = self._batch_of(str(operation), account, digest, "", ids) if operation else {}
         operation = str(operation) if operation else str(uuid.uuid4())
-        elsewhere = self.state.batch_elsewhere(account["employer"], digest, ids, operation)
-        left_out = [{"negotiation_id": n, "why": "got this text in another batch" if elsewhere[n] == "sent" else
-                     "may have got this text in another batch (no clear answer from hh): check its chat in hh"}
-                    for n in ids if n in elsewhere]
-        todo = [n for n in ids if own.get(n, "pending") == "pending" and n not in elsewhere]
-        sent_before = sum(1 for s in own.values() if s == "sent")
-        unknown = [n for n, s in own.items() if s == "unknown"]
+        elsewhere, left_out = self._elsewhere(account, digest, ids, operation)
+        todo = [n for n in ids if (n not in own or own[n]["status"] == "pending") and n not in elsewhere]
+        sent_before = sum(1 for r in own.values() if r["status"] == "sent")
+        unknown = [n for n, r in own.items() if r["status"] == "unknown"]
         if not todo:
             raise Refused(f"Nothing left to send in this list: {sent_before} sent in this batch, "
                           f"{len(unknown)} wait for a check in hh{': ' + ', '.join(unknown) if unknown else ''}, "
                           f"{len(left_out)} got this text in another batch.")
         items, problems = [], []
         for nid in todo:                     # sent and unknown pairs are out already: a closed chat there is no bar
-            try:
-                item = await self.client.negotiation(nid)
-            except hh.HHError as exc:
-                if exc.status not in (403, 404):
-                    raise
-                problems.append(f"{nid}: hh does not show this response ({exc.status})")
+            item = await self._response_or_problem(nid, problems)
+            if item is None or not _writable(item, nid, problems):
                 continue
-            status = item.get("messaging_status")
-            if item.get("chat_id") is None:
-                problems.append(f"{nid}: no chat on hh")
-            elif status not in (None, "ok"):
-                problems.append(f"{nid}: hh does not let you write there now (messaging_status: {code(status)})")
-            else:
-                items.append({"negotiation_id": nid, "candidate": person(item.get("resume")),
-                              "vacancy": (item.get("vacancy") or {}).get("name"),
-                              "vacancy_id": (item.get("vacancy") or {}).get("id"),
-                              "from_state_id": (item.get("employer_state") or {}).get("id"),
-                              "from_state": (item.get("employer_state") or {}).get("name"),
-                              "to_state_id": None})        # a stage change with the message: not in this version
+            items.append({**_item(nid, item), "to_state_id": None,       # a batch of messages changes no stage
+                          **({"recheck": True, "attempt": own[nid]["attempt"]} if nid in own and own[nid]["checked"] == "not_delivered"
+                             else {})})
         if problems:
             raise Refused("These responses cannot get a message now; leave them out and draft again: "
                           + "; ".join(problems) + ". Nothing was drafted.")
@@ -399,9 +535,93 @@ class RecruiterService:
                         "human wants it sent, call hh_message_batch_confirm with the same draft_id, negotiation_ids "
                         "and text; the server then asks the human to approve the whole batch once."}
 
-    def _batch_of(self, operation: str, account: dict, digest: str, ids: list[str]) -> dict[str, str]:
-        """The pairs of the batch being gone on with, by response; Refused when it is not this account's, has
-        another text or lacks some of `ids`."""
+    async def stage_batch_draft(self, negotiation_ids, action: str, text: str = "", operation: str | None = None,
+                                unfit: Callable[[str], str | None] | None = None) -> dict:
+        """A draft of one stage change (hh action `action`) for up to BATCH_MAX responses, with one text to them or
+        without. operation: go on with that batch — pairs done or waiting for a check are left out, and a pair whose
+        stage was changed keeps only its message. unfit: as in message_batch_draft."""
+        payload = stage_batch_payload(negotiation_ids, action, text)
+        ids, text, action = payload["negotiation_ids"], payload["text"], payload["action"]
+        if not action:
+            raise Refused("No action given: pass the hh action of the stage change (from hh_response), e.g. "
+                          "discard_by_employer.")
+        hh.seg(action)
+        _batch_size(ids)
+        account = await self.client.account()
+        digest = text_digest(text)
+        own = self._batch_of(str(operation), account, digest, action, ids) if operation else {}
+        operation = str(operation) if operation else str(uuid.uuid4())
+        elsewhere, left_out = self._elsewhere(account, digest, ids, operation) if text else ({}, [])
+        todo = [n for n in ids if (n not in own or own[n]["status"] in ("pending", "staged")) and n not in elsewhere]
+        done_before = sum(1 for r in own.values() if r["status"] == "sent")
+        unknown = [n for n, r in own.items() if r["status"] == "unknown"]
+        if not todo:
+            raise Refused(f"Nothing left to do in this list: {done_before} done in this batch, {len(unknown)} wait "
+                          f"for a check in hh{': ' + ', '.join(unknown) if unknown else ''}, {len(left_out)} got this "
+                          "text in another batch.")
+        items, problems = [], []
+        for nid in todo:
+            item = await self._response_or_problem(nid, problems)
+            if item is None:
+                continue
+            row = own.get(nid)
+            now_at = (item.get("employer_state") or {})
+            target = _target(item, action, row, problems, nid)
+            if target is None or (text and not _writable(item, nid, problems)):
+                continue
+            items.append({**_item(nid, item), "to_state_id": target[0], "to_state": target[1],
+                          **({"staged": True} if row is not None and row["status"] == "staged" else {}),
+                          **({"already": True} if now_at.get("id") == target[0] else {}),
+                          **({"recheck": True, "attempt": row["attempt"]}
+                             if row is not None and row["checked"] == "not_delivered" else {})})
+        if problems:
+            raise Refused("These responses cannot be moved this way now; leave them out and draft again: "
+                          + "; ".join(problems) + ". Nothing was drafted.")
+        items = _grouped(items)
+        names = {"employer_name": account["employer_name"], "manager_name": account["manager_name"]}
+        if unfit:
+            self._fits(items, unfit, lambda chosen: stage_batch_preview_text(names, chosen, text, action, operation,
+                                                                            "0" * 64, BATCH_MAX, BATCH_MAX))
+        now = self._clock()
+        self.state.insert_batch_items(operation, account["employer"], account["manager"], digest,
+                                      [i["negotiation_id"] for i in items], now, now - JOURNAL_DAYS * 86400, action,
+                                      {i["negotiation_id"]: (i["from_state_id"] or "", i["to_state_id"]) for i in items})
+        ordered = [i["negotiation_id"] for i in items]
+        draft = self.gate.draft(STAGE_BATCH, {"negotiation_ids": ordered, "action": action, "text": text},
+                                {"operation": operation, "account": names, "items": items},
+                                account["employer"], account["manager"])
+        return {"draft_id": draft.id, "operation": operation, "negotiation_ids": ordered, "action": action,
+                "text": text, "count": len(items),
+                "recipients": [{k: i.get(k) for k in ("negotiation_id", "candidate", "vacancy", "from_state",
+                                                      "to_state", "staged", "already")} for i in items],
+                "already_done": done_before, "needs_check": unknown, "left_out": left_out,
+                "preview": stage_batch_preview_text(names, items, text, action, operation, draft.digest, done_before,
+                                                    len(unknown)),
+                "expires_in_seconds": TTL_SECONDS,
+                "next": "Show the human the preview as it is: the account, every response with its stage, the new "
+                        "stage and the text. When the human wants it done, call hh_stage_batch_confirm with the same "
+                        "draft_id, negotiation_ids, action and text; the server then asks the human to approve the "
+                        "whole batch once."}
+
+    async def _response_or_problem(self, nid: str, problems: list[str]) -> dict | None:
+        """The response from hh, or None with the problem noted when hh does not show it to this account."""
+        try:
+            return await self.client.negotiation(nid)
+        except hh.HHError as exc:
+            if exc.status not in (403, 404):
+                raise
+            problems.append(f"{nid}: hh does not show this response ({exc.status})")
+            return None
+
+    def _elsewhere(self, account: dict, digest: str, ids: list[str], operation: str) -> tuple[dict, list[dict]]:
+        """The responses that got this text from another batch, or may have, and why each is left out."""
+        elsewhere = self.state.batch_elsewhere(account["employer"], digest, ids, operation)
+        return elsewhere, [{"negotiation_id": n, "why": "got this text in another batch" if elsewhere[n] == "sent" else
+                            "may have got this text in another batch (no clear answer from hh): check its chat in hh"}
+                           for n in ids if n in elsewhere]
+
+    def _batch_rows(self, operation: str, account: dict) -> dict[str, sqlite3.Row]:
+        """The pairs of a batch by response; Refused when there is none or it is not this account's."""
         rows = self.state.batch_items(operation)
         if not rows:
             raise Refused("No batch with this operation here. Leave operation out to start a new batch.")
@@ -410,10 +630,22 @@ class RecruiterService:
         if rows[0]["manager"] != account["manager"]:
             raise Refused("This batch was started by another hh manager than the one signed in now; only that "
                           "manager can go on with it.")
-        if rows[0]["text_digest"] != digest:
+        return {r["negotiation"]: r for r in rows}
+
+    def _batch_of(self, operation: str, account: dict, digest: str, action: str, ids: list[str]) -> dict:
+        """The pairs of the batch being gone on with, by response; Refused when it is not this account's, is of the
+        other kind, has another action or text, or lacks some of `ids`."""
+        own = self._batch_rows(operation, account)
+        first = next(iter(own.values()))
+        if bool(first["action"]) != bool(action):
+            raise Refused("This operation is a batch of stage changes: go on with hh_stage_batch_draft." if first["action"]
+                          else "This operation is a batch of messages: go on with hh_message_batch_draft.")
+        if first["action"] != action:
+            raise Refused(f"This batch moves responses by the action {first['action']}; pass that action, or leave "
+                          "operation out to start a new batch.")
+        if first["text_digest"] != digest:
             raise Refused("The text differs from the batch's text. Pass the batch's text exactly, or leave operation "
                           "out to start a new batch with the new text.")
-        own = {r["negotiation"]: r["status"] for r in rows}
         outside = [n for n in ids if n not in own]
         if outside:
             raise Refused(f"Not in this batch: {', '.join(outside)}. A batch keeps its list; start a new batch for "
@@ -440,8 +672,20 @@ class RecruiterService:
         """Send a batch draft to its responses still to send, in its order, after one approval of the human: only to
         those the approved preview listed. Stops at the first pair hh does not take; what is left goes by confirming
         again (a new approval)."""
-        payload = batch_payload(negotiation_ids, text)
-        draft = self.gate.check(draft_id, BATCH, payload, *await self.client.current_account())
+        return await self._run_batch(draft_id, BATCH, batch_payload(negotiation_ids, text), approve, self._send_pair,
+                                     {"sent": []})
+
+    async def stage_batch_confirm(self, draft_id: str, negotiation_ids, action: str, text: str,
+                                  approve: Approve) -> dict:
+        """Run a stage batch draft after one approval of the human, in its order, only for the responses the approved
+        preview listed: each one's stage, then its message. Stops at the first response hh does not take or that
+        moved; what is left goes by confirming again (a new approval)."""
+        return await self._run_batch(draft_id, STAGE_BATCH, stage_batch_payload(negotiation_ids, action, text),
+                                     approve, self._stage_pair, {"stage_changed": [], "stage_already": [], "sent": []})
+
+    async def _run_batch(self, draft_id: str, kind: str, payload: dict, approve: Approve,
+                         pair: Callable[[Draft, dict, dict], Awaitable[bool]], lists: dict) -> dict:
+        draft = self.gate.check(draft_id, kind, payload, *await self.client.current_account())
         view = batch_view(draft, self.state)
         shown = batch_text(draft, view)
         self.gate.claim(draft)
@@ -450,29 +694,114 @@ class RecruiterService:
         except BaseException as exc:
             self._release(draft, exc, unclear=False)
             raise
-        report: dict = {"operation": draft.preview["operation"], "sent": [], "stopped": None}
+        report: dict = {"operation": draft.preview["operation"], **lists, "stopped": None}
         try:
             for item in view["todo"]:
-                if await self._send_pair(draft, item, report):
+                if await pair(draft, item, report):
                     break
         finally:
             self._finish_batch(draft, report)
         return report
 
     async def _send_pair(self, draft: Draft, item: dict, report: dict) -> bool:
-        """One pair: the account and the chat, the reservation, the POST, the journal. True when the batch stops here.
-        Only the POST can leave the pair unclear: everything before it fails with the pair still pending."""
-        op, nid = draft.preview["operation"], item["negotiation_id"]
+        """One pair of a batch of messages: the account and the chat, then the message. True when the batch stops
+        here. Only the POST can leave the pair unclear: everything before it fails with the pair still pending."""
         try:
             if await self.client.current_account() != (draft.employer, draft.manager):
-                return _stop(report, item, "Another hh account is signed in now than the one that drafted the "
-                                           "batch, so nothing more was sent.")
-            chat = await self.client.chat_of(nid)
+                return _stop(report, item, OTHER_ACCOUNT)
+            chat = await self.client.chat_of(item["negotiation_id"])
         except Exception as exc:  # noqa: BLE001 - nothing was reserved or sent: stop and say why
             return _stop(report, item, reason(exc))
+        return await self._post(draft, item, report, chat, "pending")
+
+    async def _stage_pair(self, draft: Draft, item: dict, report: dict) -> bool:
+        """One response of a stage batch: the account and the response, its stage (unless the batch changed it
+        already), then its message if the batch has a text. True when the batch stops here. The stage needs no
+        reservation: it is read before the request and read back without a clear answer, so a repeat finds it done."""
+        op, nid, text = draft.preview["operation"], item["negotiation_id"], draft.payload["text"]
         try:
-            if not self.state.batch_reserve(op, nid, self._clock()):
-                return False          # another confirmation took it, or another batch sent this text to it
+            if await self.client.current_account() != (draft.employer, draft.manager):
+                return _stop(report, item, OTHER_ACCOUNT)
+            response = await self.client.negotiation(nid)
+        except Exception as exc:  # noqa: BLE001 - nothing was changed or sent: stop and say why
+            return _stop(report, item, reason(exc))
+        now_at = (response.get("employer_state") or {}).get("id")
+        if item.get("staged"):
+            if now_at != item["to_state_id"]:
+                return _stop(report, item, f"The response moved to another stage ({code(now_at)}) after this batch "
+                                           "changed it; its message was not sent.")
+        else:
+            row = self.state.batch_item(op, nid)
+            if row is None or row["status"] != "pending":
+                return False      # another run of this batch did it meanwhile: what the person did since stands
+            if text and self.state.batch_elsewhere(draft.employer, text_digest(text), [nid], op):
+                return False      # another batch sent this text to it (or is sending it) meanwhile: its stage stays
+            if now_at == item["to_state_id"]:
+                stage = "already"
+            elif now_at != item["from_state_id"]:
+                return _stop(report, item, f"The response moved to another stage ({code(now_at)}) since the preview; "
+                                           "nothing was changed for it.")
+            else:
+                stage = await self._change_stage(draft, item, response, report)
+                if stage is None:
+                    return True
+            try:
+                self.state.batch_staged(op, nid, stage, not text, self._clock())
+            except sqlite3.Error as exc:
+                return _stop(report, item, f"The stage is changed, but the local journal could not record it "
+                                           f"({type(exc).__name__}); its message was not sent.")
+            report["stage_changed" if stage == "changed" else "stage_already"].append(nid)
+            if not text:
+                return False
+        chat = response.get("chat_id")
+        if chat in (None, ""):
+            return _stop(report, item, f"Response {nid} has no chat on hh now; its stage is changed, its message was "
+                                       "not sent.")
+        return await self._post(draft, item, report, chat, "staged")
+
+    async def _change_stage(self, draft: Draft, item: dict, response: dict, report: dict) -> str | None:
+        """The stage change of one response, by the action hh lists for it now: 'changed' when hh answered 204;
+        'already' when the answer was not clear but the response is on the new stage when read back (who moved it is
+        not known); None when the batch stops here — hh refused, or the response is not on the new stage after an
+        unclear answer: no second request is sent now."""
+        try:
+            action = hh.find_action(response, draft.payload["action"])
+            if str((action.get("resulting_employer_state") or {}).get("id")) != item["to_state_id"]:
+                _stop(report, item, "hh now leads this action to another stage than the preview showed; nothing was "
+                                    "changed for it.")
+                return None
+        except hh.StageActionError as exc:
+            _stop(report, item, str(exc))
+            return None
+        try:
+            status = await self.client.run_action(action)
+            why = f"hh answered {status}, not 204"
+        except Exception as exc:  # noqa: BLE001 - a clear refusal stops here; anything else is read back
+            clear = 400 <= exc.status < 500 and exc.status != 409 if isinstance(exc, hh.HHError) else refused_by_hh(exc)
+            if clear:
+                _stop(report, item, reason(exc))
+                return None
+            status, why = None, reason(exc)
+        if status == 204:
+            return "changed"
+        try:
+            back = await self.client.negotiation(item["negotiation_id"])
+        except Exception:  # noqa: BLE001 - not read back: as unclear as before
+            back = {}
+        if (back.get("employer_state") or {}).get("id") == item["to_state_id"]:
+            return "already"
+        _stop(report, item, f"hh gave no clear answer to the stage change ({why}) and the response is not on the new "
+                            "stage now; nothing more was done for it. Going on later reads its stage first.")
+        return None
+
+    async def _post(self, draft: Draft, item: dict, report: dict, chat, back: str) -> bool:
+        """The message of one pair: the reservation (from `back`: pending, or staged in a stage batch), the POST, the
+        journal. True when the batch stops here."""
+        op, nid = draft.preview["operation"], item["negotiation_id"]
+        try:
+            if not self.state.batch_reserve(op, nid, self._clock(), back, item.get("attempt")):
+                return False          # another confirmation took it, it was tried since the preview, or another
+                # batch sent this text to it
         except sqlite3.Error as exc:
             return _stop(report, item, f"The local journal could not be written ({type(exc).__name__}); nothing was "
                                        "sent to this response.")
@@ -481,7 +810,7 @@ class RecruiterService:
         except Exception as exc:  # noqa: BLE001 - the pair's outcome is recorded and the batch stops
             surely_not = refused_by_hh(exc) and not (isinstance(exc, hh.HHError) and (exc.status == 409
                                                                                       or exc.status < 400))
-            self._mark(op, nid, "pending" if surely_not else "unknown", report, error=type(exc).__name__)
+            self._mark(op, nid, back if surely_not else "unknown", report, error=type(exc).__name__)
             if surely_not:
                 return _stop(report, item, reason(exc))
             return _stop(report, item, f"hh gave no clear answer ({reason(exc)}): the message may have been "
@@ -503,8 +832,8 @@ class RecruiterService:
                                  "is kept as waiting for a check, so the batch does not send to it again.")
 
     def _finish_batch(self, draft: Draft, report: dict) -> None:
-        """After the run: where the batch stands and what to do next. The draft is done when all it held went out;
-        otherwise it goes back: confirmed again (a new approval) while it is fresh, it sends the rest, or says which
+        """After the run: where the batch stands and what to do next. The draft is done when all it held is done;
+        otherwise it goes back: confirmed again (a new approval) while it is fresh, it does the rest, or says which
         of its responses wait for a check."""
         op = draft.preview["operation"]
         try:
@@ -514,19 +843,97 @@ class RecruiterService:
             report["left_out"] = [{"negotiation_id": n, "why": "another batch sent this text to it" if s == "sent" else
                                    "another batch is sending this text to it, or may have sent it"}
                                   for n, s in view["taken"].items()]
-            report["sent_total"] = view["sent"]
+            report["sent_total" if draft.kind == BATCH else "done_total"] = view["sent"]
             open_ = (report["remaining"] or set(view["unknown"]) & set(draft.payload["negotiation_ids"])
                      or "unknown" in view["taken"].values())
-            if open_:     # confirmed again, it sends what came free, or names what waits for a check
+            if open_:     # confirmed again, it does what came free, or names what waits for a check
                 self.gate.release(draft, unclear=False)
             else:
-                self.gate.done(draft, {"operation": op, "sent": report["sent"]})
+                self.gate.done(draft, {"operation": op, "sent": report["sent"],
+                                       **({"staged": report["stage_changed"]} if draft.kind == STAGE_BATCH else {})})
         except (sqlite3.Error, ConfirmError) as exc:
             report.setdefault("remaining", [])
             report.setdefault("needs_check", [])
             report["warning"] = (f"The local journal could not be read or the draft closed ({type(exc).__name__}); "
                                  f"make a new draft with operation={op} to see what is left.")
-        report["next"] = _batch_next(report, op)
+        report["next"] = _batch_next(report, op, draft.kind)
+
+    # ── a check by hand of what hh gave no clear answer to ──────────────────────
+
+    async def batch_check_draft(self, operation, delivered=None, not_delivered=None,
+                                unfit: Callable[[str], str | None] | None = None) -> dict:
+        """A draft of a person's marks on responses of a batch that wait for a check, after they looked at the chats
+        in the hh account: delivered — the message is there; not_delivered — it is not."""
+        payload = check_payload(operation, delivered, not_delivered)
+        op, yes, no = payload["operation"], payload["delivered"], payload["not_delivered"]
+        if not yes and not no:
+            raise Refused("Name the responses the person checked: delivered (the message is in the chat) and/or "
+                          "not_delivered (it is not).")
+        if set(yes) & set(no):
+            raise Refused(f"Both delivered and not: {', '.join(sorted(set(yes) & set(no)))}. Ask the person again.")
+        _batch_size(yes + no)
+        account = await self.client.account()
+        rows = self._batch_rows(op, account)
+        now = self._clock()
+        other = [n for n in yes + no if n not in rows or rows[n]["status"] != "unknown"]
+        if other:
+            raise Refused(f"Not waiting for a check in this batch: {', '.join(other)}. Only a response whose message "
+                          "got no clear answer from hh is marked.")
+        running = [n for n in yes + no if rows[n]["error"] is None and rows[n]["updated_at"] >= now - STALE_S]
+        if running:
+            raise Refused(f"Still being sent (no answer from hh yet): {', '.join(running)}. Check again in a few "
+                          "minutes.")
+        items = []
+        for nid in yes + no:
+            try:
+                name = person((await self.client.negotiation(nid)).get("resume"))
+            except hh.HHError as exc:
+                if exc.status not in (403, 404):
+                    raise
+                name = "(hh does not show this response)"
+            items.append({"negotiation_id": nid, "candidate": name, "attempt": rows[nid]["attempt"]})
+        preview = {"account": {"employer_name": account["employer_name"], "manager_name": account["manager_name"]},
+                   "items": items}
+        why = unfit(check_preview_text(Draft("", BATCH_CHECK, "", payload, "0" * 64, 0.0, preview))) if unfit else None
+        if why:
+            raise Refused("Too many marks to show where the person approves; mark fewer at once. " + why)
+        draft = self.gate.draft(BATCH_CHECK, payload, preview, account["employer"], account["manager"])
+        return {"draft_id": draft.id, **payload, "preview": preview_text(draft), "expires_in_seconds": TTL_SECONDS,
+                "next": "Show the person the preview as it is. When they confirm what they found in hh, call "
+                        "hh_batch_check_confirm with the same draft_id, operation, delivered and not_delivered; the "
+                        "server asks them to approve it."}
+
+    async def batch_check_confirm(self, draft_id: str, operation, delivered, not_delivered, approve: Approve) -> dict:
+        """Record the marks of a check draft after the person approved them. A response that no longer waits for a
+        check (marked meanwhile) is left as it is and named."""
+        payload = check_payload(operation, delivered, not_delivered)
+
+        async def mark(draft: Draft) -> tuple[dict, dict]:
+            now, op = self._clock(), draft.payload["operation"]
+            attempts = {i["negotiation_id"]: i["attempt"] for i in draft.preview["items"]}
+            done: dict[str, list[str]] = {"delivered": [], "not_delivered": []}
+            missed = []
+            for key in done:
+                for nid in draft.payload[key]:
+                    if self.state.batch_check(op, nid, key == "delivered", now, now - STALE_S, draft.id,
+                                              attempts[nid]):
+                        done[key].append(nid)
+                    else:
+                        missed.append(nid)
+            out: dict = {"checked": done}
+            if missed:
+                out["not_marked"] = missed
+            parts = []
+            if done["not_delivered"]:
+                parts.append(f"To send to {', '.join(done['not_delivered'])} again, make a new draft of the batch with "
+                             f"operation={op} and its text (hh_message_batch_draft, or hh_stage_batch_draft with its "
+                             "action): the person approves it.")
+            if missed:
+                parts.append(f"Not marked, they no longer wait for the check that was approved (marked meanwhile, or "
+                             f"tried again since): {', '.join(missed)}.")
+            out["next"] = " ".join(parts) or "Marked; the batch does not send to them again."
+            return {"checked": done}, out
+        return await self._confirm(draft_id, BATCH_CHECK, payload, approve, mark)
 
     async def preview(self, draft_id: str, kind: str, payload: dict) -> str:
         """What the human is asked to approve, for a draft that this confirmation may execute (ConfirmError otherwise)."""
@@ -534,7 +941,7 @@ class RecruiterService:
             raise ConfirmError("used", "This draft was already confirmed and done.")
         employer, manager = await self.client.current_account()
         draft = self.gate.check(draft_id, kind, payload, employer, manager)
-        return batch_preview(draft, self.state) if kind == BATCH else preview_text(draft)
+        return batch_preview(draft, self.state) if kind in BATCHES else preview_text(draft)
 
     async def _confirm(self, draft_id: str, kind: str, payload: dict, approve: Approve,
                        act: Callable[[Draft], Awaitable[tuple[dict, dict]]]) -> dict:
@@ -602,17 +1009,24 @@ def reason(exc: BaseException) -> str:
     return type(exc).__name__
 
 
+OTHER_ACCOUNT = "Another hh account is signed in now than the one that drafted the batch, so nothing more was done."
+
+
 def _stop(report: dict, item: dict, why: str) -> bool:
     report["stopped"] = {"negotiation_id": item["negotiation_id"], "candidate": item.get("candidate"),
                          "vacancy": item.get("vacancy"), "reason": why}
     return True
 
 
-def _batch_next(report: dict, operation: str) -> str:
+def _batch_next(report: dict, operation: str, kind: str = BATCH) -> str:
     left, check, stopped = report.get("remaining") or [], report.get("needs_check") or [], report.get("stopped")
     parts = []
     if stopped:
         parts.append(f"Stopped at response {stopped['negotiation_id']} ({stopped['candidate']}): {stopped['reason']}")
+    elif not left and kind == STAGE_BATCH:
+        parts.append(f"Stage changed for {len(report['stage_changed'])}, already on it {len(report['stage_already'])}"
+                     + (f", message sent to {len(report['sent'])}" if report["sent"] else "")
+                     + " now; nothing of this draft is left.")
     elif not left:
         parts.append(f"Sent to {len(report['sent'])} now; nothing of this draft is left.")
     if check:
@@ -622,9 +1036,10 @@ def _batch_next(report: dict, operation: str) -> str:
         parts.append("Left out, another batch has them: "
                      + ", ".join(x["negotiation_id"] for x in report["left_out"]) + ".")
     if left:
+        same = "the same action and text" if kind == STAGE_BATCH else "the same text"
         parts.append(f"{len(left)} responses are left. To go on, confirm this draft again with the same values "
                      f"while it is fresh (a new approval of the human), or after it expired make a new draft with "
-                     f"operation={operation} and the same text. Leave out a response hh does not let you write to.")
+                     f"operation={operation} and {same}. Leave out a response hh does not let you write to.")
     return " ".join(parts)
 
 

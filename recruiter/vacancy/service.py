@@ -13,12 +13,15 @@ While a request is sending nothing else is sent for the draft. An unknown public
 process or another using the same data folder, until a person decides: the refusal shows what is known (is the
 draft still on hh, which vacancies with its name the managers got since the attempt). Only a new draft made with
 retry_unknown — whose preview warns the human and shows the evidence, read again after the approval — may reserve it
-again, and only while the attempt it saw is still the last one. Another data folder (the MCP server and the Hermes
+again, and only while the attempt it saw is still the last one. A person who found the vacancy in the hh account
+marks the attempt published (publish_check_*, with their approval): nothing is published from that draft again.
+Another data folder (the MCP server and the Hermes
 plugin keep their own, often on other machines) has its own journal: there the duplicates hh finds are the guard.
 """
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 
 from recruiter.boards.hh import client as hh
@@ -33,6 +36,18 @@ STALE_S = 600          # a request to hh ends well within this (60 s timeout, a 
 # its whole timeout. A retry after an unknown outcome waits this long, so its evidence is read after that request.
 RETRY_WAIT_S = 2 * hh.REQUEST_TIMEOUT_S
 EVIDENCE_PAGES = 4     # pages of 50 active vacancies looked at for the evidence
+
+
+_VACANCY_ID = re.compile(r"^[0-9]{1,15}$")
+
+
+def _vacancy_ids(value) -> list[str]:
+    return list(dict.fromkeys(str(i).strip() for i in value)) if isinstance(value, (list, tuple)) else []
+
+
+def check_payload(hh_draft_id, vacancy_ids) -> dict:
+    """What a mark «published» holds and its confirmation repeats."""
+    return {"hh_draft_id": str(hh_draft_id or ""), "vacancy_ids": _vacancy_ids(vacancy_ids)}
 
 
 def _probe(draft: Draft) -> Draft:
@@ -262,6 +277,50 @@ class VacancyService:
         if warning:
             out["warning"] = warning
         return self.svc._log_done(draft, {"vacancy_ids": ids}, out)
+
+    # ── a check by hand ───────────────────────────────────────────────────────
+
+    async def publish_check_draft(self, hh_draft_id: str, vacancy_ids=None, unfit=None) -> dict:
+        """A draft of a person's mark, after they looked in the hh account, that the publication of hh draft
+        `hh_draft_id` with no clear answer went through (vacancy_ids: the vacancies they found, maybe none). «Not
+        published» is no mark: it is publish_draft with retry_unknown."""
+        hid = hh.seg(hh_draft_id)
+        ids = _vacancy_ids(vacancy_ids)
+        bad = [i for i in ids if not _VACANCY_ID.match(i)]
+        if bad:
+            raise Refused(f"Not hh vacancy ids: {', '.join(code(i) for i in bad)}. Pass the numbers from the hh account.")
+        account = await self.client.account()
+        row = self.state.publication(account["employer"], hid)
+        if row is None or row["status"] not in ("unknown", "sending"):
+            raise Refused(f"Draft {hid} has no publication with an unknown outcome here" + (
+                ": it is published already" if row is not None and row["status"] == "published" else "")
+                + ". Nothing to mark.")
+        if row["status"] == "sending" and not self._stale(row):
+            raise Refused(P.sending_refusal(hid, row["updated_at"], STALE_S))
+        payload = {"hh_draft_id": hid, "vacancy_ids": ids}
+        preview = {"name": row["name"], "attempt": row["attempt"], "employer_name": account["employer_name"],
+                   "manager_name": account["manager_name"], "named": json.loads(row["vacancy_ids"] or "[]")}
+        self._fits(Draft("", P.CHECK, "", payload, "", 0.0, preview), unfit)
+        draft = self.svc.gate.draft(P.CHECK, payload, preview, account["employer"], account["manager"])
+        return {"draft_id": draft.id, **payload, "preview": preview_text(draft), "expires_in_seconds": TTL_SECONDS,
+                "next": "Show the person the preview as it is. When they confirm the vacancy is published, call "
+                        "hh_vacancy_publish_check_confirm with the same draft_id, hh_draft_id and vacancy_ids; the "
+                        "server asks them to approve it."}
+
+    async def publish_check_confirm(self, draft_id: str, hh_draft_id: str, vacancy_ids, approve: Approve) -> dict:
+        """Mark the publication published after the person approved it: only while the attempt the draft saw is the
+        last one and still has no clear outcome."""
+        payload = check_payload(hh_draft_id, vacancy_ids)
+
+        async def mark(d: Draft) -> tuple[dict, dict]:
+            hid, ids, now = d.payload["hh_draft_id"], d.payload["vacancy_ids"], self.svc._clock()
+            if not self.state.publication_check(d.employer, hid, d.preview["attempt"], ids, now, now - STALE_S, d.id):
+                raise Refused(f"The publication of draft {hid} is no longer the one this mark was made for: nothing was "
+                              "marked. Call hh_vacancy_publish_draft to see where it stands.")
+            kept = json.loads(self.state.publication(d.employer, hid)["vacancy_ids"] or "[]")
+            return ({"vacancy_ids": kept}, {"marked_published": True, "hh_draft_id": hid, "vacancy_ids": kept,
+                                            "next": "Marked as published: it is not published from here again."})
+        return await self.svc._confirm(draft_id, P.CHECK, payload, approve, mark)
 
     # ── parts ────────────────────────────────────────────────────────────────
 

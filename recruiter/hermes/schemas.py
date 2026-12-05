@@ -80,14 +80,15 @@ HH_STAGE_CONFIRM = _tool(
 
 _IDS = {"type": "array", "items": _ID, "description": "hh response ids, up to 20, in the order to send."}
 
+_POSTED = ("The whole preview is longer than Hermes's approval card, so the plugin posts it to this chat as its own "
+           "message ending with a check code; you get neither: do not repeat it and never post a preview of your own. ")
+
 HH_MESSAGE_BATCH_DRAFT = _tool(
     "hh_message_batch_draft",
     "Prepare one message to up to 20 candidates (their response ids), e.g. a refusal to those not chosen. Sends "
-    "nothing. The whole preview — the account, every recipient and the text — is longer than Hermes's approval "
-    "card, so the plugin posts it to this chat as its own message, ending with «Пакет …, черновик …»; do not repeat "
-    "it. To send it, call hh_message_batch_confirm with the same values. operation: go on with a batch that stopped "
-    "— what was sent or waits for a check is left out, and the plugin posts the new list. A list too long for one "
-    "message of the chat is refused with how many fit. Only in a chat of the messaging gateway.",
+    "nothing. " + _POSTED + "To send it, call hh_message_batch_confirm with the same values. operation: go on with a "
+    "batch that stopped — what was sent or waits for a check is left out, and the plugin posts the new list. A list "
+    "too long for one message of the chat is refused with how many fit. Only in a chat of the messaging gateway.",
     {"negotiation_ids": _IDS, "text": {"type": "string", "description": "The message, as each candidate will see it."},
      "operation": {"type": "string", "description": "The operation of a batch to go on with (from its last result)."}},
     ("negotiation_ids", "text"))
@@ -100,6 +101,48 @@ HH_MESSAGE_BATCH_CONFIRM = _tool(
     "person approves the list the plugin posts then.",
     {"draft_id": {"type": "string"}, "negotiation_ids": _IDS, "text": {"type": "string"}},
     ("draft_id", "negotiation_ids", "text"))
+
+_ACTION = {"type": "string", "description": "The hh action from hh_response, e.g. discard_by_employer (a refusal)."}
+_OPTIONAL_TEXT = {"type": "string", "description": "One message to each, sent after the stage changes; empty: none."}
+
+HH_STAGE_BATCH_DRAFT = _tool(
+    "hh_stage_batch_draft",
+    "Prepare one stage change for up to 20 responses (their ids) — e.g. a refusal to those not chosen — with one "
+    "message to them or without. Changes nothing. " + _POSTED + "To do it, call hh_stage_batch_confirm with the same "
+    "values. operation: go on with a batch that stopped — what is done or waits for a check is left out, a response "
+    "whose stage changed keeps only its message. Only in a chat of the messaging gateway.",
+    {"negotiation_ids": _IDS, "action": _ACTION, "text": _OPTIONAL_TEXT,
+     "operation": {"type": "string", "description": "The operation of a batch to go on with (from its last result)."}},
+    ("negotiation_ids", "action"))
+
+HH_STAGE_BATCH_CONFIRM = _tool(
+    "hh_stage_batch_confirm",
+    "Run a drafted stage batch. Pass exactly the draft_id, negotiation_ids, action and text that hh_stage_batch_draft "
+    "returned. Hermes asks the person to approve the whole batch once; then, in order, each response's stage changes "
+    "and it gets the message; it stops at the first response hh does not take or that moved, naming it and why.",
+    {"draft_id": {"type": "string"}, "negotiation_ids": _IDS, "action": _ACTION, "text": _OPTIONAL_TEXT},
+    ("draft_id", "negotiation_ids", "action"))
+
+_CHECKED = {"type": "array", "items": _ID}
+
+HH_BATCH_CHECK_DRAFT = _tool(
+    "hh_batch_check_draft",
+    "After the person looked in the hh account at the chats of responses a batch could not confirm (needs_check), "
+    "prepare marking what they found: delivered — the message is there, it is never sent again; not_delivered — it "
+    "is not, a new draft of the batch may send it again. Only what the person said, never a guess. Changes nothing "
+    "yet; Hermes asks the person to approve the marks at hh_batch_check_confirm.",
+    {"operation": {"type": "string", "description": "The batch's operation."},
+     "delivered": {**_CHECKED, "description": "Response ids whose chat has the message."},
+     "not_delivered": {**_CHECKED, "description": "Response ids whose chat does not have it."}},
+    ("operation",))
+
+HH_BATCH_CHECK_CONFIRM = _tool(
+    "hh_batch_check_confirm",
+    "Record the marks of hh_batch_check_draft. Pass exactly its draft_id, operation, delivered and not_delivered. "
+    "Hermes asks the person to approve them first.",
+    {"draft_id": {"type": "string"}, "operation": {"type": "string"}, "delivered": _CHECKED,
+     "not_delivered": _CHECKED},
+    ("draft_id", "operation"))
 
 _FIELDS = {"type": "object", "description": (
     "The vacancy: name, description (text — paragraphs split by an empty line — or hh's HTML), area_id and "
@@ -144,23 +187,38 @@ _PACKAGE = {"type": "string", "description": "The package to publish it with (em
 HH_VACANCY_SAVE_DRAFT = _tool(
     "hh_vacancy_save_draft",
     "Prepare saving a checked vacancy as a draft in the hh account (hh_draft_id: change that draft instead of making "
-    "a new one). Writes nothing to hh. The preview holds the whole description, longer than Hermes's approval card, "
-    "so the plugin posts it to this chat as its own message, ending with «Черновик <fingerprint>»; do not repeat it. "
-    "Only in a chat of the messaging gateway (Telegram, Discord, Slack): elsewhere it is refused.",
+    "a new one). Writes nothing to hh. " + _POSTED + "Only in a chat of the messaging gateway (Telegram, Discord, "
+    "Slack): elsewhere it is refused.",
     {"fields": _FIELDS, "hh_draft_id": _HH_DRAFT, "employer_service_id": _PACKAGE}, ("fields",))
 
 HH_VACANCY_SAVE_CONFIRM = _tool(
     "hh_vacancy_save_confirm",
     "Save a drafted vacancy in the hh account (candidates do not see a draft; publishing is separate). Pass exactly "
     "the draft_id, fields, hh_draft_id and employer_service_id that hh_vacancy_save_draft returned. Hermes asks the "
-    "person to approve it by the fingerprint of the preview the plugin posted.",
+    "person to approve it by the check code of the preview the plugin posted.",
     {"draft_id": {"type": "string"}, "fields": _FIELDS, "hh_draft_id": _HH_DRAFT, "employer_service_id": _PACKAGE},
     ("draft_id", "fields"))
 
-# Saving: the whole preview (with the description) is a message of its own, the approval card refers to it by the
-# fingerprint (Hermes's card keeps 500 characters in Telegram, 10 lines locally).
+HH_VACANCY_PUBLISH_CHECK_DRAFT = _tool(
+    "hh_vacancy_publish_check_draft",
+    "After the person found in the hh account that a publication with an unknown outcome went through, prepare "
+    "marking it published (vacancy_ids: the vacancies they found, if they have the numbers): nothing is published "
+    "from that hh draft again. If they found it not published, use hh_vacancy_publish_draft with retry_unknown "
+    "instead. Changes nothing yet.",
+    {"hh_draft_id": _HH_DRAFT, "vacancy_ids": {"type": "array", "items": _ID}}, ("hh_draft_id",))
+
+HH_VACANCY_PUBLISH_CHECK_CONFIRM = _tool(
+    "hh_vacancy_publish_check_confirm",
+    "Record the mark of hh_vacancy_publish_check_draft. Pass exactly its draft_id, hh_draft_id and vacancy_ids. "
+    "Hermes asks the person to approve it first.",
+    {"draft_id": {"type": "string"}, "hh_draft_id": _HH_DRAFT, "vacancy_ids": {"type": "array", "items": _ID}},
+    ("draft_id", "hh_draft_id"))
+
+# Saving: the whole preview (with the description) is a message of its own, the approval card refers to it by its
+# check code (Hermes's card keeps 500 characters in Telegram, 10 lines locally).
 VACANCY = (HH_VACANCY_CHECK, HH_VACANCY_PUBLICATIONS, HH_VACANCY_SAVE_DRAFT, HH_VACANCY_SAVE_CONFIRM,
-           HH_VACANCY_PUBLISH_DRAFT, HH_VACANCY_PUBLISH_CONFIRM)
+           HH_VACANCY_PUBLISH_DRAFT, HH_VACANCY_PUBLISH_CONFIRM, HH_VACANCY_PUBLISH_CHECK_DRAFT,
+           HH_VACANCY_PUBLISH_CHECK_CONFIRM)
 
 RECRUITER_DOCTOR = _tool(
     "recruiter_doctor",
@@ -372,5 +430,6 @@ ASSESS = (RECRUITER_CARD, RECRUITER_CARD_SAVE, RECRUITER_CARD_DRAFT, RECRUITER_F
 
 ALL = (HH_VACANCIES, HH_RESPONSE_COLLECTIONS, HH_RESPONSES, HH_RESPONSE, HH_RESUME, HH_RESUME_PDF, HH_DICTIONARIES,
        HH_MESSAGE_DRAFT, HH_MESSAGE_CONFIRM, HH_STAGE_DRAFT, HH_STAGE_CONFIRM, HH_MESSAGE_BATCH_DRAFT,
-       HH_MESSAGE_BATCH_CONFIRM, *VACANCY, RECRUITER_DOCTOR, RECRUITER_SETUP_GUIDE, *ASSESS)
+       HH_MESSAGE_BATCH_CONFIRM, HH_STAGE_BATCH_DRAFT, HH_STAGE_BATCH_CONFIRM, HH_BATCH_CHECK_DRAFT,
+       HH_BATCH_CHECK_CONFIRM, *VACANCY, RECRUITER_DOCTOR, RECRUITER_SETUP_GUIDE, *ASSESS)
 NAMES = tuple(s["name"] for s in ALL)

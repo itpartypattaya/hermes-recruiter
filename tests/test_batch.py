@@ -133,13 +133,15 @@ def recipients(preview: str) -> list[str]:
 
 
 class Base(unittest.TestCase):
+    HH = FakeHH20
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
         (self.home / "hh_tokens.json").write_text(json.dumps({"access_token": "A1", "refresh_token": "R1"}),
                                                   encoding="utf-8")
-        self.hh = FakeHH20()
+        self.hh = self.HH()
         install(self, self.hh)
         self.cfg = HHConfig.from_settings(SETTINGS, self.home)
         self.state = State(self.home / "state.sqlite")
@@ -900,6 +902,8 @@ class HermesShell(unittest.TestCase):
         self.assertEqual(self.hh.writes, [])
 
     def test_the_approval_holds_only_for_the_list_the_person_saw(self):
+        """A confirmation spends the check code of the post (06.12: one post, one card), so after each blocked or
+        unanswered try the list is posted again by a new draft of the same operation."""
         d = self.draft(NIDS[:2])
         db = sqlite3.connect(self.state_file())
         self.addCleanup(db.close)
@@ -907,10 +911,15 @@ class HermesShell(unittest.TestCase):
         def flip(status):
             with db:
                 db.execute("UPDATE batch_items SET status = ? WHERE negotiation = ?", (status, NIDS[0]))
+
+        def again():
+            return self.hermes.call("hh_message_batch_draft", {"negotiation_ids": NIDS[:2], "text": d["text"],
+                                                               "operation": d["operation"]})
         flip("unknown")                       # another confirmation is sending to the first one now
         self.assertIn("same operation", self.confirm(d).get("blocked", ""))     # not the list posted: nobody asked
         self.assertEqual(self.hermes.asked, [])
         flip("pending")                       # hh refused it (429): the list is the one posted again
+        d = again()
 
         def person(message):
             flip("unknown")                   # …and it changes while the person reads the question
@@ -921,6 +930,7 @@ class HermesShell(unittest.TestCase):
         self.assertEqual(self.hh.chat_writes(), [])
         flip("pending")
         self.hermes.human = "once"
+        d = again()
         self.assertEqual(self.confirm(d).get("sent"), NIDS[:2])          # the list posted, approved and sent
 
     def test_yolo_sends_nothing(self):

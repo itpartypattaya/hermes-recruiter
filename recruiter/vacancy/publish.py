@@ -26,7 +26,8 @@ from recruiter.vacancy.check import MARKUP, TAG
 
 SAVE = "hh_vacancy_save"
 PUBLISH = "hh_vacancy_publish"
-KINDS = (SAVE, PUBLISH)
+CHECK = "hh_vacancy_publish_check"
+KINDS = (SAVE, PUBLISH, CHECK)
 TEXT_FIELDS = ("name", "description", "area_id", "professional_role_id", "experience_id", "employment_form_id")
 LIST_FIELDS = ("key_skills", "work_format_ids")
 SINCE_SLACK_S = 600          # hh's clock and ours: a vacancy created this long before the attempt still counts
@@ -284,7 +285,21 @@ def text(draft) -> str:
     """What the human approves for a vacancy draft (core.confirm.Draft), in Russian."""
     if draft.kind == SAVE:
         return save_text(draft.payload, draft.preview, draft.digest)
+    if draft.kind == CHECK:
+        return check_text(draft.payload, draft.preview, draft.digest)
     return publish_text(draft.payload, draft.preview, draft.digest)
+
+
+def check_text(payload: dict, preview: dict, digest: str) -> str:
+    """A person's mark, after checking the hh account, that a publication with no clear answer went through."""
+    ids, named = payload["vacancy_ids"], preview.get("named") or []
+    which = (f", вакансии {', '.join(ids)}" if ids else
+             f", вакансии {', '.join(named)} (их назвал hh)" if named else "")
+    lines = [f"Отметить по вашей проверке в кабинете hh: черновик hh {payload['hh_draft_id']} «{preview.get('name')}» "
+             f"опубликован{which}. Отсюда он больше не публикуется.",
+             f"Аккаунт: {preview.get('employer_name')}, {preview.get('manager_name')}",
+             f"Черновик {digest[:8]}."]
+    return "\n".join(lines)
 
 
 def save_text(payload: dict, preview: dict, digest: str) -> str:

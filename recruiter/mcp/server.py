@@ -43,8 +43,9 @@ from recruiter.vacancy import publish as vacancy
 from recruiter.mcp import telegram as tg
 from recruiter.mcp.approval import (SETTING, Approval, accepted, ask, client_identity, parse_clients, telegram_for,
                                     telegram_of)
-from recruiter.service import (BATCH, MESSAGE, STAGE, RecruiterService, Refused, batch_payload, normalize_text,
-                               setup_guide_text)
+from recruiter.service import (BATCH, BATCH_CHECK, MESSAGE, STAGE, STAGE_BATCH, RecruiterService, Refused,
+                               batch_payload, check_payload, normalize_text, setup_guide_text, stage_batch_payload)
+from recruiter.vacancy.service import check_payload as publication_check_payload
 
 INSTRUCTIONS = """\
 Recruiter tools for hh.ru (employer side). Reading vacancies, responses and resumes is free and safe.
@@ -59,12 +60,20 @@ negotiation_ids, then hh_message_batch_confirm — one approval for the whole li
 requests, a candidate who must reply first), the result names the response and why; go on later by confirming the
 same draft again, or after it expired by hh_message_batch_draft with the batch's operation — only what was not sent
 goes out. Responses whose outcome is unclear are never sent again by the batch: the human checks them in hh.
+Moving many responses to one stage — a refusal, with one polite message or without — is a stage batch:
+hh_stage_batch_draft with up to 20 negotiation_ids, the hh action (from hh_response, e.g. discard_by_employer) and an
+optional text, then hh_stage_batch_confirm — one approval; each response's stage changes first, then it gets the
+message. When the human has checked in hh a response that waits for a check, record what they found with
+hh_batch_check_draft → hh_batch_check_confirm (delivered: the message is in the chat; not_delivered: it is not —
+then a new draft of the batch may send it again). Never mark it on your own guess.
 Vacancies: write the text from the human's brief, check it with hh_vacancy_check (no network: a limit by age, sex
 and the like is refused, as hh refuses it), see the publication types and packages with hh_vacancy_publications,
 save it as a draft in the hh account (hh_vacancy_save_draft → hh_vacancy_save_confirm: candidates do not see it),
 then publish that hh draft (hh_vacancy_publish_draft → hh_vacancy_publish_confirm: paid, candidates see it; the
 preview shows the publication type, what is left of the quota and the duplicates hh found). A publication whose
-outcome is unknown is never repeated until the human decides; hh_vacancy_publish_draft shows the evidence.
+outcome is unknown is never repeated until the human decides; hh_vacancy_publish_draft shows the evidence. If
+the human found it published in hh, record it with hh_vacancy_publish_check_draft → hh_vacancy_publish_check_confirm;
+if not, a retry is hh_vacancy_publish_draft with retry_unknown.
 If hh tools fail with a sign-in or settings problem, call recruiter_doctor and follow recruiter_setup_guide.
 
 Assessing candidates: a vacancy's criteria card is set by the human (recruiter_card, recruiter_card_save;
@@ -158,6 +167,21 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
     async def ask_batch(draft_id: str, negotiation_ids: list[str], text: str, ctx: Context) -> Elicit[Approval]:
         payload = batch_payload(negotiation_ids, text)
         return await ask(ctx, confirm_clients, lambda: show(draft_id, BATCH, payload), telegram)
+
+    async def ask_stage_batch(draft_id: str, negotiation_ids: list[str], action: str, ctx: Context,
+                              text: str = "") -> Elicit[Approval]:
+        payload = stage_batch_payload(negotiation_ids, action, text)
+        return await ask(ctx, confirm_clients, lambda: show(draft_id, STAGE_BATCH, payload), telegram)
+
+    async def ask_batch_check(draft_id: str, operation: str, ctx: Context, delivered: list[str] | None = None,
+                              not_delivered: list[str] | None = None) -> Elicit[Approval]:
+        payload = check_payload(operation, delivered, not_delivered)
+        return await ask(ctx, confirm_clients, lambda: show(draft_id, BATCH_CHECK, payload), telegram)
+
+    async def ask_publish_check(draft_id: str, hh_draft_id: str, ctx: Context,
+                                vacancy_ids: list[str] | None = None) -> Elicit[Approval]:
+        payload = publication_check_payload(hh_draft_id, vacancy_ids)
+        return await ask(ctx, confirm_clients, lambda: show(draft_id, vacancy.CHECK, payload), telegram)
 
     @server.tool(annotations=READ)
     async def hh_vacancies(page: int = 0) -> dict:
@@ -255,6 +279,48 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         return await explained(service.message_batch_confirm(draft_id, negotiation_ids, text,
                                                              approver(approval, ctx, shown, draft_id)))
 
+    @server.tool(annotations=READ)
+    async def hh_stage_batch_draft(negotiation_ids: list[str], action: str, ctx: Context, text: str = "",
+                                   operation: str | None = None) -> dict:
+        """Prepare one stage change for up to 20 responses — an hh action from hh_response, e.g. discard_by_employer
+        — with one message to them (text) or without. Changes nothing. Show the human the preview it returns; to do
+        it, call hh_stage_batch_confirm. operation: go on with a batch that stopped — what is done or waits for a
+        check is left out, a response whose stage changed keeps only its message."""
+        channel = telegram_for(ctx, confirm_clients, telegram)
+        return await explained(service.stage_batch_draft(negotiation_ids, action, text, operation,
+                                                         unfit=channel.unfit if channel else None))
+
+    @server.tool(annotations=WRITE)
+    async def hh_stage_batch_confirm(draft_id: str, negotiation_ids: list[str], action: str,
+                                     approval: Annotated[ElicitationResult[Approval], Resolve(ask_stage_batch)],
+                                     ctx: Context, text: str = "") -> dict:
+        """Run a drafted stage batch. Pass exactly the draft_id, negotiation_ids, action and text that
+        hh_stage_batch_draft returned. The server asks the human to approve it once (in this client or in their
+        Telegram bot); then each response's stage changes and, with a text, it gets the message — in order, stopping
+        at the first response hh does not take or that moved, saying which and why."""
+        return await explained(service.stage_batch_confirm(draft_id, negotiation_ids, action, text,
+                                                           approver(approval, ctx, shown, draft_id)))
+
+    @server.tool(annotations=READ)
+    async def hh_batch_check_draft(operation: str, ctx: Context, delivered: list[str] | None = None,
+                                   not_delivered: list[str] | None = None) -> dict:
+        """Prepare marking responses of a batch that wait for a check, after the human looked at their chats in the
+        hh account: delivered — the message is there (never sent again); not_delivered — it is not (a new draft of
+        the batch may send it again). Only what the human said; changes nothing yet."""
+        channel = telegram_for(ctx, confirm_clients, telegram)
+        return await explained(service.batch_check_draft(operation, delivered, not_delivered,
+                                                         unfit=channel.unfit if channel else None))
+
+    @server.tool(annotations=CARD)
+    async def hh_batch_check_confirm(draft_id: str, operation: str,
+                                     approval: Annotated[ElicitationResult[Approval], Resolve(ask_batch_check)],
+                                     ctx: Context, delivered: list[str] | None = None,
+                                     not_delivered: list[str] | None = None) -> dict:
+        """Record the marks of hh_batch_check_draft. Pass exactly its draft_id, operation, delivered and
+        not_delivered. The server asks the human to approve them first."""
+        return await explained(service.batch_check_confirm(draft_id, operation, delivered, not_delivered,
+                                                           approver(approval, ctx, shown, draft_id)))
+
     @server.tool(annotations=LOCAL)
     async def hh_vacancy_check(fields: dict) -> dict:
         """Check a vacancy before it goes to hh, without the network. fields: name, description (text or hh's HTML),
@@ -310,6 +376,26 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         the duplicates again and publishes only if nothing changed."""
         return await explained(service.vacancy.publish_confirm(draft_id, hh_draft_id,
                                                                approver(approval, ctx, shown, draft_id)))
+
+    @server.tool(annotations=READ)
+    async def hh_vacancy_publish_check_draft(hh_draft_id: str, ctx: Context,
+                                             vacancy_ids: list[str] | None = None) -> dict:
+        """Prepare marking a publication with an unknown outcome as published, after the human found it in the hh
+        account (vacancy_ids: the vacancies they found, if they have the numbers). Changes nothing yet. If the human
+        found it not published, use hh_vacancy_publish_draft with retry_unknown instead."""
+        channel = telegram_for(ctx, confirm_clients, telegram)
+        return await explained(service.vacancy.publish_check_draft(hh_draft_id, vacancy_ids,
+                                                                   unfit=channel.unfit if channel else None))
+
+    @server.tool(annotations=CARD)
+    async def hh_vacancy_publish_check_confirm(draft_id: str, hh_draft_id: str,
+                                               approval: Annotated[ElicitationResult[Approval],
+                                                                   Resolve(ask_publish_check)],
+                                               ctx: Context, vacancy_ids: list[str] | None = None) -> dict:
+        """Record the mark of hh_vacancy_publish_check_draft. Pass exactly its draft_id, hh_draft_id and vacancy_ids.
+        The server asks the human to approve it first; then nothing is published from that hh draft again."""
+        return await explained(service.vacancy.publish_check_confirm(draft_id, hh_draft_id, vacancy_ids,
+                                                                     approver(approval, ctx, shown, draft_id)))
 
     async def assessing(method: str, *args, **kwargs):
         # The state is opened inside the coroutine, so a broken database is explained like any other refusal.
