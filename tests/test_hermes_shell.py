@@ -497,17 +497,78 @@ class Vacancies(Base):
         self.assertIn("approval panel", out.get("error", ""), out)
         self.assertEqual(self.hermes.asked, [])
 
-    def test_saving_a_draft_is_not_offered_its_preview_never_fits(self):
-        """The save preview holds the whole description (hh wants 200 characters or more): with the rest it is longer
-        than Telegram's 500 and the local 10 lines, so the person makes the draft in the hh account or via MCP."""
-        self.assertNotIn("hh_vacancy_save_draft", self.hermes.tools)
-        self.assertNotIn("hh_vacancy_save_confirm", self.hermes.tools)
+    FIELDS = {"name": "Кладовщик на склад", "area_id": "76", "professional_role_id": "70",
+              "description": "Приём и выдача товара на складе, учёт остатков в 1С, сборка заказов по листам подбора. " * 4,
+              "salary": {"from": 60000, "to": 80000, "currency": "RUR", "gross": False}}
+
+    def shell(self):
+        return next(cb.__self__ for cb in self.hermes.hooks["pre_tool_call"])
+
+    def save_draft(self, **extra):
+        return self.hermes.call("hh_vacancy_save_draft", {"fields": self.FIELDS, **extra})
+
+    def save(self, d):
+        return self.hermes.call("hh_vacancy_save_confirm", {"draft_id": d["draft_id"], "fields": d["fields"]})
+
+    def saves(self):
+        return [w for w in self.hh.writes if w[1].startswith("/vacancies/drafts")]
+
+    def test_a_save_is_shown_whole_in_its_own_message_and_approved_by_its_fingerprint(self):
+        """The save preview holds the whole description (hh wants 200 characters or more), longer than Hermes's
+        approval card: the plugin posts it to the chat as its own message, and the card names its fingerprint."""
+        self.gateway()
+        d = self.save_draft()
+        self.assertTrue(d.get("preview_posted"), d)
+        self.assertEqual(self.hermes.asked, [])
+        self.assertEqual(len(self.hermes.posted), 1)
+        shown = self.hermes.posted[0]
+        self.assertIn(self.FIELDS["description"].strip(), shown)
+        self.assertGreater(P.display.units(shown), 500)                # would not fit Telegram's card
+        mark = re.search(r"Черновик ([0-9a-f]{8})\.$", shown).group(1)
+        self.assertEqual(self.saves(), [])
+        out = self.save(d)
+        self.assertTrue(out.get("saved"), out)
+        card = self.hermes.asked[-1]
+        self.assertIn(f"Черновик {mark}.", card)
+        self.assertIn("«Кладовщик на склад»", card)
+        self.assertIsNone(P.display.unfit(card, "telegram"))
+        self.assertEqual([(m, p) for m, p, _ in self.saves()], [("POST", "/vacancies/drafts")])
+        self.assertEqual(self.saves()[0][2]["name"], "Кладовщик на склад")
+
+    def test_nothing_is_drafted_for_saving_where_the_preview_cannot_be_posted(self):
+        out = self.save_draft()                                         # Hermes on the computer: no gateway
+        self.assertIn("no_conversation", out.get("error", ""), out)
+        self.gateway()
+        self.hermes.post_error = "timeout"
+        self.assertIn("could not post it (timeout)", self.save_draft().get("error", ""))
+        self.hermes.post_error = ""
+        self.shell().post = None                                        # a Hermes before 0.23.6
+        self.assertIn("no ctx.post_message", self.save_draft().get("error", ""))
+        self.assertEqual((self.hermes.asked, self.hermes.posted, self.saves()), ([], [], []))
+
+    def test_a_save_whose_preview_was_not_posted_here_is_blocked_before_anyone_is_asked(self):
+        self.gateway()
+        d = self.save_draft()
+        self.shell().shown.clear()                                      # the gateway restarted since the post
+        self.assertIn("was not posted", self.save(d).get("blocked", ""))
+        self.assertEqual((self.hermes.asked, self.saves()), ([], []))
+
+    def test_yolo_or_a_skipped_hook_save_nothing(self):
+        self.gateway()
+        d = self.save_draft()
+        out = self.hermes.dispatch("hh_vacancy_save_confirm", {"draft_id": d["draft_id"], "fields": d["fields"]})
+        self.assertIn("did not get a person's approval", out.get("error", ""))
+        self.hermes.yolo = True
+        self.assertIn("did not get a person's approval", self.save(d).get("error", ""))
+        self.assertEqual(self.saves(), [])
 
     def test_writes_are_off_unless_the_profile_turns_them_on(self):
         del self.hermes.secrets["RECRUITER_HH_VACANCY_WRITES"]
         out = self.hermes.call("hh_vacancy_publish_draft", {"hh_draft_id": self.DRAFT})
         self.assertIn("RECRUITER_HH_VACANCY_WRITES", out.get("error", ""))
-        self.assertEqual(self.hh.writes, [])
+        self.gateway()
+        self.assertIn("RECRUITER_HH_VACANCY_WRITES", self.save_draft().get("error", ""))
+        self.assertEqual((self.hh.writes, self.hermes.posted), ([], []))
 
 
 class GroupChatsOnlyRead(Base):

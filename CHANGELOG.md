@@ -7,7 +7,7 @@
 - `hh_vacancy_check` (no network: recruiter.vacancy.check, now also whole salary bounds, a required before/after
   tax mark — hh requires it — and hh's limits of key skills), `hh_vacancy_publications` (the publication types and
   packages of the employer for a region and role, with what is left; hh's API has no prices).
-- `hh_vacancy_save_draft` → `hh_vacancy_save_confirm` (MCP): a checked vacancy saved as a new draft in the hh account
+- `hh_vacancy_save_draft` → `hh_vacancy_save_confirm` (MCP and Hermes): a checked vacancy saved as a new draft in the hh account
   (POST) or into the same hh draft (PUT), after the human approved the account, the fields (the region and the role
   by their hh names, from `/areas/{id}` and `/professional_roles`; an id hh does not know is refused) and the whole
   description. A package (`employer_service_id`) only if hh lists it as usable for the vacancy's region and role, and
@@ -40,8 +40,15 @@
   the refusal names the missing package and no longer sends the human to fill in the draft (hh's «not ready» stays
   when a package is chosen, with its errors or how much is filled in). A fixture of such a draft in hh's real shape;
   the fake hh makes a new draft without a package in that shape.
-- Hermes offers the check and the publication, not the saving: its preview holds the whole description and never fits
-  Hermes's approval screen.
+- Hermes offers the check, the saving and the publication. The save preview holds the whole description and never
+  fits Hermes's approval card, so the plugin posts it to the chat as its own message (`ctx.post_message`, Hermes
+  0.23.6+, only in a chat of the messaging gateway) and the card refers to it by its fingerprint; an approval holds
+  only for the very text posted, and where nothing can be posted (Hermes on the computer) no save is drafted.
+- From Fable's review and a second live draft: the save preview shows every field that goes to hh (experience,
+  employment form, work formats, by hh's names; an id hh does not know is refused). hh merges a change (PUT) into the
+  draft, so a change sends the skills and work formats even empty, and its preview says what stays as it is in hh.
+  A bare «<» … «>» inside an HTML description no longer hides the text between them from the check and the preview
+  (hh keeps that text). hh's free text in validation errors and ignored fields reaches the model only as codes.
 - The skill `recruiter-vacancy`: brief → text → check → package → draft on hh → publication, and what to do when the
   outcome is unknown.
 

@@ -95,6 +95,9 @@ class FakeHermes:
         self.aux_tasks: dict[str, dict] = {}            # ctx.register_auxiliary_task: key → entry
         self.model = None                               # ctx.llm's model: callable(messages) → text, or an exception
         self.llm_calls: list[dict] = []                 # what the plugin asked ctx.llm
+        self.posted: list[str] = []                     # ctx.post_message: what the plugin posted to the chat
+        self.post_error = ""                            # a post refused with this error ("" — the gateway takes it)
+        self.can_post = True                            # False: a Hermes before 0.23.6, no ctx.post_message
         self.module = None
 
     # ── Hermes modules the plugin imports ─────────────────────────────────────
@@ -278,6 +281,20 @@ class _Ctx:
     @property
     def llm(self):
         return _Llm(self._h)
+
+    def __getattr__(self, name):
+        if name == "post_message" and self._h.can_post:
+            return self._post_message
+        raise AttributeError(name)
+
+    def _post_message(self, text):
+        """hermes_cli/plugin_messages.py `post` of 0.23.6: into the conversation of the bound session, only through
+        the gateway; elsewhere a refused handle (ok False, error), never a raise."""
+        h = self._h
+        error = h.post_error or ("" if h.session_env.get("HERMES_SESSION_PLATFORM") else "no_conversation")
+        if not error:
+            h.posted.append(str(text))
+        return types.SimpleNamespace(ok=not error, error=error or None, message_id=None if error else str(len(h.posted)))
 
 
 BUILTIN_AUX_TASKS = {"vision", "compression", "approval", "mcp", "title_generation", "review", "memory_query_rewrite",

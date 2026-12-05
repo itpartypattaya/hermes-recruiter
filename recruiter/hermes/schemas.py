@@ -136,9 +136,29 @@ HH_VACANCY_PUBLISH_CONFIRM = _tool(
     "are read again and it is published only if nothing changed.",
     {"draft_id": {"type": "string"}, "hh_draft_id": _HH_DRAFT}, ("draft_id", "hh_draft_id"))
 
-# No saving of a draft here: its preview holds the whole description, which never fits Hermes's approval screen
-# (500 characters in Telegram, 10 lines locally); the person makes the draft in the hh account or through MCP.
-VACANCY = (HH_VACANCY_CHECK, HH_VACANCY_PUBLICATIONS, HH_VACANCY_PUBLISH_DRAFT, HH_VACANCY_PUBLISH_CONFIRM)
+_PACKAGE = {"type": "string", "description": "The package to publish it with (employer_service_id), from "
+                                             "hh_vacancy_publications."}
+
+HH_VACANCY_SAVE_DRAFT = _tool(
+    "hh_vacancy_save_draft",
+    "Prepare saving a checked vacancy as a draft in the hh account (hh_draft_id: change that draft instead of making "
+    "a new one). Writes nothing to hh. The preview holds the whole description, longer than Hermes's approval card, "
+    "so the plugin posts it to this chat as its own message, ending with «Черновик <fingerprint>»; do not repeat it. "
+    "Only in a chat of the messaging gateway (Telegram, Discord, Slack): elsewhere it is refused.",
+    {"fields": _FIELDS, "hh_draft_id": _HH_DRAFT, "employer_service_id": _PACKAGE}, ("fields",))
+
+HH_VACANCY_SAVE_CONFIRM = _tool(
+    "hh_vacancy_save_confirm",
+    "Save a drafted vacancy in the hh account (candidates do not see a draft; publishing is separate). Pass exactly "
+    "the draft_id, fields, hh_draft_id and employer_service_id that hh_vacancy_save_draft returned. Hermes asks the "
+    "person to approve it by the fingerprint of the preview the plugin posted.",
+    {"draft_id": {"type": "string"}, "fields": _FIELDS, "hh_draft_id": _HH_DRAFT, "employer_service_id": _PACKAGE},
+    ("draft_id", "fields"))
+
+# Saving: the whole preview (with the description) is a message of its own, the approval card refers to it by the
+# fingerprint (Hermes's card keeps 500 characters in Telegram, 10 lines locally).
+VACANCY = (HH_VACANCY_CHECK, HH_VACANCY_PUBLICATIONS, HH_VACANCY_SAVE_DRAFT, HH_VACANCY_SAVE_CONFIRM,
+           HH_VACANCY_PUBLISH_DRAFT, HH_VACANCY_PUBLISH_CONFIRM)
 
 RECRUITER_DOCTOR = _tool(
     "recruiter_doctor",

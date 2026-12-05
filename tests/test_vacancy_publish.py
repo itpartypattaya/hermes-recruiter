@@ -251,6 +251,57 @@ class SaveDraft(Base):
         self.assertTrue(out["saved"])
         self.assertEqual(len(self.human.previews), 1)
 
+    def test_the_other_fields_that_go_to_hh_are_shown_by_hh_names(self):
+        d = self.save(dict(FIELDS, experience_id="between1And3", employment_form_id="FULL",
+                           work_format_ids=["ON_SITE", "REMOTE"]))
+        for part in ("Опыт: От 1 года до 3 лет", "Занятость: Полная", "Формат работы: На месте работодателя, Удалённо"):
+            self.assertIn(part, d["preview"])
+        self.refused(self.vac.save_draft(dict(FIELDS, experience_id="between1And4")), "experience between1And4")
+        self.refused(self.vac.save_draft(dict(FIELDS, work_format_ids=["ON_SITE", "MOON"])), "work format MOON")
+        self.assertEqual(self.hh.writes, [])
+
+    def test_a_bare_angle_bracket_in_html_hides_nothing_from_the_check_or_the_human(self):
+        """A live hh (05.12) keeps the text between a bare «<» and «>» of an HTML description (it escapes them), so the
+        check and the preview must read it too."""
+        rest = "<p>" + DESCRIPTION + "</p>"
+        hidden = "<p>Оклад < 100 000 ₽ на испытательном сроке; только мужчины до 35 лет; опыт > 3 лет.</p>"
+        self.refused(self.vac.save_draft(dict(FIELDS, description=hidden + rest)), "мужчины")
+        shown = "Оклад < 100 000 ₽ на испытательном сроке, после — выше; опыт > 1 года приветствуется."
+        d = self.save(dict(FIELDS, description=f"<p>{shown}</p>" + rest))
+        self.assertIn(shown, d["preview"])
+
+    def test_a_change_of_an_hh_draft_says_what_hh_keeps_and_clears_what_was_removed(self):
+        """A live hh (05.12) merges a PUT into the draft: a field not sent stays. Skills and work formats the human
+        left out are sent empty, so they go; the experience and the employment form not given stay, and the preview
+        says what they are; it also says the other fields of the hh draft do not change."""
+        fields = {k: v for k, v in FIELDS.items() if k != "key_skills"}
+        d = self.save(fields, hh_draft_id=DRAFT)
+        for part in ("Изменить черновик hh 5000001", "Навыки: нет", "Формат работы: нет",
+                     "Опыт: От 1 года до 3 лет (как сейчас в черновике hh)", "Прочие поля черновика hh не меняются"):
+            self.assertIn(part, d["preview"])
+        self.confirm(d)
+        body = self.draft_writes()[-1][2]
+        self.assertEqual((body["key_skills"], body["work_format"]), ([], []))
+        self.assertNotIn("experience", body)
+        self.assertEqual(self.hh.vacancy_drafts[DRAFT]["key_skills"], [])
+        self.assertEqual(self.hh.vacancy_drafts[DRAFT]["experience"]["id"], "between1And3")
+
+    def test_hhs_free_text_reaches_the_model_only_as_codes(self):
+        dirty = "Поле заполнено неверно, см. <a href='x'>справку</a>"
+        save = FakeHH.save_draft
+
+        def answer(fake, draft_id, draft, body):
+            out = save(fake, draft_id, draft, body)
+            out.update(ignored_fields=["key_skills", dirty],
+                       validation_errors=[{"value": "description", "reason": dirty}, {"value": dirty,
+                                                                                    "reason": "too_short"}])
+            return out
+        with mock.patch.object(FakeHH, "save_draft", answer):
+            out = json.dumps(self.confirm(self.save()), ensure_ascii=False)
+        self.assertNotIn("справку", out)
+        for code in ("key_skills", "description", "too_short"):
+            self.assertIn(code, out)
+
     def test_a_declined_draft_writes_nothing(self):
         d = self.save()
         self.denied("not_approved", self.vac.save_confirm(d["draft_id"], d["fields"], None, None, Asked(False)))
@@ -652,6 +703,12 @@ class Publish(Base):
                 self.meta(**change)
                 self.refused(self.vac.publish_draft(DRAFT), part)
         self.assertEqual(self.draft_rows(), 0)
+
+    def test_the_reasons_of_hh_in_a_refusal_are_codes_only(self):
+        self.meta(publication_ready=False, validation_errors=[{"value": "description",
+                                                               "reason": "Опишите <b>подробнее</b>, это обязательно"}])
+        exc = self.refused(self.vac.publish_draft(DRAFT), "description")
+        self.assertNotIn("подробнее", str(exc))
 
     def test_a_package_with_fewer_publications_than_hh_needs_is_refused(self):
         self.hh.vacancy_drafts[DRAFT]["meta_info"]["required_publications"][0]["count"] = 8

@@ -108,6 +108,12 @@ def why(body: dict) -> str:
     return ": ".join(dict.fromkeys(safe)) or "без описания"
 
 
+def code(value) -> str:
+    """A field name or reason from an hh answer if it has the shape of a code, else «?»: hh's free text stays out."""
+    text = str(value if value is not None else "")
+    return text if _SAFE.match(text) else "?"
+
+
 def read_tokens(path: Path) -> tuple[str, str] | None:
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))

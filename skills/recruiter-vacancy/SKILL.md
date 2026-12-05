@@ -24,14 +24,16 @@ description: Write a vacancy from the user's brief, check it, save it as a draft
 5. **The draft on hh.** `hh_vacancy_save_draft` with the fields and the package; show the preview as it is (the whole
    description is in it); on the user's word, `hh_vacancy_save_confirm` with the same values — the user approves it
    once more where the tool asks. Report what hh ignored or found wrong; fix and save again with `hh_draft_id`.
-   In Hermes there is no saving: the user makes the draft in the hh account, with the package chosen.
+   In Hermes the plugin itself posts the preview to the chat as its own message (do not repeat it) and the approval
+   card names its fingerprint; where it cannot post (Hermes on the computer) the user makes the draft in the hh
+   account or through the MCP server.
 6. **The publication.** `hh_vacancy_publish_draft` with the hh draft id; show the preview as it is — the publication
    type, what is left of the quota, how many will be spent, the duplicates hh found. Only when the user says to
    publish: `hh_vacancy_publish_confirm`. Give the vacancy ids it returns.
 
 ## Rules
 
-- Publication is paid and candidates see it at once: never call a confirm tool without the user's explicit word for
+- Publication is paid and candidates see it once hh's moderation lets it through: never call a confirm tool without the user's explicit word for
   this very preview, and never on behalf of «the usual» settings.
 - If the result says the outcome is **unknown**, do not retry. Show the evidence it gives and ask the user to look at
   the vacancies in the hh account. Only if they say it was not published, make a new draft with

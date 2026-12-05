@@ -21,7 +21,8 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from recruiter.vacancy.check import TAG
+from recruiter.boards.hh.oauth import code
+from recruiter.vacancy.check import MARKUP, TAG
 
 SAVE = "hh_vacancy_save"
 PUBLISH = "hh_vacancy_publish"
@@ -78,12 +79,13 @@ def plain(description: str) -> str:
         return description.strip()
     text = re.sub(r"<\s*li[^>]*>", "\n• ", description, flags=re.I)
     text = re.sub(r"<\s*br\s*/?\s*>|</\s*(p|li|ul|ol)\s*>", "\n", text, flags=re.I)
-    text = html.unescape(re.sub(r"<[^>]+>", "", text))
+    text = html.unescape(MARKUP.sub("", text))
     return re.sub(r"\n\s*\n+", "\n", "\n".join(line.strip() for line in text.split("\n"))).strip()
 
 
-def body_of(fields: dict, employer_service_id: str = "", property_types=()) -> dict:
-    """The hh draft (`VacancyDraftVacancyDraftCreate`) for a checked, normalized vacancy."""
+def body_of(fields: dict, employer_service_id: str = "", property_types=(), change: bool = False) -> dict:
+    """The hh draft (`VacancyDraftVacancyDraftCreate`) for a checked, normalized vacancy. hh merges a change (PUT)
+    into the draft (seen live 05.12): there the lists go even when empty, so what the human removed goes too."""
     body: dict = {"name": fields["name"], "description": description_html(fields["description"]),
                   "areas": [{"id": fields["area_id"]}], "professional_roles": [{"id": fields["professional_role_id"]}]}
     salary = fields.get("salary")
@@ -91,14 +93,14 @@ def body_of(fields: dict, employer_service_id: str = "", property_types=()) -> d
         body["salary_range"] = {"from": salary.get("from"), "to": salary.get("to"),
                                 "currency": salary.get("currency", "RUR"), "gross": salary["gross"],
                                 "mode": {"id": "MONTH"}}
-    if fields.get("key_skills"):
-        body["key_skills"] = [{"name": s} for s in fields["key_skills"]]
+    if fields.get("key_skills") or change:
+        body["key_skills"] = [{"name": s} for s in fields.get("key_skills") or []]
     if fields.get("experience_id"):
         body["experience"] = {"id": fields["experience_id"]}
     if fields.get("employment_form_id"):
         body["employment_form"] = {"id": fields["employment_form_id"]}
-    if fields.get("work_format_ids"):
-        body["work_format"] = [{"id": i} for i in fields["work_format_ids"]]
+    if fields.get("work_format_ids") or change:
+        body["work_format"] = [{"id": i} for i in fields.get("work_format_ids") or []]
     if employer_service_id:        # hh takes the package only together with the properties of its variant
         body["vacancy_properties"] = {"properties": [{"property_type": t} for t in property_types]}
         body["employer_service_id"] = employer_service_id
@@ -170,7 +172,7 @@ def blockers(draft: dict, draft_id: str) -> list[str]:
     meta = draft.get("meta_info") or {}
     out = untouchable(draft, draft_id)
     no_package = not draft.get("employer_service_id") or not (draft.get("vacancy_properties") or {}).get("properties")
-    errors = [f"{e.get('value')}: {e.get('reason') or 'wrong'}" for e in meta.get("validation_errors") or []
+    errors = [f"{code(e.get('value'))}: {code(e.get('reason') or 'wrong')}" for e in meta.get("validation_errors") or []
               if isinstance(e, dict)]
     filled = meta.get("completed_fields_percentage")
     short = isinstance(filled, (int, float)) and filled < 100
@@ -288,10 +290,19 @@ def save_text(payload: dict, preview: dict, digest: str) -> str:
              f"Изменить черновик hh {payload['hh_draft_id']}" if payload["hh_draft_id"] else "Новый черновик",
              f"«{f['name']}»; {preview.get('area')}; роль: {preview.get('role')}",
              f"Зарплата: {salary_text(f.get('salary'))}"]
+    change = bool(payload["hh_draft_id"])
     if payload["employer_service_id"]:
         lines.append(f"Тип публикации: «{preview.get('variant')}», пакет {payload['employer_service_id']}")
-    if f.get("key_skills"):
-        lines.append("Навыки: " + ", ".join(f["key_skills"]))
+    if preview.get("experience"):
+        lines.append(f"Опыт: {preview['experience']}")
+    if preview.get("employment_form"):
+        lines.append(f"Занятость: {preview['employment_form']}")
+    if preview.get("work_format") or change:        # a change sends the lists even empty: what is left out goes
+        lines.append("Формат работы: " + (", ".join(preview.get("work_format") or []) or "нет"))
+    if f.get("key_skills") or change:
+        lines.append("Навыки: " + (", ".join(f.get("key_skills") or []) or "нет"))
+    if change:
+        lines.append("Прочие поля черновика hh не меняются.")
     return "\n".join(lines) + f"\nОписание:\n{plain(f['description'])}\n\nЧерновик {digest[:8]}."
 
 

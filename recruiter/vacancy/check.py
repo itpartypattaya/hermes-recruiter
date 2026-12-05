@@ -19,11 +19,13 @@ MAX_SKILLS, MAX_SKILL = 30, 100    # hh's key_skills: up to 30, each up to 100 c
 CURRENCIES = ("RUR", "USD", "EUR", "KZT", "BYR", "UZS", "AZN", "GEL", "KGS")
 HH_TAGS = {"p", "br", "ul", "ol", "li", "strong", "b", "em", "i", "u"}
 TAG = re.compile(r"</?\s*([a-zA-Z][a-zA-Z0-9]*)")
+# a whole tag only: «оклад < 100 000 … опыт > 3 лет» inside HTML is text, and hh keeps it (escaped, seen live 05.12)
+MARKUP = re.compile(r"</?\s*[a-zA-Z][a-zA-Z0-9]*(?:\s[^<>]*)?/?\s*>")
 SENTENCE = re.compile(r"[^.!?\n]+[.!?]?")
 
 
 def _text(html: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", html or "")).strip()
+    return re.sub(r"\s+", " ", MARKUP.sub(" ", html or "")).strip()
 
 
 def check(fields: dict) -> dict:

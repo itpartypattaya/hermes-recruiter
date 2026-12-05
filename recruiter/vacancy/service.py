@@ -22,6 +22,7 @@ import json
 import sqlite3
 
 from recruiter.boards.hh import client as hh
+from recruiter.boards.hh.oauth import code
 from recruiter.core.confirm import OTHER_EMPLOYER, OTHER_MANAGER, TTL_SECONDS, ConfirmError, Draft
 from recruiter.service import JOURNAL_DAYS, Approve, RecruiterService, Refused, preview_text, reason, refused_by_hh
 from recruiter.vacancy import publish as P
@@ -72,9 +73,11 @@ class VacancyService:
         hid = hh.seg(hh_draft_id) if hh_draft_id else ""
         package = hh.seg(employer_service_id) if employer_service_id else ""
         account = await self.client.account()
+        current: dict = {}
         if hid:
             self._not_published(account["employer"], hid)
-            blocked = P.untouchable(await self.client.vacancy_draft(hid), hid)
+            current = await self.client.vacancy_draft(hid)
+            blocked = P.untouchable(current, hid)
             if blocked:
                 raise Refused("Not changed: " + "; ".join(blocked) + ".")
         try:                                     # the human checks names, not hh's numbers
@@ -89,10 +92,24 @@ class VacancyService:
         unknown = ([f"hh knows no region {f['area_id']}"] if not area else []) + \
                   ([f"hh knows no professional role {f['professional_role_id']}"]
                    if not roles.get(str(f["professional_role_id"])) else [])
+        wanted = {"experience": [f["experience_id"]] if f.get("experience_id") else [],
+                  "employment_form": [f["employment_form_id"]] if f.get("employment_form_id") else [],
+                  "work_format": f.get("work_format_ids") or []}
+        listed = await self.client.dictionaries() if any(wanted.values()) else {}
+        named: dict[str, list[str]] = {}
+        for key, ids in wanted.items():
+            names = {str(x.get("id")): str(x.get("name") or "") for x in listed.get(key) or [] if isinstance(x, dict)}
+            unknown += [f"hh knows no {key.replace('_', ' ')} {i}" for i in ids if not names.get(i)]
+            named[key] = [names.get(i, "") for i in ids]
         if unknown:
             raise Refused("The vacancy is not saved: " + "; ".join(unknown) + ".")
         preview = {"employer_name": account["employer_name"], "manager_name": account["manager_name"],
-                   "area": area, "role": roles[str(f["professional_role_id"])]}
+                   "area": area, "role": roles[str(f["professional_role_id"])], "work_format": named["work_format"]}
+        for key in ("experience", "employment_form"):  # hh merges a PUT: one not given stays as it is in hh
+            if named[key]:
+                preview[key] = named[key][0]
+            elif (current.get(key) or {}).get("name"):
+                preview[key] = f"{current[key]['name']} (как сейчас в черновике hh)"
         if package:
             found = P.find_package(await self.client.available_publications(f["area_id"], f["professional_role_id"]),
                                    package)
@@ -123,7 +140,7 @@ class VacancyService:
         async def save(d: Draft) -> tuple[dict, dict]:
             self._new_once(d)          # the object claimed: another confirmation may have lost its answer meanwhile
             hid, package = d.payload["hh_draft_id"], d.payload["employer_service_id"]
-            body = P.body_of(d.payload["fields"], package, d.preview.get("types") or ())
+            body = P.body_of(d.payload["fields"], package, d.preview.get("types") or (), change=bool(hid))
             if hid:            # a schedule or a publication may have started while the human decided
                 blocked = P.untouchable(await self.client.vacancy_draft(hid), hid)
                 if blocked:
@@ -131,10 +148,10 @@ class VacancyService:
                 self._not_published(d.employer, hid)        # last, right before the PUT
             answer = await self.client.save_vacancy_draft(body, hid or None)
             saved = str(answer.get("id") or hid)
-            ignored = [str(x) for x in answer.get("ignored_fields") or []]
+            ignored = [code(x) for x in answer.get("ignored_fields") or []]       # hh's own text stays out
             out = {"saved": True, "hh_draft_id": saved, "publication_ready": bool(answer.get("publication_ready")),
                    "ignored_fields": ignored,
-                   "validation_errors": [{"field": e.get("value"), "reason": e.get("reason")}
+                   "validation_errors": [{"field": code(e.get("value")), "reason": code(e.get("reason"))}
                                          for e in answer.get("validation_errors") or [] if isinstance(e, dict)],
                    "next": "Saved in the hh account, not published. To publish it, call hh_vacancy_publish_draft "
                            "with this hh_draft_id."}

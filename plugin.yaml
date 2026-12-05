@@ -7,9 +7,10 @@ description: >
   Recruiter tools for hh.ru (employer side): read vacancies, responses and
   resumes; a message to a candidate (or one text to up to 20 of them) or a
   change of stage of a response happens only after a person approves it in
-  Hermes. Checks a vacancy text; with RECRUITER_HH_VACANCY_WRITES=1 publishes a
-  draft of the hh account (paid) after a person approves the publication type
-  and the quota left. Signs in to hh through Hermes
+  Hermes. Checks a vacancy text; with RECRUITER_HH_VACANCY_WRITES=1 saves it as
+  a draft of the hh account (the whole preview posted as a message of its own)
+  and publishes a draft (paid) after a person approves the publication type and
+  the quota left. Signs in to hh through Hermes
   (hermes auth add hermes-recruiter:hh); the plugin never holds the token.
   Assesses candidates against a criteria card the person sets: the model of the
   plugin's auxiliary task writes the judgement, the plugin checks every quote
@@ -42,6 +43,8 @@ provides_tools:
   - hh_message_batch_confirm
   - hh_vacancy_check
   - hh_vacancy_publications
+  - hh_vacancy_save_draft
+  - hh_vacancy_save_confirm
   - hh_vacancy_publish_draft
   - hh_vacancy_publish_confirm
   - recruiter_doctor

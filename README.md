@@ -106,9 +106,11 @@ one may show up only after hh's moderation). If you checked hh and it was not pu
 made with `retry_unknown`, whose preview warns you first. A draft published from here returns its vacancy ids
 instead of being published again.
 
-In Hermes only the check and the publication are offered: the preview of a saved draft holds the whole description
-and never fits Hermes's approval screen, so make the draft in the hh account (or through the MCP server), with a
-package chosen, and publish it from Hermes.
+In Hermes the save preview (it holds the whole description) does not fit the approval card, so the plugin posts it
+to the chat as its own message, and the card shows the vacancy's name and the draft number the message ends with.
+The approval holds only for the text posted. This works in a chat of the messaging gateway (Telegram, Discord,
+Slack) of Hermes 0.23.6 or later; in Hermes on the computer, save the draft in the hh account or through the MCP
+server.
 
 ## Install
 

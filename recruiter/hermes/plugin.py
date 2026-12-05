@@ -17,6 +17,7 @@ handle and closes it before returning; only the approval evidence is shared, und
 """
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import hashlib
 import json
@@ -28,7 +29,7 @@ from pathlib import Path
 from recruiter.assess import Rejected
 from recruiter.assess.service import Assessments
 from recruiter.boards.hh import client as hh
-from recruiter.boards.hh.oauth import HHConfig
+from recruiter.boards.hh.oauth import HHConfig, code
 from recruiter.core.confirm import TTL_SECONDS, ConfirmError, Draft, Gate
 from recruiter.core.home import ensure_dir
 from recruiter.core.locking import LockTimeout
@@ -77,6 +78,16 @@ LOCAL_BATCH = (
     "was drafted. Confirm a batch in a direct chat with the bot, through the MCP server, or send the messages one by "
     "one with hh_message_draft.")
 
+NOT_POSTED = (
+    "Not drafted for saving here: the whole preview (with the description) is longer than Hermes's approval card, so "
+    "the plugin posts it to the chat as its own message, and this Hermes could not post it ({why}). That works only "
+    "in a chat of the messaging gateway (Telegram, Discord, Slack) of a Hermes whose plugins can post messages "
+    "(ctx.post_message). Nothing was saved. Save the draft in the hh account or through the MCP server.")
+
+NOT_SHOWN = (
+    "Blocked: the preview of this draft was not posted in this chat, or it is not what would be saved now. Call "
+    "hh_vacancy_save_draft again: the plugin posts the preview and the person approves it. Nothing was saved.")
+
 NO_EVIDENCE = (
     "Not done: Hermes did not get a person's approval for this call — approvals are off or in YOLO mode, nobody "
     "could answer (a scheduled or unattended run), or the call did not go through Hermes's approval. Nothing was "
@@ -100,16 +111,31 @@ def vacancy_publish_args(args: dict) -> dict:
     return {"hh_draft_id": str(args.get("hh_draft_id", ""))}
 
 
+def vacancy_save_args(args: dict) -> dict:
+    return vacancy.save_payload(args.get("fields"), args.get("hh_draft_id"), args.get("employer_service_id"))
+
+
+def save_card(draft: Draft) -> str:
+    """The approval card of a save: short, because the whole preview is the plugin's message just above it."""
+    what = (f"изменить черновик hh {draft.payload['hh_draft_id']}" if draft.payload["hh_draft_id"]
+            else "новый черновик")
+    return (f"Сохранить вакансию в кабинете hh ({what}; кандидаты его не видят): «{draft.payload['fields']['name']}».\n"
+            f"Весь текст — в сообщении плагина выше, оно кончается строкой «Черновик {draft.digest[:8]}.» — "
+            "сверьте номер.")
+
+
 CONFIRMS: dict[str, tuple[str, Callable[[dict], dict]]] = {
     "hh_message_confirm": (MESSAGE, message_payload),
     "hh_stage_confirm": (STAGE, stage_payload),
     "hh_message_batch_confirm": (BATCH, batch_args),
+    "hh_vacancy_save_confirm": (vacancy.SAVE, vacancy_save_args),
     "hh_vacancy_publish_confirm": (vacancy.PUBLISH, vacancy_publish_args),
 }
 DRAFTS: dict[str, tuple[str, Callable[[dict], dict]]] = {
     "hh_message_draft": (MESSAGE, message_payload),
     "hh_stage_draft": (STAGE, stage_payload),
     "hh_message_batch_draft": (BATCH, batch_args),
+    "hh_vacancy_save_draft": (vacancy.SAVE, vacancy_save_args),
     "hh_vacancy_publish_draft": (vacancy.PUBLISH, vacancy_publish_args),
 }
 WRITES = (*DRAFTS, *CONFIRMS)
@@ -160,7 +186,8 @@ class Shell:
     def __init__(self, get_config: Callable, request: Request, *, approvals: Approvals | None = None,
                  facts: Callable[[], dict | None] = access.session_facts,
                  secret: Callable[[str], str] = hermes_secret, data_dir: Callable[[], Path] = hermes_data_dir,
-                 llm: Callable[[], object] | None = None, clock=time.time):
+                 llm: Callable[[], object] | None = None, post: Callable[[str], object] | None = None,
+                 clock=time.time):
         self.get_config = get_config
         self.request = request
         self.approvals = approvals or Approvals()
@@ -168,6 +195,8 @@ class Shell:
         self.secret = secret
         self.data_dir = data_dir
         self.llm = llm              # → ctx.llm, read at call time
+        self.post = post            # → ctx.post_message (Hermes 0.23.6+): one message in this conversation
+        self.shown: dict[str, tuple[str, float]] = {}   # draft id → (seen() of the posted preview, when)
         self.clock = clock
 
     # ── setup ────────────────────────────────────────────────────────────────
@@ -241,6 +270,9 @@ class Shell:
                     args.get("negotiation_ids"), args.get("text", ""),
                     str(args["operation"]) if args.get("operation") else None,
                     unfit=lambda text: display.unfit(text, platform))
+            if name == "hh_vacancy_save_draft":
+                return await self.post_preview(state, session, name, await service.vacancy.save_draft(
+                    args.get("fields") or {}, args.get("hh_draft_id") or None, args.get("employer_service_id") or None))
             if name == "hh_vacancy_publish_draft":   # refused at once when the person would not see it whole
                 return await service.vacancy.publish_draft(
                     str(args.get("hh_draft_id", "")), bool(args.get("retry_unknown")),
@@ -256,6 +288,10 @@ class Shell:
                     return await service.message_batch_confirm(str(args.get("draft_id", "")),
                                                                args.get("negotiation_ids"), args.get("text", ""),
                                                                approve)
+                if name == "hh_vacancy_save_confirm":
+                    return await service.vacancy.save_confirm(str(args.get("draft_id", "")), args.get("fields") or {},
+                                                              args.get("hh_draft_id") or None,
+                                                              args.get("employer_service_id") or None, approve)
                 if name == "hh_vacancy_publish_confirm":
                     return await service.vacancy.publish_confirm(str(args.get("draft_id", "")),
                                                                  str(args.get("hh_draft_id", "")), approve)
@@ -280,6 +316,28 @@ class Shell:
         if why:
             out["warning"] = why
             out["next"] = "Do not confirm this draft here: " + why
+        return out
+
+    async def post_preview(self, state: State, session: str, name: str, out: dict) -> dict:
+        """A preview longer than Hermes's approval card goes to the chat as the plugin's own message; the card then
+        refers to it by the fingerprint, and an approval holds only for the very text posted. Not posted → no
+        approval is ever asked for this draft."""
+        kind, payload_of = DRAFTS[name]
+        draft = Gate(state, session, clock=self.clock).check(out["draft_id"], kind, payload_of(out))
+        text = preview_text(draft)
+        if self.post is None:
+            raise Refused(NOT_POSTED.format(why="this Hermes gives plugins no ctx.post_message"))
+        # ctx.post_message hands the send to the gateway loop and waits; this handler runs on a loop of its own
+        posted = await asyncio.to_thread(self.post, text)
+        if not getattr(posted, "ok", False):
+            raise Refused(NOT_POSTED.format(why=code(getattr(posted, "error", "")) if posted is not None else "?"))
+        now = self.clock()
+        self.shown = {k: v for k, v in self.shown.items() if now - v[1] < TTL_SECONDS}
+        self.shown[draft.id] = (seen(draft, text), now)
+        out["preview_posted"] = True
+        out["next"] = ("The plugin posted the whole preview to this chat; do not repeat it. To save it, call "
+                       "hh_vacancy_save_confirm with the same draft_id, fields, hh_draft_id and employer_service_id: "
+                       "Hermes asks the person to approve it by the fingerprint. Saving publishes nothing.")
         return out
 
     def evidence(self, session: str, call: str):
@@ -447,14 +505,19 @@ class Shell:
             return {"action": "block", "message": str(exc)}
         finally:
             state.close()
-        why = display.unfit(text, self.platform())
+        card = text
+        if kind == vacancy.SAVE:          # the whole preview is the plugin's message; the card names its fingerprint
+            if (self.shown.get(draft.id) or ("",))[0] != seen(draft, text):
+                return {"action": "block", "message": NOT_SHOWN}
+            card = save_card(draft)
+        why = display.unfit(card, self.platform())
         if why:
             return {"action": "block", "message": why}
         try:
             key = self.approvals.ask(draft.id, session, seen(draft, text), call)
         except Busy as exc:
             return {"action": "block", "message": str(exc)}
-        return {"action": "approve", "message": text, "rule_key": key}
+        return {"action": "approve", "message": card, "rule_key": key}
 
     def post_approval_response(self, pattern_key: str = "", choice: str = "", tool_call_id: str = "", **kwargs):
         self.approvals.record(pattern_key, choice, tool_call_id)
@@ -569,7 +632,7 @@ def setup_guide_text() -> str:
 
 
 def register(ctx, request: Request) -> Shell:
-    shell = Shell(ctx.get_config, request, llm=lambda: ctx.llm)
+    shell = Shell(ctx.get_config, request, llm=lambda: ctx.llm, post=getattr(ctx, "post_message", None))
     # The assessment model is a slot of its own, so the person can give it another model than the chat's.
     ctx.register_auxiliary_task(AUX_TASK, display_name="Recruiter: assessing candidates",
                                 description="Judges resumes against a vacancy's criteria card, compares and "

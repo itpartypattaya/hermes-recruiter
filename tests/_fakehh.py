@@ -107,6 +107,8 @@ class FakeHH:
             return self.vacancy_draft_route(method, path, body)
         if method == "GET" and path == "/professional_roles":
             return 200, copy.deepcopy(self.professional_roles)
+        if method == "GET" and path == "/dictionaries":
+            return 200, fixture("dictionaries.json")
         if method == "GET" and path.startswith("/areas/"):
             area = self.areas.get(path.removeprefix("/areas/"))
             return (200, copy.deepcopy(area)) if area else (400, {"request_id": "req-400", "errors": [
