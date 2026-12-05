@@ -20,6 +20,10 @@ description: >
   PDF or DOCX in the agency's brand: the model words them, the plugin checks
   every number against the resume and releases the file only without the
   candidate's contacts (and, blind, without name, age or employers).
+  Network: api.hh.ru through Hermes; the market tool also reads the open
+  vacancy data of «Работа России» (opendata.trudvsem.ru, no key), and the
+  register check sends a resume's employer names or tax ids to DaData with
+  your own key.
 author: itpartypattaya
 license: MIT
 homepage: https://github.com/itpartypattaya/hermes-recruiter
@@ -91,7 +95,13 @@ optional_env:
   - name: HH_EMPLOYER_ID
     description: "Optional: the hh employer id this profile must be signed in as; a sign-in of another employer is refused."
   - name: RECRUITER_HH_VACANCY_WRITES
-    description: "Optional: 1 turns on the paid publication of vacancy drafts of the hh account (each still needs a person's approval); off by default."
+    description: "Optional: 1 turns on saving vacancy drafts to the hh account and their paid publication (each still needs a person's approval); off by default."
+  - name: RECRUITER_DADATA_KEY
+    description: "Optional: your DaData API key for recruiter_verify_companies, which looks up a resume's employers in the Russian register of companies (suggestions.dadata.ru). Without it the check is skipped."
+    url: https://dadata.ru/api/
+    secret: true
+  - name: RECRUITER_CV_DIRS
+    description: "Optional: more folders the resume-file tools may read, separated by ':' (';' on Windows). Without it they read only files sent in a chat and the plugin's own inbox folder."
 oauth:
   - id: hh
     authorize_url: https://hh.ru/oauth/authorize

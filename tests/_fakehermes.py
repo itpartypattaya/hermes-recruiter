@@ -77,6 +77,7 @@ class FakeHermes:
         self.home = home
         self.secrets = {"HH_CLIENT_ID": "cid", "HH_CLIENT_SECRET": "csecret",
                         "HH_USER_AGENT": "test-agent/1.0 (dev@example.com)"}
+        self.secrets_read: set[str] = set()            # names the plugin asked agent.secret_scope for
         self.session_env: dict[str, str] = {}          # HERMES_SESSION_* bound for the turn
         self.policy_source = "cli"                     # creation label of a local session
         self.settings: dict = {}                       # plugins.entries.hermes-recruiter.settings
@@ -125,7 +126,7 @@ class FakeHermes:
         module("hermes_cli.plugin_oauth", OAuthClient=dataclasses.make_dataclass("OAuthClient", fields, frozen=True))
         package("approval")
         module("approval.context", _approval_tool_call_id=TOOL_CALL_ID)
-        module("agent.secret_scope", get_secret=lambda name, default=None: self.secrets.get(name, default))
+        module("agent.secret_scope", get_secret=self.get_secret)
         module("gateway.session_context", bound_session_env=lambda name: self.session_env.get(name, ""))
         module("gateway.session_policy",
                active_policy=lambda: types.SimpleNamespace(source=self.policy_source) if self.policy_source else None)
@@ -133,6 +134,10 @@ class FakeHermes:
         patcher = mock.patch.dict(sys.modules, modules)
         patcher.start()
         testcase.addCleanup(patcher.stop)
+
+    def get_secret(self, name, default=None):
+        self.secrets_read.add(name)
+        return self.secrets.get(name, default)
 
     def plugin_data_dir(self, name: str) -> Path:
         assert name == "hermes-recruiter", name

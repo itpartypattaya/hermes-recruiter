@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### README and the catalog disclosures
+
+- README.md and README.ru.md rewritten for a public listing: who the toolkit is for, the two shells side by side, the
+  draft → confirm split as the main idea, how a candidate is assessed, the network calls and what is stored where and
+  for how long, the licenses (MIT, the bundled DejaVu Sans fonts). Three diagrams in `docs/diagrams` (English and
+  Russian SVG). The MCP install runs from the repository (`uvx --from git+…`): the package is not on PyPI.
+- `plugin.yaml` declares the two settings the Hermes shell reads through Hermes's secret route and did not name:
+  `RECRUITER_DADATA_KEY` (the register check, sent to DaData) and `RECRUITER_CV_DIRS` (more folders for resume files).
+  Its description names the network calls beyond hh. A test now fails when the shell reads a setting the manifest
+  does not declare. `docs/setup/hermes.md` no longer says the plugin talks only to hh.
+- `reportlab>=4,<6` (was `<5`): Hermes's Docker image bakes its `documents` extra with reportlab 5.1.0, and Hermes's
+  pins cannot move, so the plugin's dependencies did not resolve there. The whole suite passes on reportlab 5.1.0.
+- After a Codex review of the new text: what the model gets is said exactly (hh's name, contact, age and sex fields
+  are left out; free text goes as written), the DaData filter is called a heuristic, the Hermes chat preview and the
+  Telegram message that stays are listed among the transfers, deletion is lazy, documents of any chat of a Hermes
+  profile can be read by the resume-file tools, `RECRUITER_HH_VACANCY_WRITES` also gates saving a vacancy draft.
+
 ### Stage batches and checks by hand (v0.3.1)
 
 - `hh_stage_batch_draft` → `hh_stage_batch_confirm` (MCP and Hermes): one stage change (an hh action without

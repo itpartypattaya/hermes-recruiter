@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 830">
+  <style>
+    text { font-family: 'JetBrains Mono', 'DejaVu Sans Mono', 'Cascadia Mono', Consolas, monospace; }
+    .title { fill: #f8fafc; font-size: 16px; font-weight: 700; }
+    .subtitle { fill: #94a3b8; font-size: 10px; }
+    .name { fill: #ffffff; font-size: 11px; font-weight: 600; }
+    .sub { fill: #94a3b8; font-size: 9px; }
+    .msg { fill: #e2e8f0; font-size: 9px; }
+    .ret { fill: #94a3b8; font-size: 8px; font-style: italic; }
+    .note { fill: #cbd5e1; font-size: 9px; }
+    .frame { fill: #fbbf24; font-size: 9px; font-weight: 600; }
+  </style>
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.5"/>
+    </pattern>
+    <marker id="arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#94a3b8"/>
+    </marker>
+    <marker id="arrow-rose" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#fb7185"/>
+    </marker>
+    <marker id="arrow-blue" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#60a5fa"/>
+    </marker>
+    <marker id="arrow-open" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polyline points="0 0, 10 3.5, 0 7" fill="none" stroke="#64748b" stroke-width="1.5"/>
+    </marker>
+  </defs>
+
+  <rect width="100%" height="100%" fill="#0f172a"/>
+  <rect width="100%" height="100%" fill="url(#grid)"/>
+
+  <text x="40" y="42" class="title">A message to a candidate: draft, then confirm</text>
+  <text x="40" y="60" class="subtitle">two tool calls; the answer comes from you, not from the model</text>
+
+  <!-- lifelines -->
+  <line x1="125" y1="130" x2="125" y2="725" stroke="#334155" stroke-width="1" stroke-dasharray="6,4"/>
+  <line x1="385" y1="130" x2="385" y2="725" stroke="#334155" stroke-width="1" stroke-dasharray="6,4"/>
+  <line x1="645" y1="130" x2="645" y2="725" stroke="#334155" stroke-width="1" stroke-dasharray="6,4"/>
+  <line x1="905" y1="130" x2="905" y2="725" stroke="#334155" stroke-width="1" stroke-dasharray="6,4"/>
+
+  <!-- alt frame -->
+  <rect x="60" y="522" width="940" height="190" rx="6" fill="none" stroke="#fbbf24" stroke-width="1" stroke-dasharray="6,4"/>
+  <path d="M 60 522 L 180 522 L 180 534 L 170 542 L 60 542 Z" fill="rgba(120,53,15,0.5)" stroke="#fbbf24" stroke-width="1"/>
+  <text x="70" y="536" class="frame">alt  approved</text>
+  <line x1="60" y1="655" x2="1000" y2="655" stroke="#fbbf24" stroke-width="1" stroke-dasharray="4,4"/>
+  <text x="140" y="672" class="frame">else  declined · no answer · no channel</text>
+  <text x="140" y="696" class="note">nothing is sent; reading still works</text>
+
+  <!-- activation bars on the server -->
+  <rect x="380" y="160" width="10" height="170" rx="2" fill="rgba(6,78,59,0.6)" stroke="#34d399" stroke-width="1"/>
+  <rect x="380" y="358" width="10" height="276" rx="2" fill="rgba(6,78,59,0.6)" stroke="#34d399" stroke-width="1"/>
+
+  <!-- 1 draft -->
+  <line x1="125" y1="165" x2="378" y2="165" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="255" y="157" class="msg" text-anchor="middle">1  hh_message_draft(response, text)</text>
+  <!-- 2 read hh -->
+  <line x1="390" y1="200" x2="903" y2="200" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="645" y="192" class="msg" text-anchor="middle">2  reads the response: chat open?</text>
+  <line x1="905" y1="232" x2="392" y2="232" stroke="#64748b" stroke-width="1" stroke-dasharray="6,3" marker-end="url(#arrow-open)"/>
+  <text x="645" y="226" class="ret" text-anchor="middle">state, chat, employer</text>
+  <!-- 3 keep the draft -->
+  <path d="M 390 258 L 430 258 L 430 286 L 392 286" fill="none" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="438" y="270" class="msg">3  keeps the draft: exact text,</text>
+  <text x="438" y="282" class="msg">   digest, lives 10 minutes</text>
+  <!-- 4 preview back -->
+  <line x1="380" y1="320" x2="127" y2="320" stroke="#64748b" stroke-width="1" stroke-dasharray="6,3" marker-end="url(#arrow-open)"/>
+  <text x="255" y="312" class="ret" text-anchor="middle">4  draft_id and the exact preview</text>
+
+  <!-- 5 confirm -->
+  <line x1="125" y1="362" x2="378" y2="362" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="255" y="354" class="msg" text-anchor="middle">5  hh_message_confirm(draft_id, …)</text>
+  <!-- 6 checks -->
+  <path d="M 390 388 L 430 388 L 430 416 L 392 416" fill="none" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="438" y="400" class="msg">6  known? fresh? same session?</text>
+  <text x="438" y="412" class="msg">   unused? same values as the draft?</text>
+  <!-- 7 ask the person -->
+  <line x1="390" y1="462" x2="643" y2="462" stroke="#fb7185" stroke-width="1.5" marker-end="url(#arrow-rose)"/>
+  <text x="515" y="444" class="msg" text-anchor="middle">7  asks you, with the exact text</text>
+  <text x="515" y="455" class="ret" text-anchor="middle">MCP form · your Telegram bot · Hermes approval</text>
+  <!-- 8 answer -->
+  <line x1="645" y1="500" x2="392" y2="500" stroke="#fb7185" stroke-width="1" stroke-dasharray="6,3" marker-end="url(#arrow-open)"/>
+  <text x="515" y="492" class="ret" text-anchor="middle">8  approve · decline · no answer</text>
+
+  <!-- 9 send -->
+  <line x1="390" y1="572" x2="903" y2="572" stroke="#60a5fa" stroke-width="1.5" marker-end="url(#arrow-blue)"/>
+  <text x="645" y="564" class="msg" text-anchor="middle">9  sends, idempotency key from the draft</text>
+  <line x1="905" y1="602" x2="392" y2="602" stroke="#64748b" stroke-width="1" stroke-dasharray="6,3" marker-end="url(#arrow-open)"/>
+  <text x="645" y="596" class="ret" text-anchor="middle">201, or 409: it was already sent</text>
+  <line x1="380" y1="630" x2="127" y2="630" stroke="#64748b" stroke-width="1" stroke-dasharray="6,3" marker-end="url(#arrow-open)"/>
+  <text x="255" y="622" class="ret" text-anchor="middle">10  sent</text>
+
+  <!-- actors (drawn last so the lifelines start under them) -->
+  <rect x="40" y="84" width="170" height="46" rx="6" fill="#0f172a"/>
+  <rect x="40" y="84" width="170" height="46" rx="6" fill="rgba(30,41,59,0.5)" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="125" y="104" class="name" text-anchor="middle">the model</text>
+  <text x="125" y="119" class="sub" text-anchor="middle">your agent</text>
+
+  <rect x="300" y="84" width="170" height="46" rx="6" fill="#0f172a"/>
+  <rect x="300" y="84" width="170" height="46" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="385" y="104" class="name" text-anchor="middle">hermes-recruiter</text>
+  <text x="385" y="119" class="sub" text-anchor="middle">plugin or MCP server</text>
+
+  <rect x="560" y="84" width="170" height="46" rx="6" fill="#0f172a"/>
+  <rect x="560" y="84" width="170" height="46" rx="6" fill="rgba(136,19,55,0.4)" stroke="#fb7185" stroke-width="1.5"/>
+  <text x="645" y="104" class="name" text-anchor="middle">you</text>
+  <text x="645" y="119" class="sub" text-anchor="middle">the person</text>
+
+  <rect x="820" y="84" width="170" height="46" rx="6" fill="#0f172a"/>
+  <rect x="820" y="84" width="170" height="46" rx="6" fill="rgba(30,41,59,0.5)" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="905" y="104" class="name" text-anchor="middle">hh.ru</text>
+  <text x="905" y="119" class="sub" text-anchor="middle">api.hh.ru</text>
+
+  <!-- note -->
+  <rect x="40" y="740" width="960" height="60" rx="6" fill="rgba(30,41,59,0.5)" stroke="#475569" stroke-width="1"/>
+  <text x="56" y="762" class="note">MCP: writing is off until you enable a client you checked (RECRUITER_MCP_CONFIRM_CLIENTS) or set up your own bot.</text>
+  <text x="56" y="782" class="note">Hermes: YOLO, approvals turned off, cron and kanban send nothing: a write needs a person's approval of this very call.</text>
+</svg>

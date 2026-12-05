@@ -373,6 +373,28 @@ class Manifest(unittest.TestCase):
         for name in ("HH_CLIENT_ID", "HH_CLIENT_SECRET", "HH_USER_AGENT", "HH_EMPLOYER_ID"):
             self.assertIn(f"- name: {name}\n", env)
 
+    def test_the_settings_read_on_hh_the_register_check_and_a_resume_file_are_declared(self):
+        """A person installing the plugin learns its settings from plugin.yaml (catalog rules 11 and 13): every name
+        the shell asks Hermes's secret route for on these paths — doctor, an hh read, the register check, a resume
+        file — is there. A new reader on another path needs its call added here."""
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        hermes = FakeHermes(FakeHH(), Path(tmp.name))
+        hermes.install(self)
+        hermes.load()
+        hermes.call("recruiter_doctor", {})
+        hermes.call("hh_vacancies", {})
+        hermes.call("recruiter_verify_companies", {"jobs": [{"company": "ООО «Пример»", "period": "2018 — 2021"}]})
+        cv = Path(hermes.plugin_data_dir("hermes-recruiter")) / "inbox" / "cv.txt"
+        cv.parent.mkdir(parents=True, exist_ok=True)
+        cv.write_text("Иван Примеров\nМенеджер по продажам\n", encoding="utf-8")
+        hermes.call("recruiter_cv_clean", {"path": str(cv)})
+        env = self.text.split("\noptional_env:\n", 1)[1].split("\noauth:", 1)[0]
+        declared = set(re.findall(r"^  - name: (\S+)$", env, re.MULTILINE))
+        self.assertIn("RECRUITER_CV_DIRS", hermes.secrets_read)        # the calls above did reach every reader
+        self.assertIn("RECRUITER_DADATA_KEY", hermes.secrets_read)
+        self.assertEqual(sorted(hermes.secrets_read - declared), [])
+
     def test_versions_agree(self):
         import recruiter
         version = re.search(r"^version: (\S+)$", self.text, re.MULTILINE).group(1)

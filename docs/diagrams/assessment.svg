@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1090">
+  <style>
+    text { font-family: 'JetBrains Mono', 'DejaVu Sans Mono', 'Cascadia Mono', Consolas, monospace; }
+    .title { fill: #f8fafc; font-size: 16px; font-weight: 700; }
+    .subtitle { fill: #94a3b8; font-size: 10px; }
+    .name { fill: #ffffff; font-size: 11px; font-weight: 600; }
+    .sub { fill: #94a3b8; font-size: 9px; }
+    .dec { fill: #ffffff; font-size: 10px; font-weight: 600; }
+    .yes { fill: #34d399; font-size: 9px; font-weight: 600; }
+    .no { fill: #fb7185; font-size: 9px; font-weight: 600; }
+    .note { fill: #94a3b8; font-size: 9px; }
+  </style>
+  <defs>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1e293b" stroke-width="0.5"/>
+    </pattern>
+    <marker id="arrow" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#94a3b8"/>
+    </marker>
+    <marker id="arrow-rose" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
+      <polygon points="0 0, 10 3.5, 0 7" fill="#fb7185"/>
+    </marker>
+  </defs>
+
+  <rect width="100%" height="100%" fill="#0f172a"/>
+  <rect width="100%" height="100%" fill="url(#grid)"/>
+
+  <text x="40" y="42" class="title">Assessing a candidate: the model judges, the program checks and counts</text>
+  <text x="40" y="60" class="subtitle">the same steps in both shells; only who runs the model differs</text>
+
+  <!-- arrows: main path -->
+  <line x1="300" y1="160" x2="300" y2="198" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="300" y1="270" x2="300" y2="308" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="300" y1="366" x2="300" y2="402" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="300" y1="484" x2="300" y2="532" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="310" y="512" class="yes">yes</text>
+  <line x1="300" y1="614" x2="300" y2="652" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="310" y="638" class="yes">yes</text>
+  <line x1="300" y1="710" x2="300" y2="742" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="300" y1="824" x2="300" y2="862" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="310" y="848" class="yes">yes</text>
+  <line x1="300" y1="920" x2="300" y2="962" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- arrows: the "no" branches -->
+  <line x1="380" y1="444" x2="558" y2="444" stroke="#fb7185" stroke-width="1.5" marker-end="url(#arrow-rose)"/>
+  <text x="470" y="436" class="no" text-anchor="middle">no</text>
+  <path d="M 710 419 L 710 338 L 462 338" fill="none" stroke="#fb7185" stroke-width="1.2" stroke-dasharray="6,3" marker-end="url(#arrow-rose)"/>
+  <text x="590" y="330" class="no" text-anchor="middle">rewrite</text>
+  <line x1="380" y1="574" x2="558" y2="574" stroke="#fb7185" stroke-width="1.5" marker-end="url(#arrow-rose)"/>
+  <text x="470" y="566" class="no" text-anchor="middle">no</text>
+  <line x1="380" y1="784" x2="558" y2="784" stroke="#fb7185" stroke-width="1.5" marker-end="url(#arrow-rose)"/>
+  <text x="470" y="776" class="no" text-anchor="middle">no</text>
+
+  <!-- N1: the card -->
+  <rect x="140" y="90" width="320" height="70" rx="28" fill="#0f172a"/>
+  <rect x="140" y="90" width="320" height="70" rx="28" fill="rgba(8,51,68,0.4)" stroke="#22d3ee" stroke-width="1.5"/>
+  <text x="300" y="112" class="name" text-anchor="middle">You set the criteria card</text>
+  <text x="300" y="130" class="sub" text-anchor="middle">or accept a draft the model wrote</text>
+  <text x="300" y="144" class="sub" text-anchor="middle">age, sex, photo… are refused as criteria</text>
+
+  <!-- N2: the task -->
+  <rect x="140" y="200" width="320" height="70" rx="6" fill="#0f172a"/>
+  <rect x="140" y="200" width="320" height="70" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="300" y="222" class="name" text-anchor="middle">A task for the model</text>
+  <text x="300" y="240" class="sub" text-anchor="middle">hh fields of name, contacts, age, sex removed</text>
+  <text x="300" y="254" class="sub" text-anchor="middle">MCP: your client's model · Hermes: its own</text>
+
+  <!-- N3: the model answers -->
+  <rect x="140" y="310" width="320" height="56" rx="6" fill="#0f172a"/>
+  <rect x="140" y="310" width="320" height="56" rx="6" fill="rgba(59,130,246,0.3)" stroke="#60a5fa" stroke-width="1.5"/>
+  <text x="300" y="332" class="name" text-anchor="middle">The model judges each criterion</text>
+  <text x="300" y="350" class="sub" text-anchor="middle">a status and quotes from the resume</text>
+
+  <!-- D1 -->
+  <g transform="translate(300, 444)">
+    <polygon points="0,-40 80,0 0,40 -80,0" fill="#0f172a"/>
+    <polygon points="0,-40 80,0 0,40 -80,0" fill="rgba(120,53,15,0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+    <text y="-3" class="dec" text-anchor="middle">well-formed</text>
+    <text y="11" class="dec" text-anchor="middle">answer?</text>
+  </g>
+  <!-- S1 -->
+  <rect x="560" y="419" width="300" height="50" rx="6" fill="#0f172a"/>
+  <rect x="560" y="419" width="300" height="50" rx="6" fill="rgba(136,19,55,0.4)" stroke="#fb7185" stroke-width="1.5"/>
+  <text x="710" y="439" class="name" text-anchor="middle">refused, with the reasons</text>
+  <text x="710" y="455" class="sub" text-anchor="middle">MCP: resubmit · Hermes: one more try</text>
+
+  <!-- D2 -->
+  <g transform="translate(300, 574)">
+    <polygon points="0,-40 80,0 0,40 -80,0" fill="#0f172a"/>
+    <polygon points="0,-40 80,0 0,40 -80,0" fill="rgba(120,53,15,0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+    <text y="-3" class="dec" text-anchor="middle">every quote</text>
+    <text y="11" class="dec" text-anchor="middle">in the resume?</text>
+  </g>
+  <!-- S2 -->
+  <rect x="560" y="549" width="300" height="50" rx="6" fill="#0f172a"/>
+  <rect x="560" y="549" width="300" height="50" rx="6" fill="rgba(136,19,55,0.4)" stroke="#fb7185" stroke-width="1.5"/>
+  <text x="710" y="569" class="name" text-anchor="middle">"insufficient"</text>
+  <text x="710" y="585" class="sub" text-anchor="middle">that criterion goes to a human</text>
+
+  <!-- N4: the program counts -->
+  <rect x="140" y="654" width="320" height="56" rx="6" fill="#0f172a"/>
+  <rect x="140" y="654" width="320" height="56" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
+  <text x="300" y="676" class="name" text-anchor="middle">The program counts</text>
+  <text x="300" y="694" class="sub" text-anchor="middle">score 0–100 · coverage · knock-outs</text>
+
+  <!-- D3 -->
+  <g transform="translate(300, 784)">
+    <polygon points="0,-40 80,0 0,40 -80,0" fill="#0f172a"/>
+    <polygon points="0,-40 80,0 0,40 -80,0" fill="rgba(120,53,15,0.3)" stroke="#fbbf24" stroke-width="1.5"/>
+    <text y="-3" class="dec" text-anchor="middle">coverage</text>
+    <text y="11" class="dec" text-anchor="middle">≥ 50 %?</text>
+  </g>
+  <!-- S3 -->
+  <rect x="560" y="759" width="300" height="50" rx="6" fill="#0f172a"/>
+  <rect x="560" y="759" width="300" height="50" rx="6" fill="rgba(136,19,55,0.4)" stroke="#fb7185" stroke-width="1.5"/>
+  <text x="710" y="779" class="name" text-anchor="middle">no score</text>
+  <text x="710" y="795" class="sub" text-anchor="middle">a human decides: silence is not a zero</text>
+
+  <!-- N5: kept -->
+  <rect x="140" y="864" width="320" height="56" rx="6" fill="#0f172a"/>
+  <rect x="140" y="864" width="320" height="56" rx="6" fill="rgba(76,29,149,0.4)" stroke="#a78bfa" stroke-width="1.5"/>
+  <text x="300" y="886" class="name" text-anchor="middle">Scores of responses: 180 days</text>
+  <text x="300" y="904" class="sub" text-anchor="middle">ids, statuses, explanations · no resume text</text>
+
+  <!-- N6: matrix and shortlist -->
+  <rect x="140" y="964" width="320" height="70" rx="28" fill="#0f172a"/>
+  <rect x="140" y="964" width="320" height="70" rx="28" fill="rgba(8,51,68,0.4)" stroke="#22d3ee" stroke-width="1.5"/>
+  <text x="300" y="986" class="name" text-anchor="middle">Matrix and shortlist</text>
+  <text x="300" y="1004" class="sub" text-anchor="middle">sort by score, date, experience or age*</text>
+  <text x="300" y="1018" class="sub" text-anchor="middle">shortlist: top scores or your pick</text>
+
+  <text x="40" y="1066" class="note">* age is shown only when you sort by it, and only if the resume states it; it is never a criterion</text>
+</svg>

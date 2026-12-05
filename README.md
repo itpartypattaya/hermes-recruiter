@@ -1,237 +1,357 @@
 # hermes-recruiter
 
-A recruiter toolkit for AI agents. Read vacancies, responses and resumes on **hh.ru** from Claude, Codex,
-Kimi Code, Codewhale or any other MCP client — and write to candidates or move a response to another
-stage **only after a human confirms**, with the confirmation enforced inside the server itself.
+A recruiter's toolkit for AI agents, built around hh.ru, the largest job board in Russia. Your agent reads
+vacancies, responses and resumes, scores candidates against the criteria you set, builds a shortlist and a
+client-ready resume in your agency's brand, and drafts the messages. Anything a candidate or an employer would see
+— a message, a stage change, a vacancy — leaves only after you approve that very action.
 
-> Status: **v0.1, alpha.** hh.ru and the MCP server. A Hermes Agent plugin, client-ready resumes,
-> screening by your own criteria and other job boards follow — see [ROADMAP.md](ROADMAP.md).
+It is for agency recruiters, freelance recruiters and in-house HR who already live in the hh.ru employer account
+and want an agent to do the reading and the paperwork, not the deciding.
+
+> **Status: pre-release 0.1.0a1.** Tested against a fake hh.ru built from hh's own OpenAPI specification. Reading
+> and vacancy drafts were also tried through the MCP server on a live hh account; messages, stage changes and the
+> Hermes plugin have been tested against the fake only. SuperJob support is experimental and read-only.
 > Русская версия — [README.ru.md](README.ru.md).
 
-## What it does (v0.1)
+## One core, two shells
 
-| Tool | Kind |
-|---|---|
-| `hh_vacancies`, `hh_response_collections`, `hh_responses`, `hh_response`, `hh_resume`, `hh_resume_pdf`, `hh_dictionaries` | read |
-| `hh_message_draft` → `hh_message_confirm` | message to a candidate in the chat of their response |
-| `hh_stage_draft` → `hh_stage_confirm` | change the stage of a response (invite, consider, refuse…) |
-| `hh_message_batch_draft` → `hh_message_batch_confirm` | one message to up to 20 candidates — a refusal to those not chosen, say — under one confirmation |
-| `hh_stage_batch_draft` → `hh_stage_batch_confirm` | one stage change for up to 20 responses — «Отказ», say — with one message to them or without, under one confirmation |
-| `hh_batch_check_draft` → `hh_batch_check_confirm` | after you looked at a chat hh gave no clear answer about: «the message is there» or «it is not» (then a batch may send it again) |
-| `hh_vacancy_check`, `hh_vacancy_publications` | check a vacancy text before it goes to hh, without the network (a limit by age, sex and the like is refused, as hh refuses it); the publication types and packages left for a region and role |
-| `hh_vacancy_save_draft` → `hh_vacancy_save_confirm` | save the vacancy as a draft in your hh account (candidates do not see it) |
-| `hh_vacancy_publish_draft` → `hh_vacancy_publish_confirm` | publish an hh draft (paid): the preview shows the publication type, what is left of the quota and the duplicates hh found; **off unless `RECRUITER_HH_VACANCY_WRITES=1`** |
-| `hh_vacancy_publish_check_draft` → `hh_vacancy_publish_check_confirm` | after a publication hh gave no clear answer to, you found it in the hh account: mark it published, so it is never published again |
-| `recruiter_doctor`, `recruiter_setup_guide` | check the setup, walk the user through registering an hh app |
-| `recruiter_card`, `recruiter_card_save` | the criteria card of a vacancy, set by you and versioned (local, hh is not touched) |
-| `recruiter_card_prepare`, `recruiter_fit_prepare`, `recruiter_pair_prepare`, `recruiter_summary_prepare` → `recruiter_submit` | a task for your client's model (draft a card, fit to the card, two resumes side by side, a candidate summary); the server checks the answer, every quote against the resume, and computes the score itself |
-| `recruiter_score_queue` → `recruiter_fit_prepare` with `negotiation_id` → `recruiter_submit` | score the responses to a vacancy not yet scored under its card; each score is kept locally |
-| `recruiter_matrix`, `recruiter_shortlist` | the candidates × criteria table, sorted by score, response date, experience or age (age is never a criterion and is shown only when you sort by it); the shortlist as a Markdown document or a PDF/DOCX in your brand, without contacts and age |
-| `recruiter_cv_prepare` → `recruiter_cv_submit`, `recruiter_cv_clean` | a client version of a resume (hh or a PDF/DOCX/TXT file) as PDF or DOCX in your brand: L1 without contacts and salary, L2 blind, L3 blind with employers generalised; L0 only removes contacts, no model |
-| `recruiter_market` | the market for a role: similar vacancies on hh.ru and «Работа России» with pay ranges computed by the program (medians and quartiles, monthly roubles), and who hires most |
-| `sj_vacancies`, `sj_responses`, `sj_resume` | SuperJob, **experimental and read only**: vacancies, responses and resumes without contacts — built on SuperJob's API docs, not checked on a live account yet ([docs/setup/superjob.md](docs/setup/superjob.md), Russian) |
-| `recruiter_verify_companies`; `recruiter_reference_consent`, `recruiter_reference_request`, `recruiter_reference_note`, `recruiter_references`, `recruiter_reference_delete` | the employers of a resume in the Russian register (DaData, your key): a reference, not a verdict; references from people the candidate agreed to have asked — the consent recorded first, the letter sent by you, the answer shown apart in the candidate summary |
+The same Python core runs in two shells. Pick the one that matches where you already work:
 
-Vacancy drafts and publication are off until you set `RECRUITER_HH_VACANCY_WRITES=1` (see "Publishing a vacancy"
-below). In the Hermes plugin the same assessment runs on Hermes's own model
-(`recruiter_card_draft`, `recruiter_fit`, `recruiter_compare`, `recruiter_summary`; `recruiter_score_responses`
-scores a few responses per call, `recruiter_matrix` and `recruiter_shortlist` as above; `recruiter_client_cv` and
-`recruiter_cv_clean` for client versions): see
-[docs/setup/hermes.md](docs/setup/hermes.md).
+- **A [Hermes Agent](https://hermes-agent.nousresearch.com) plugin.** Hermes keeps your hh sign-in, asks you to
+  approve each write in its own approval window (the terminal, Desktop, or buttons in Telegram, Discord and Slack),
+  and runs the assessment on its own model.
+- **An MCP server** for Claude Code, Claude Desktop, Codex, Kimi Code, Codewhale and other MCP clients over stdio.
+  The client's model does the reasoning; the server checks its work, keeps the drafts and talks to hh.
 
-## How confirmation works
+![Architecture: where you work, the two shells, the core and the network](docs/diagrams/architecture.svg)
 
-Every action the candidate sees is split in two tools. The `*_draft` tool checks the request against hh,
-stores it and returns the exact text and target. The `*_confirm` tool must repeat the same values, and then
-**the server itself asks you** through your client (MCP elicitation): a form with the candidate, the vacancy
-and the exact text or stage change, and a box to tick. Only "accept" with the box ticked sends anything; the
-model does not see that question and cannot answer it. The server also refuses a confirmation that is
-unknown, older than 10 minutes, made in another session, already used, or does not match the draft. A message
-carries an idempotency key derived from its draft, so a retry after a network failure never sends it twice.
+| | Hermes plugin | MCP server |
+|---|---|---|
+| Sign-in to hh | `hermes auth add hermes-recruiter:hh`; Hermes stores and refreshes it, the plugin never sees the token | `hermes-recruiter auth`; a token file in `~/.recruiter` (mode 600 on Linux and macOS) |
+| Who approves a write | Hermes's approval of this one call | a form in a client you enabled, or your own Telegram bot |
+| Who runs the model | Hermes, through the plugin's auxiliary task `recruiter_assess` | your MCP client |
+| Data folder | `plugin-data/hermes-recruiter` in Hermes's home | `~/.recruiter` (`RECRUITER_HOME`) |
+| Setup guide (Russian) | [docs/setup/hermes.md](docs/setup/hermes.md) | [docs/setup/hh.md](docs/setup/hh.md) |
 
-**One text to many candidates** is a batch: up to 20 responses, one preview, one confirmation. The preview names
-the hh account it is sent from, the exact number of recipients, each candidate with the vacancy and the response
-id, and the text once. The server keeps a journal of every response in the batch and reserves each one before
-its request to hh. When hh says "too many requests" or "the candidate must reply first", the batch stops and says
-at which candidate and why; confirming the same draft again later (or, after 10 minutes, a new draft of the same
-batch) sends only what was not sent. When hh gives no clear answer — a timeout, a server error — that candidate
-may already have the message: the batch never writes to them again and asks you to look at their chat in hh. A
-batch is tied to the hh account that drafted it and stops if another one signs in. Your approval holds only for
-the list you were shown: if it changed before sending, you are asked again. A list whose preview would not be shown
-whole where you confirm (a Telegram message, Hermes's approval window) is refused with how many fit. The journal
-lives in the data folder and keeps a batch for 180 days: the guard against sending the same text twice covers one
-installation (the MCP server and the Hermes plugin keep separate folders) and that time. In Hermes, batches are
-confirmed only in a direct chat with the bot: the plugin posts the whole list and the text as its own message (all 20
-fit one Telegram message with a usual text) ending with a random check code, and the approval card names that code.
-The model writes to the chat through the same bot, so it never gets the code, and a code serves one card: after you
-decline or do not answer, the list is posted again with a new one. Compare the code before you approve.
+## A draft and its confirmation are separate steps
 
-**Moving many responses to one stage** — «Отказ» with a polite message, say — is a stage batch: the same journal,
-preview and single confirmation. For each response the stage changes first and the message goes only after hh
-confirmed it (or the response is already on that stage); a response that moved to another stage since the preview
-is not touched. If hh refuses the message after the stage changed, going on sends only the message. A stage change
-needs no reservation: it is read before the request and read back when hh gives no clear answer, so a repeat finds it
-done.
+The main idea fits in one line: **a draft and its confirmation are separate steps in the server, and writing over
+MCP is off by default.**
 
-**When hh gave no clear answer** — a message of a batch, a publication — nothing is repeated until you look in the hh
-account and say what you found, and that answer is a write of its own with your approval: «the message is there»
-closes it, «it is not» lets a new draft of the batch send it again with the same idempotency key; «the vacancy is
-published» stops any further publication of that draft (if it was not published, retry the publication instead).
+Every action a candidate sees is split into two tools. `*_draft` checks the request against hh, stores it and
+returns the exact text and the recipient. `*_confirm` must name the same draft, and only then is the person asked —
+with the candidate, the vacancy and the exact text in front of them. The server refuses a confirmation of a draft
+it does not know, one of another kind, one older than 10 minutes, one made in another session or under another hh
+account, one already used or being confirmed right now, or one whose values differ from the draft. A message carries
+an idempotency key derived from its draft, so a retry after a network failure does not send it twice.
 
-Clients differ in what they do with such a question in auto-approve modes, so **writing is off until you
-enable it for a client** you have checked: put its name into `RECRUITER_MCP_CONFIRM_CLIENTS` in
-`~/.recruiter/.env` (comma-separated; `name@2.` pins a version prefix). The refusal of a client that is not
-enabled names it.
+![A message to a candidate: the draft, the checks, the person's answer, the send](docs/diagrams/confirm-flow.svg)
 
-Any other client can confirm through **your own Telegram bot** (`RECRUITER_TELEGRAM_BOT_TOKEN`,
-`RECRUITER_TELEGRAM_CHAT_ID`; setup in [docs/setup/telegram-confirm.md](docs/setup/telegram-confirm.md),
-Russian): the server sends the same preview to your private chat with ✅/❌ and acts only on your own press,
-which it reads from Telegram itself. The order is fixed — the form of an enabled client, else the bot, else
-read-only — and a "no", a cancel or a timeout ends the attempt without asking in the other channel. Without
-either channel the server reads, drafts, and leaves the action to you in the hh account.
+**In the MCP server** the question goes out as MCP elicitation: a form with a box to tick, shown by the client to
+you and not to the model. Clients behave differently with such forms in auto-approve modes, so writing stays off
+until you enable a client you have checked: put its name into `RECRUITER_MCP_CONFIRM_CLIENTS` in
+`~/.recruiter/.env` (comma-separated; `name@2.` pins a version prefix). Any other client can confirm through
+**your own Telegram bot** (`RECRUITER_TELEGRAM_BOT_TOKEN`, `RECRUITER_TELEGRAM_CHAT_ID`, see
+[docs/setup/telegram-confirm.md](docs/setup/telegram-confirm.md)): the server sends the preview to your private
+chat with ✅/❌ and acts only on a press it reads from Telegram itself. The order is fixed — the form of an enabled
+client, else the bot, else read-only — and a "no", a cancel or a timeout ends the attempt without asking again in
+the other channel.
 
-Checked by hand (December 2026, a fake hh behind the real server):
+Checked by hand (December 2026, the real server in front of a fake hh):
 
 | Client | Name for the setting | What was checked |
 |---|---|---|
 | Claude Code 2.1.325 (desktop app) | `claude-code` | in the bypass-permissions mode the form still appears; accept with the box sends once, decline and accept without the box send nothing |
 | Codex CLI 0.169 | `codex-mcp-client` | the form appears; accept with the box sends once |
 
-What this does not cover: a model that has a shell in a no-questions mode can read the token file and call
-hh directly, around the server. No local tool protects against that; do not combine such modes with write
-access.
+**In Hermes** the confirmation is Hermes's own approval. The plugin's `pre_tool_call` hook asks for it, and the
+write runs only with evidence from `post_approval_response` for that very call: "allow for the session" or
+"always" does not carry over to the next message, and YOLO mode, disabled approvals, cron jobs, kanban workers and
+`hermes -z` send nothing. The hh account a draft belongs to is compared after your approval, so a card may come up
+for a draft of another account; nothing is written then. A text must fit the approval window whole, or the plugin
+will not ask. A batch list or a vacancy description is too long for any window, so the plugin posts it to the chat
+as a message of its own that ends with a random check code, and the approval card shows the same code. The model
+never gets the code, so it cannot forge a preview that matches. Compare the code before you approve.
 
-## Publishing a vacancy
+What this does not cover: a model that has a shell in a no-questions mode can read a token file — the server's or
+Hermes's own — and call hh directly, around both shells. No local tool protects against that; do not combine such
+modes with write access.
 
-The model writes the text from your brief and checks it with `hh_vacancy_check` (no network). With
-`RECRUITER_HH_VACANCY_WRITES=1` it can save it as a draft in your hh account — you approve the account, the fields
-(the region and the role by their hh names; an id hh does not know is refused) and the whole description — and then
-publish that draft. Publishing is paid, so its preview shows what hh says now:
-the publication type, how many publications of that type are left and how many the chosen package holds, how many
-hh says it will spend, the duplicates hh found, and who the vacancy will belong to. hh's API has no prices, so none
-are shown. A draft without a chosen package (hh would pick one itself), with a schedule or an automatic publication,
-not ready, or short of publications is not published from here. After your approval the draft, the quota and the
-duplicates are read again; if anything changed, nothing is published and you see a new preview.
+**Batches.** One text to up to 20 candidates (a polite refusal to those not chosen, say), or one stage change for up
+to 20 responses with or without a message, is one preview and one approval. The server journals every response in
+the batch and reserves it before its request. When hh says "too many requests", the batch stops and tells you where;
+going on later sends only what was not sent. When hh gives no clear answer — a timeout, a server error — that
+candidate may already have the message, so the batch never writes to them again until you look in the hh account
+and say what you found (`hh_batch_check_draft`, itself a write with your approval). A stage change needs no such
+check: the stage is read before the request and read back after an unclear answer, and the message to that response
+goes only once it is on the new stage. The guard against sending the same text to the same
+response twice covers one data folder and 180 days.
 
-Each publication is kept in the data folder by employer and hh draft, and reserved before the request to hh. If hh
-gives no clear answer — a timeout, a server error, a cancelled call, a crash — the vacancy may be published already:
-nothing is published again from that draft, from any process using the folder, until you decide (while a request
-may still be running, not even then). The MCP server and the Hermes plugin keep separate folders, often on separate
-machines: between them only hh's own duplicates, shown in every preview, warn of a publication. The refusal shows
-what is known: whether the draft is still in hh and which vacancies with its name you got since the attempt (a new
-one may show up only after hh's moderation). If you checked hh and it was not published, a retry is a new draft
-made with `retry_unknown`, not sooner than two minutes after the attempt went unclear (its request may still
-reach hh), whose preview warns you first. A draft published from here returns its vacancy ids
-instead of being published again.
+## What it does
 
-In Hermes the save preview (it holds the whole description) does not fit the approval card, so the plugin posts it
-to the chat as its own message, and the card shows the vacancy's name and the draft number the message ends with.
-The approval holds only for the text posted. This works in a chat of the messaging gateway (Telegram, Discord,
-Slack) of Hermes 0.23.6 or later; in Hermes on the computer, save the draft in the hh account or through the MCP
-server.
+| Tool | Kind |
+|---|---|
+| `hh_vacancies`, `hh_response_collections`, `hh_responses`, `hh_response`, `hh_resume`, `hh_resume_pdf`, `hh_dictionaries` | read |
+| `hh_message_draft` → `hh_message_confirm` | a message to a candidate in the chat of their response |
+| `hh_stage_draft` → `hh_stage_confirm` | change the stage of a response (invite, consider, refuse…) |
+| `hh_message_batch_draft` → `hh_message_batch_confirm` | one message to up to 20 candidates under one confirmation |
+| `hh_stage_batch_draft` → `hh_stage_batch_confirm` | one stage change for up to 20 responses, with one message to them or without |
+| `hh_batch_check_draft` → `hh_batch_check_confirm` | you looked at a chat hh gave no clear answer about: "the message is there" or "it is not" |
+| `hh_vacancy_check`, `hh_vacancy_publications` | check a vacancy text before it goes to hh, without the network (a limit by age, sex and the like is refused, as hh refuses it); the publication types and packages left for a region and role |
+| `hh_vacancy_save_draft` → `hh_vacancy_save_confirm` | save the vacancy as a draft in your hh account (candidates do not see it); **off unless `RECRUITER_HH_VACANCY_WRITES=1`** |
+| `hh_vacancy_publish_draft` → `hh_vacancy_publish_confirm` | publish an hh draft (paid); **off unless `RECRUITER_HH_VACANCY_WRITES=1`** |
+| `hh_vacancy_publish_check_draft` → `hh_vacancy_publish_check_confirm` | a publication hh gave no clear answer to turned out to be there: mark it published, so it is never published again |
+| `recruiter_doctor`, `recruiter_setup_guide` | check the setup; walk you through registering an hh app |
+| `recruiter_card`, `recruiter_card_save` | the criteria card of a vacancy, set by you and versioned (local; hh is not touched) |
+| `recruiter_card_prepare`, `recruiter_fit_prepare`, `recruiter_pair_prepare`, `recruiter_summary_prepare` → `recruiter_submit` | a task for your client's model: draft a card, fit to the card, two resumes side by side, a candidate summary |
+| `recruiter_score_queue` → `recruiter_fit_prepare` with `negotiation_id` → `recruiter_submit` | score the responses to a vacancy not yet scored under its card |
+| `recruiter_matrix`, `recruiter_shortlist` | the candidates × criteria table and a shortlist as Markdown or a PDF/DOCX in your brand |
+| `recruiter_cv_prepare` → `recruiter_cv_submit`, `recruiter_cv_clean` | a client version of a resume (hh or a PDF/DOCX/TXT file) as PDF or DOCX in your brand |
+| `recruiter_market` | the market for a role: similar vacancies on hh.ru and «Работа России», pay ranges computed by the program, who hires most |
+| `recruiter_verify_companies` | the employers of a resume in the Russian company register (DaData, your key): a reference, not a verdict |
+| `recruiter_reference_consent`, `recruiter_reference_request`, `recruiter_reference_note`, `recruiter_references`, `recruiter_reference_delete` | references from people the candidate agreed to have asked: the consent recorded first, the letter sent by you |
+| `sj_vacancies`, `sj_responses`, `sj_resume` | SuperJob, **experimental and read-only**: built from SuperJob's API docs, not checked on a live account ([docs/setup/superjob.md](docs/setup/superjob.md)) |
+
+The table lists the MCP tools. The Hermes plugin has the same hh, market, company-check and reference tools and
+`recruiter_cv_clean`; there the assessment runs on Hermes's model under other names — `recruiter_card_draft`, `recruiter_fit`, `recruiter_compare`,
+`recruiter_summary`, `recruiter_score_responses` (a few responses per call), and `recruiter_client_cv` for client
+versions. SuperJob is MCP-only. The full list is in [plugin.yaml](plugin.yaml).
+
+The repository also ships agent skills for MCP clients (setup, client CV, market, vacancy, company check and a
+TenHunter assistant that makes no network calls): `hermes-recruiter skills install` copies them into
+`~/.agents/skills`, where Codex, Kimi Code and Codewhale look for them.
+
+## How a candidate is assessed
+
+The criteria are yours: a card per vacancy with weighted required and preferred items, knock-outs and red flags.
+Age, sex, photo, marital status, citizenship, nationality, race and religion are refused as criteria: the program
+looks for these topics in your card, in the model's draft of a card and in what the model writes back. The model
+gets the resume without hh's fields for the name, contacts, photo, birth date and age, sex, citizenship and
+recommenders; what the candidate wrote in free text (job descriptions, «О себе») goes as written and may still
+mention such things. The model judges each criterion and quotes the resume. A status that claims evidence counts
+only when the program finds every one of its quotes in the resume; otherwise it becomes "insufficient" and goes to
+you. The score (the weighted mean of the required and preferred items), the coverage and the knock-outs are computed
+by the program, not by the model. When the resume speaks to less than half of the weight, there is no score at all:
+silence is not a zero. An answer that breaks the format is refused with the reasons: over MCP the client's model
+fixes it and submits again; in Hermes the plugin asks once more, and after a second failure that response is marked
+as not scored.
+
+![Assessing a candidate: the card, the model's judgement, the checks and the score](docs/diagrams/assessment.svg)
+
+Two resumes side by side get no winner and no score: the comparison only lays out the evidence. In a candidate
+summary, a company, a period or a number that the resume does not contain is dropped.
 
 ## Install
 
-You need Python 3.11+ and [uv](https://docs.astral.sh/uv/). Add the server to your MCP client:
+**The MCP server.** You need Python 3.11+ and [uv](https://docs.astral.sh/uv/). The package is not on PyPI yet, so
+run it from this repository:
 
 ```json
 {
   "mcpServers": {
     "recruiter": {
       "command": "uvx",
-      "args": ["hermes-recruiter", "mcp"]
+      "args": ["--from", "git+https://github.com/itpartypattaya/hermes-recruiter", "hermes-recruiter", "mcp"]
     }
   }
 }
 ```
 
-Claude Code: `claude mcp add recruiter -- uvx hermes-recruiter mcp`. Codex: the same command in
-`~/.codex/config.toml` under `[mcp_servers.recruiter]`. Kimi Code: `~/.kimi-code/mcp.json`. Codewhale:
-`~/.codewhale/mcp.json`.
+In Claude Code:
 
-Agent skills (setup guide for the agent): `uvx hermes-recruiter skills install` copies them into
-`~/.agents/skills`, where Codex, Kimi Code and Codewhale look for them.
+```
+claude mcp add recruiter -- uvx --from git+https://github.com/itpartypattaya/hermes-recruiter hermes-recruiter mcp
+```
+
+Codex: the same command in `~/.codex/config.toml` under `[mcp_servers.recruiter]`. Kimi Code:
+`~/.kimi-code/mcp.json`. Codewhale: `~/.codewhale/mcp.json`. The commands below call `hermes-recruiter`; without
+installing the package, prefix them with `uvx --from git+https://github.com/itpartypattaya/hermes-recruiter`.
+
+**The Hermes plugin.**
+
+```
+hermes plugins install itpartypattaya/hermes-recruiter --enable
+```
+
+Hermes asks to install the plugin's Python dependencies (`aiohttp`, `mcp`, `pypdf`, `reportlab`). Then follow
+[docs/setup/hermes.md](docs/setup/hermes.md) (Russian): the redirect address of your hh app, the settings in the
+profile's `.env`, the sign-in, who may use the tools.
 
 ## Connect hh.ru
 
-Each user registers their own hh.ru application (the app secret cannot be shared in open source). The
-step-by-step guide is in Russian, since hh.ru is a Russian job board: [docs/setup/hh.md](docs/setup/hh.md).
-Your agent can walk you through it: ask it to run `recruiter_setup_guide`. In short:
+Each user registers their own hh.ru application: the app secret cannot ship in open source. hh reviews a new app
+for up to 15 working days. The step-by-step guide is in Russian, as hh.ru is a Russian job board:
+[docs/setup/hh.md](docs/setup/hh.md) for the MCP server, [docs/setup/hermes.md](docs/setup/hermes.md) for Hermes.
+Your agent can walk you through it: ask it to run `recruiter_setup_guide`. For the MCP server, in short:
 
-1. Register an app at dev.hh.ru (review takes up to 15 working days).
-2. Put `HH_CLIENT_ID`, `HH_CLIENT_SECRET`, `HH_USER_AGENT` into `~/.recruiter/.env`.
-3. `uvx hermes-recruiter auth url` → sign in as the employer → `uvx hermes-recruiter auth exchange <code>`.
-4. `uvx hermes-recruiter doctor` → `doctor: OK`.
+1. Register an app at dev.hh.ru.
+2. Put `HH_CLIENT_ID`, `HH_CLIENT_SECRET`, `HH_USER_AGENT` into `~/.recruiter/.env`. Do not paste the secret into
+   a chat with a model: whatever enters the chat goes to the model's provider.
+3. `hermes-recruiter auth url` → sign in as the employer → `hermes-recruiter auth exchange <code>`.
+4. `hermes-recruiter doctor` → `doctor: OK`.
 
-Optional: `uvx hermes-recruiter watch` on a weekly schedule refreshes an idle token before it dies and
-prints a line only when access is lost.
+Optional: `hermes-recruiter watch` on a weekly schedule refreshes an idle token before it dies and prints a line
+only when access is lost.
 
-Data lives in `RECRUITER_HOME` (default `~/.recruiter`): settings, the token file (mode 600), a small
-SQLite with drafts, criteria cards and the scores of responses (deleted after 180 days), a cache of downloaded
-resumes and the client versions you made (deleted after 30 days). No candidate database is built: a score row holds the response and resume ids,
-the name, response date, experience and age as hh shows them, the statuses of the criteria and the model's
-explanations — no resume text and no quotes from it.
+## In Hermes
+
+- **Sign-in.** Register `http://127.0.0.1:18765/callback` as the redirect address of your hh app, then run
+  `hermes auth add hermes-recruiter:hh` in your own terminal. Hermes keeps the sign-in in the profile and refreshes
+  it. Whether hh accepts a `127.0.0.1` address in an app's settings has not been checked yet.
+- **The Hermes version.** hh refuses to refresh a token before it expires, and Hermes up to 0.23.6 refreshes two
+  minutes early and then drops the sign-in. The plugin asks Hermes to refresh at expiry (`refresh_margin_seconds: 0`
+  in [plugin.yaml](plugin.yaml)), which Hermes honours only after
+  [NousResearch/hermes-agent#164074](https://github.com/NousResearch/hermes-agent/pull/164074), not merged yet.
+  Until then the sign-in is lost if the agent calls hh in the last two minutes of the token's two-week life: sign in
+  again. `recruiter_doctor` warns about it.
+- **Who may use the tools.** On this machine (CLI, TUI, Desktop, editor) — yes by default. In Telegram and other
+  messengers — only the people in `allowed_user_ids`, and by default only in a direct chat with the bot. Writes are
+  approved only in a direct chat or on this machine: in a group, anyone allowed to `/approve` could press the
+  button. Of the messengers, writes are approved in Telegram, Discord and Slack; in others the plugin does not ask.
+  Scheduled jobs, kanban workers and `hermes -z` get none of the tools that read candidates or write (only the static
+  setup guide).
+- **Files sent to the chat.** The resume-file tools read the documents Hermes's gateway saved for this profile —
+  from any chat of the profile, not only the current one — so anyone allowed to use the tools can process a file
+  someone sent in another chat of the same profile if they know its path.
+- **The model.** The assessment and client versions use the plugin's auxiliary task `recruiter_assess`: the
+  profile's main model until you pick another one in `hermes model`.
+- **Long previews** (batches, a vacancy draft) are posted as a message of their own, which needs a chat of the
+  messaging gateway on Hermes 0.23.6 or later. In Hermes on the computer, use the MCP server or the hh account for
+  those.
 
 ## Client versions of a resume
 
 The model writes the wording; the program writes the facts and checks the rest. From an hh resume the header,
-every position, period and company and the education come from hh; the model never sees the name, age,
-contacts or salary. Every number of a bullet point must be in the text of that same place of work, with the
-same unit. Levels: **L1** — no contacts, links or salary; **L2** — blind, «Кандидат A», no name or age; **L3** —
-also no employer names, each described by words of that job's own text. From a file (PDF with text, DOCX, TXT —
-no job board needed; read only from `RECRUITER_HOME/inbox` and the folders you list in `RECRUITER_CV_DIRS`)
-L2/L3 need the human to list what to hide. **L0** only removes the contacts, without a
-model and without a brand. The file is released only after the text a reader sees in it — pages, footer,
-properties — passed the same checks; it goes to `RECRUITER_HOME/files` under a neutral name and is deleted after
-30 days. Your brand: `RECRUITER_HOME/brand/brand.json` (name, footer, colours, logo, the contacts printed in the
-header) — see [docs/brand-demo](docs/brand-demo); house rules for the wording: `RECRUITER_HOME/house-rules.md`.
-This is hiding data, not anonymisation under 152-FZ.
+every position, period and company and the education come from hh; the model never sees the name, age, contacts or
+salary. Every number of a bullet point must be in the text of that same place of work, with the same unit. Levels:
+**L1** — no contacts, links or salary; **L2** — blind, «Кандидат A», no name or age; **L3** — also no employer
+names, each described by words of that job's own text; **L0** only removes the contacts (and, from hh, the photo),
+without a model and without a brand. A file (PDF with text, DOCX, TXT) is read only from the `inbox` folder, from
+documents sent to the Hermes chat, and from the folders you list in `RECRUITER_CV_DIRS`; for a file, L2 and L3 need
+you to list what to hide. The finished PDF or DOCX is released only after the text that can be extracted from it —
+pages, footer, properties — passed the contact scan and the fact checks; pictures in it are not read. Your brand:
+`brand/brand.json` in the data folder (name, footer, colours, logo, the contacts printed in the header), see
+[docs/brand-demo](docs/brand-demo); house rules for the wording: `house-rules.md` next to it. This hides data; it
+is not anonymisation under Russian law 152-FZ.
+
+## Publishing a vacancy
+
+The model writes the text from your brief and checks it with `hh_vacancy_check`, without the network. With
+`RECRUITER_HH_VACANCY_WRITES=1` it can save it as a draft in your hh account and then publish that draft. Publishing
+is paid, so its preview shows what hh says now: the publication type, how many publications of that type are left,
+how many hh will spend (when hh reports it), the duplicates hh found and who the vacancy will belong to. hh's API has
+no prices, so none are shown. After your approval the draft, the quota and the duplicates are read again; if anything
+changed, nothing is published and you are asked for a new draft. If hh gives no clear answer, the vacancy may be
+published already: nothing is published again from that draft until you check the hh account. Then either mark it
+published (`hh_vacancy_publish_check_draft`) or retry with a new draft made with `retry_unknown` (not sooner than two minutes
+after the unclear attempt), whose preview warns you first.
 
 ## Check the screening against your own decisions
 
-Before you trust the scores on a vacancy, measure them against what you already decided in its hh funnel:
-the responses you moved on (call, consider, interview…) and those you refused. `etalon` scores a sample of both
-with one fixed model and tells you how many of the people you invited the plugin would have dropped:
+Before you trust the scores on a vacancy, measure them against what you already decided in its hh funnel: the
+responses you moved on and those you refused. `etalon` scores a sample of both with one fixed model and tells you
+how many of the people you invited the plugin would have dropped:
 
 ```
-uvx hermes-recruiter etalon sample --vacancy <id> --model <name> --base-url https://<provider>/v1
-uvx hermes-recruiter etalon run --vacancy <id>        # key in RECRUITER_ETALON_API_KEY
-uvx hermes-recruiter etalon report --vacancy <id>
+hermes-recruiter etalon sample --vacancy <id> --model <name> --base-url https://<provider>/v1
+hermes-recruiter etalon run --vacancy <id>        # key in RECRUITER_ETALON_API_KEY
+hermes-recruiter etalon report --vacancy <id>
 ```
 
-`sample` fixes everything the result depends on before the model answers anything: which responses, the
-criteria card, the model, the score below which the plugin would drop someone, and the thresholds (recall on the
-invited ≥ 90 %, rejected dropped ≥ 40 %, knock-outs ≤ 5 % of the invited — all at once). The report shows counts
-and rates with a 95 % interval, never names or ids; responses that could not be scored count against the plugin
-in a second, whole-sample view. `--history` (needs paid hh API access) counts a refusal after a call as an
-invitation. The resumes go to the model's provider (any OpenAI-compatible API); the run folder in
-`RECRUITER_HOME/etalon` keeps ids and scores, no resume text, and is deleted after 180 days. The vacancy's own
-scores and matrix are not touched.
+`sample` fixes the plan before the model answers anything: the responses, the criteria card, the model, the score
+below which the plugin would drop someone, and the thresholds (recall on the invited ≥ 90 %, rejected dropped ≥ 40 %,
+knock-outs ≤ 5 % of the invited — all at once); `run` reads the resumes from hh as they are then. The report shows
+counts and rates with a 95 % interval and no candidate names or ids. The resumes go to the provider you name (any
+OpenAI-compatible API).
+
+## Network calls
+
+The plugin talks only to the services below, and only when a tool that needs them runs. It has no telemetry, no
+usage reports and no update checks.
+
+| Service | When | What goes there | Shell |
+|---|---|---|---|
+| `api.hh.ru` | every tool that works with hh data: reading and writing, assessment and client versions of hh resumes, the company check by resume id, `recruiter_market`, `recruiter_doctor`; the CLI's `watch` and `etalon` | your requests to hh. In Hermes they go through Hermes, which attaches your sign-in | both |
+| `hh.ru` sign-in page, `api.hh.ru` token endpoint | sign-in and token refresh | your app's id to the sign-in page; the app secret with the sign-in code, later with the refresh token, to the token endpoint. In Hermes, Hermes does all of this itself | both |
+| `opendata.trudvsem.ru` («Работа России» open data) | `recruiter_market` | the search text and the region; no key | both |
+| `suggestions.dadata.ru` | `recruiter_verify_companies`, only with `RECRUITER_DADATA_KEY` set | employer names or tax ids (INN, OGRN) from the resume, with your key. Lines that look like a person's name are left out by a heuristic, which can miss; a tax id is sent as given | both |
+| the model | assessment, summaries, card drafts, client versions | the resume without hh's name, contact, photo, age, sex and citizenship fields (free text goes as written), the vacancy text, the criteria card, your house rules. Hermes: through Hermes's own model call. MCP: the server calls no model, your client's model does the work | both |
+| the chat you work in, through Hermes's gateway | a batch, or a vacancy draft to save | the whole preview (recipients and text, or the description), posted before you approve | Hermes |
+| `api.telegram.org` | only if you set up the confirmation bot | the preview of an action to your own chat; your presses are read back. The message stays in the chat afterwards, edited to show the outcome | MCP |
+| `api.superjob.ru`, `www.superjob.ru` sign-in | `sj_*` tools and `hermes-recruiter auth superjob` | your requests and sign-in. SuperJob's API takes the app secret and the refresh token as query parameters of a GET when the token is refreshed | MCP |
+| an OpenAI-compatible API you name | `hermes-recruiter etalon run` | the sampled resumes, with your key | CLI |
+
+`egrul.nalog.ru` appears in the register check only as a link for you to open; the plugin does not call it.
+
+## What is stored, where and for how long
+
+Everything lives in one data folder: `plugin-data/hermes-recruiter` in Hermes's home for the plugin (it follows the
+active profile), `~/.recruiter` (`RECRUITER_HOME`) for the MCP server and the CLI. A folder the plugin creates gets
+mode 0700 on Linux and macOS, and token files 600; on Windows the permissions of your user profile apply. There is no
+candidate database to search, but the SQLite file does hold rows that name candidates — see the table. Deletion is
+lazy: old rows and files go the next time the plugin works with that table or folder, not on a timer.
+
+| What | Where | How long |
+|---|---|---|
+| Settings and app secrets | Hermes: the profile's `.env`, read through Hermes. MCP: `~/.recruiter/.env` or the `env` block of the client config | until you remove them |
+| hh sign-in | Hermes: Hermes's own credential store; the plugin never reads it. MCP: `hh_tokens.json`, written atomically and rotated under a lock (`hh_tokens.json.lock` stays; a process killed mid-write may leave a `.tmp` copy) | as hh sets it (the access token lives about two weeks) |
+| SuperJob sign-in | MCP: `sj_tokens.json` and its lock | as SuperJob sets it |
+| The token watch state | MCP: `cache/hh-token-watch-state.json` | updated by each `watch` |
+| Drafts, approved or not: the text, the recipient, the preview (it names the candidate), the outcome | `state.sqlite` (with its `-wal`/`-shm` files) | not deleted by the plugin yet. Do not delete the file to clean up: it also holds the journals that stop a second send or publication |
+| The batch journal | `state.sqlite` | 180 days after a row last changed |
+| Vacancy publications | `state.sqlite` | a refused one 180 days; a published or unclear one is kept, as it blocks a second publication |
+| Criteria cards and their versions; assessment tasks (a digest of the resume, not its text); client-version tasks (the file path and the lines you asked to hide) | `state.sqlite` | kept |
+| Scores of responses: response and resume ids, the name, the resume title, response date, experience and age as hh shows them, the criteria statuses, the model's explanations and interview questions (free text that may quote the resume) | `state.sqlite` | 180 days |
+| References: the consent you recorded and the referee's answer | `state.sqlite` | 180 days from the consent, or earlier with `recruiter_reference_delete` |
+| Downloaded resume PDFs | `cache/resumes` | older than 30 days: deleted at the next download |
+| Client versions and shortlists you made | `files` | older than 30 days: deleted when the next file is made |
+| Etalon runs (ids and scores, no resume text) | `etalon` (CLI) | 180 days, deleted at the next `etalon sample` |
+| Your brand, house rules, resume inbox | `brand/`, `house-rules.md`, `inbox/` | yours |
+| The Telegram bot lock | `~/.recruiter/locks` (MCP) | an empty file per bot, left in place |
+
+Outside its folder the plugin reads only what you point it to: documents Hermes's gateway saved for the profile
+(`HERMES_HOME/cache/documents`, from any chat of the profile) and the folders in `RECRUITER_CV_DIRS`. It runs no shell
+commands and no background processes; the MCP server is a process your client starts and stops.
 
 ## Privacy and the hh.ru terms
 
-Resumes are personal data. Reading them through an AI model passes them to the model provider; the hh.ru
-terms (4.3, 4.6, 4.9) limit building your own database, passing data to third parties and taking actions
-without the user's knowledge. This tool takes no action without a confirmation, keeps no copy of resumes
-beyond a short cache, and leaves the legal decision to you. Hiding data from client-ready resumes comes in
-v0.2 and is **not** anonymisation in the sense of Russian law 152-FZ. This is not legal advice.
+Resumes are personal data. Reading them through an AI model passes them to the model's provider. The hh.ru terms
+(4.3, 4.6, 4.9) limit building your own database, passing data to third parties and taking actions without the
+user's knowledge. This tool takes no visible action without your approval, builds no candidate database and keeps
+resumes only in a short cache; the legal decision stays with you. Hiding data in client versions is not
+anonymisation under Russian law 152-FZ. This is not legal advice.
 
 ## Compatibility
 
 | | Tested |
 |---|---|
 | Python | 3.11, 3.13 (CI: Linux and Windows) |
-| MCP Python SDK | 2.1+ (elicitation over protocol 2025-11-25 and the input-required flow of 2026-07-28) |
-| MCP clients | stdio clients; writing needs form elicitation enabled per client, or the Telegram bot (see above) |
+| Hermes Agent | 0.23.6 (`requires_hermes: ">=0.23.6"`); see "In Hermes" for the sign-in caveat |
+| MCP Python SDK | 2.1 or newer, below 3 (elicitation over protocol 2025-11-25 and the input-required flow of 2026-07-28) |
+| MCP clients | stdio clients; writing needs form elicitation enabled per client, or the Telegram bot |
+
+## Licenses and credits
+
+The code is MIT-licensed ([LICENSE](LICENSE)). Parts of the core — the contact scan, the quote grounding, the
+comparison schema and the resume renderer — were ported from the author's own earlier projects and are released
+here under the same license.
+
+The PDF renderer bundles **DejaVu Sans** (`recruiter/cv/fonts`): Bitstream Vera fonts with DejaVu's changes in the
+public domain, under the Bitstream Vera license, which allows using and redistributing the fonts with software
+(not selling them on their own). The full text is in
+[recruiter/cv/fonts/LICENSE](recruiter/cv/fonts/LICENSE).
+
+The dependencies are installed, not bundled: aiohttp (Apache-2.0), the MCP Python SDK (MIT), pypdf (BSD-3-Clause),
+reportlab (BSD).
+
+Made by Anton Vaskov ([t.me/passone](https://t.me/passone)).
 
 ## Development
 
 ```
-uv run python -m unittest discover -s tests
+uv run python -m unittest discover -s tests -t .
 ```
 
-Tests use no network: hh is a fake that follows the hh OpenAPI specification, with synthetic fixtures.
-
-## License
-
-MIT
+Tests make no requests outside the machine (two of them run a local HTTP server): hh is a fake that follows the hh
+OpenAPI specification, with synthetic fixtures. Hermes is a fake too, built from the parts of its plugin API the shell
+uses.
