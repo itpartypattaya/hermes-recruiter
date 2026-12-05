@@ -2,6 +2,106 @@
 
 ## Unreleased
 
+### TenChat (TenHunter) by hand
+
+- Skill `recruiter-tenhunter`: a vacancy text for TenChat with a referral bonus, searches and filter sets, personal
+  first messages within the daily dialogue limit, and a chosen candidate's resume moved into the screening. TenChat
+  has no public API and its terms forbid automation, so the skill never touches TenChat itself.
+
+### SuperJob, experimental and read only
+
+- `sj_vacancies`, `sj_responses`, `sj_resume` (MCP) and `hermes-recruiter auth superjob url | exchange | check`:
+  the vacancies of the signed-in user (all but archived), the responses to a vacancy and resumes, without contacts
+  and photo; nothing is written to SuperJob and paid contact opening is never called. Code flow sign-in (the code
+  swapped by POST), tokens with their expiry in `sj_tokens.json` (0600), renewal under the inter-process lock; errors
+  show the status and SuperJob's code only. A list without «objects» is a format error. Built on SuperJob's API docs
+  2.20 and an 1C integration; not checked on a live account. `docs/setup/superjob.md`.
+
+### Facts and references
+
+- After Codex's code review: a line that may be a person's name («Иван Примеров (самозанятый)») is never sent to
+  DaData, what is in brackets stays home; one match in another region is «сверьте ИНН»; a card asked by INN must carry
+  that INN; dates count by day (an hh job to the end of its month); an undated liquidation is not a live company;
+  periods «2024-06 — 2024-08», «2024», «по н.в.» are read right and a month 13 is refused. A reference request is for
+  the purpose of the consent only, and a new consent for another purpose or company drops the old answer. The market
+  keeps «до вычета» and «на руки» in separate rows, counts a listing seen on two pages once, notes a failing source
+  instead of failing or reading it as zero, and drops a phone from a listing's title.
+- `recruiter_verify_companies`: the employers of an hh resume, or the places of work the human confirmed for a
+  file, in the Russian register (DaData with the user's `RECRUITER_DADATA_KEY`; only company names and INN/OGRN go
+  out). It claims only what it checked: «даты совместимы», «частично», «сверьте ИНН» for one match by name that did
+  not exist then; «расхождение» only for an INN/OGRN the human gave; namesakes are a list of five (branches merged
+  by OGRN); «не найдено» asks for the INN; a sole trader is never looked up by a person's name; «не проверялось» and
+  «недоступно» are not results. The current director is shown for reference; the FNS extract is the source of truth.
+- References: `recruiter_reference_consent` (the recruiter's record of the candidate's consent: what for, how
+  given), `recruiter_reference_request` (a letter the human sends), `recruiter_reference_note`, `recruiter_references`,
+  `recruiter_reference_delete`; nothing is drafted or noted without the consent; the noted answer appears in the
+  candidate summary apart, dated, «со слов рекомендателя». SQLite schema 5; 180 days at most. Skill `recruiter-verify`.
+
+### The market for a role
+
+- `recruiter_market` (MCP and Hermes) and the skill `recruiter-market`: similar vacancies from hh's public search
+  (two pages of 100 at most) and from the open data of «Работа России»; the program computes the medians and
+  quartiles of «от» and «до» (monthly roubles only; hh's «до вычета» and «на руки» counted apart) and the employers
+  that post most. «Работа России»'s contact persons are dropped. One source failing leaves the other with a note.
+
+### Client versions of a resume
+
+- From an hh resume or a PDF/DOCX/TXT file (no job board needed for a file), as PDF or DOCX. L1 — without the
+  candidate's contacts, links and salary; L2 — blind («Кандидат A», no name in any case form, no age); L3 — also
+  without employer names, each described by words of that job's own text; L0 — only the contacts removed, made
+  by the program without a model and without a brand.
+- The model writes a short JSON (profile, competencies, bullet points per place of work); the program builds the
+  document. For hh the header, every position, period and company and the education come from hh, and the model
+  never sees the name, age, contacts or salary. Every number of a bullet point must be in the text of that same
+  place of work with the same unit; a number of the profile in the resume; for a file, every company must be in
+  it and its years and numbers in the part about it. L2/L3 from a file take what to hide from the human only.
+- The file is released only after the text a reader sees in it — pages, header and footer, document properties,
+  link targets — passed the same checks; the brand's own contacts pass. Neutral file names in
+  `RECRUITER_HOME/files`, deleted after 30 days. The contact scan is ported from the author's earlier project, with a
+  phone recognised by its form or label even next to a KPI word, and the brand's contacts allowed by value.
+- Brand kit `RECRUITER_HOME/brand/brand.json` (name, footer, colours, logo, contacts; example in
+  `docs/brand-demo`), house rules `RECRUITER_HOME/house-rules.md`; DejaVu Sans ships with the package.
+- MCP: `recruiter_cv_prepare` → `recruiter_cv_submit`, `recruiter_cv_clean`; Hermes: `recruiter_client_cv` (one
+  retry with the reasons), `recruiter_cv_clean` (both work on a file without hh settings); skill
+  `recruiter-client-cv`. New dependencies: `pypdf`, `reportlab`.
+- A resume file is read only from `RECRUITER_HOME/inbox`, the folders listed in `RECRUITER_CV_DIRS`, and in
+  Hermes the documents people sent (`HERMES_HOME/cache/documents`) — nothing else on the machine.
+- Checks after Codex's code review: a number keeps its unit, its currency («4 млн ₽» is not «4 млн $») and its
+  direction («падение на 30 %» is not «рост на 30 %»); a period of a file needs a year, runs forwards and names
+  only months the file gives; the part of a file about a job ends where the next period of years begins, so a
+  skipped job lends it no numbers; a position must be written as the file does; a header line of a file holds no
+  pay and no number but an age at L1. L1+ holds no link; L2/L3 hide an age or a birth date in any wording, each
+  word of a name the human gave, an employer in any case form («Курсы Тестограда»); at L3 an hh course naming an
+  employer is left out with a warning; a generalisation may not say what the job's text denies. A phone is kept
+  apart from the years after it, «Адрес проживания:» is an address, «Telegram Ads» and «1 000 000 000 показов» are
+  not contacts, «расчёт оклада 120 000 ₽» is not the candidate's salary; a word broken at a PDF line end is found;
+  UTF-16 text files are read; half-made files of a stopped process go after an hour.
+- `recruiter_shortlist` takes `format: pdf | docx`: the shortlist as a file in the same brand, released only
+  without a candidate's contact (the marks ✅/❌ print as ✓/✗: the bundled font has no emoji).
+
+### The etalon: the screening measured against the recruiter's own decisions
+
+- `recruiter etalon sample | run | report`: a sample of the responses a recruiter moved on (call, consider,
+  interview, offer, hired) and of those refused by the employer is scored by the same fit check the tools use,
+  under the vacancy's saved criteria card and one fixed model behind any OpenAI-compatible API (temperature 0).
+- `sample` asks the model nothing: it writes the sample (response → resume → class; the same funnel and seed give
+  the same sample, at most N per class, the whole funnel read page by page), the card version and digest, the
+  model, the cut score and the thresholds into `manifest.json` first, with an id of its own; `run` scores every
+  response under that card version whatever is saved meanwhile, and refuses another employer account; results
+  of another sample are never read. A response listed both as invited and as rejected is left out. `--history`
+  reads hh's history of every rejected response of the funnel before sampling (paid API access) and counts a
+  refusal after a call as invited.
+- The plugin «drops» a response on a knock-out, or on a confident score below the cut score; a score that needs
+  a human look is not a drop, a response without a score is shown apart. Rates (recall on the invited, the
+  rejected dropped, knock-outs among the invited) carry a 95 % Wilson interval; a second view over the whole
+  sample counts every response without a confident outcome against the plugin, and a pass on the scored part only is a
+  separate verdict; an unfinished run has none. Other cut scores are shown for reference and change no verdict.
+- `run` writes one line per response and goes on where it stopped (an hh limit, a network or a model failure
+  stops it with nothing marked; a line cut off mid-write is scored again); one run per folder at a time; the
+  vacancy's working scores and matrix stay untouched. The model is asked over an OpenAI-compatible API without
+  following redirects, and its errors show the status and the provider's error code only — never the body,
+  which may echo the resume. The report holds counts and rates only. Run folders older than 180 days are deleted.
+
 ### Scoring responses, the matrix and the shortlist
 
 - A fit made for an hh response (`negotiation_id`) takes the resume and the vacancy from the response, never from

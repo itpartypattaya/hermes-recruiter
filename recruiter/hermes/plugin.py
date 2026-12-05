@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -32,6 +33,11 @@ from recruiter.core.home import ensure_dir
 from recruiter.core.locking import LockTimeout
 from recruiter.core.scorecard import CardError
 from recruiter.core.state import NewerSchema, State
+from recruiter.cv.brand import BrandError
+from recruiter.market.snapshot import MarketError, snapshot
+from recruiter.verify.companies import VerifyError, verify
+from recruiter.verify.references import ReferenceError_, References
+from recruiter.cv.service import ClientVersions, CvError, ReleaseBlocked, resume_dirs, shortlist_file
 from recruiter.hermes import access, display, schemas
 from recruiter.hermes.approvals import Approvals, Busy, hermes_tool_call_id
 from recruiter.hermes.auth import SIGN_IN, HermesAuth, NotRouted, Request, SignInUnavailable
@@ -56,7 +62,8 @@ class ModelError(RuntimeError):
 # Refusals the model must read to act on; their text is safe by construction (no tokens, only hh codes).
 EXPLAINED = (ConfirmError, Refused, hh.HHError, hh.HHAuthError, hh.NoChatError, hh.StageActionError, hh.UnsafeId,
              hh.UnsafeURL, hh.VacancyWritesDisabled, LockTimeout, NewerSchema, SignInUnavailable, NotRouted,
-             CardError, ModelError)
+             CardError, ModelError, CvError, ReleaseBlocked, BrandError, MarketError, VerifyError,
+             ReferenceError_)
 ASSESS = {s["name"] for s in schemas.ASSESS}
 MODEL_HINT = (f"pick another model for the auxiliary task {AUX_TASK} (`hermes model` → auxiliary models, or "
               f"auxiliary.{AUX_TASK} in config.yaml) or try again")
@@ -113,6 +120,17 @@ def refresh_margin_supported() -> bool | None:
         return "refresh_margin_seconds" in {f.name for f in dataclasses.fields(OAuthClient)}
     except (ImportError, TypeError):
         return None
+
+
+def attachment_dirs() -> tuple[Path, ...]:
+    """Where Hermes's gateway keeps the documents people send (gateway/platforms/base.py, DOCUMENT_CACHE_DIR):
+    HERMES_HOME/cache/documents, or the legacy HERMES_HOME/document_cache."""
+    try:
+        from hermes_constants import get_hermes_home
+        home = Path(get_hermes_home())
+    except ImportError:
+        home = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
+    return home / "cache" / "documents", home / "document_cache"
 
 
 def hermes_data_dir() -> Path:
@@ -239,6 +257,14 @@ class Shell:
     async def assess(self, name: str, args: dict):
         state = self.open_state()
         try:
+            if name in ("recruiter_client_cv", "recruiter_cv_clean"):
+                return await self.client_version(name, args, state)
+            if name == "recruiter_verify_companies" or name.startswith("recruiter_reference"):
+                return await self.references(name, args, state)
+            if name == "recruiter_market":
+                return await snapshot(self.service("-", state).client, str(args.get("text") or ""),
+                                      str(args["area_id"]) if args.get("area_id") else None,
+                                      str(args["trudvsem_region"]) if args.get("trudvsem_region") else None)
             a = Assessments(self.service("-", state).client, state, clock=self.clock)
             vacancy = str(args.get("vacancy_id") or "")
             if name == "recruiter_card":
@@ -251,8 +277,14 @@ class Shell:
                                       _version(args.get("card_version")))
             if name == "recruiter_shortlist":
                 ids = args.get("negotiation_ids")
-                return await a.shortlist(vacancy, [str(i) for i in ids] if isinstance(ids, list) else None,
-                                         args.get("top"), _version(args.get("card_version")))
+                out = await a.shortlist(vacancy, [str(i) for i in ids] if isinstance(ids, list) else None,
+                                        args.get("top"), _version(args.get("card_version")))
+                if args.get("format"):
+                    out["file"] = str(shortlist_file(out["document"], Path(self.data_dir()),
+                                                     f"shortlist-{hh.seg(vacancy)}-v{out['card_version']}",
+                                                     str(args["format"]).lower(), self.clock()))
+                    out["next"] = f"Send the human the file: the line MEDIA:{out['file']} in your reply."
+                return out
             if name == "recruiter_score_responses":
                 try:
                     return await a.score_pass(vacancy, self.generate("fit"), str(args.get("collection") or "response"),
@@ -279,6 +311,56 @@ class Shell:
                 raise Refused(f"{exc.code}: " + "; ".join(exc.reasons)) from None
         finally:
             state.close()
+
+    async def references(self, name: str, args: dict, state: State):
+        """Facts and references: a candidate from a file needs no hh, so the tools work without its settings."""
+        try:
+            client = self.service("-", state).client
+        except Refused:
+            client = None
+        text = {k: str(v) for k, v in args.items() if isinstance(v, (str, int)) and str(v).strip()}
+        who = {k: text.get(k) for k in ("resume_id", "label")}
+        if name == "recruiter_verify_companies":
+            jobs = args.get("jobs") if isinstance(args.get("jobs"), list) else None
+            return await verify(client, self.secret("RECRUITER_DADATA_KEY") or "", text.get("resume_id"), jobs)
+        r = References(client, state, clock=self.clock)
+        if name == "recruiter_reference_consent":
+            return await r.consent(text.get("referee", ""), text.get("purpose", ""), text.get("evidence", ""),
+                                   organization=text.get("organization"), **who)
+        if name == "recruiter_reference_request":
+            return await r.request(text.get("referee", ""), **who)
+        if name == "recruiter_reference_note":
+            return await r.note(text.get("referee", ""), text.get("text", ""), **who)
+        if name == "recruiter_references":
+            return await r.show(**who)
+        return await r.delete(referee=text.get("referee"), **who)
+
+    async def client_version(self, name: str, args: dict, state: State):
+        """A resume file needs no hh: without its settings the tools still work on a path."""
+        try:
+            client = self.service("-", state).client
+        except Refused:
+            if not args.get("path"):
+                raise
+            client = None
+        home = Path(self.data_dir())
+        dirs = resume_dirs(home, self.secret("RECRUITER_CV_DIRS") or "", attachment_dirs())
+        v = ClientVersions(client, state, home, clock=self.clock, dirs=dirs)
+        source = {f: str(args[f]) for f in ("resume_id", "path") if args.get(f) not in (None, "")}
+        fmt = str(args.get("format") or "pdf")
+        if name == "recruiter_cv_clean":
+            return await v.clean(format=fmt, **source)
+        hide = args.get("hide")
+        try:
+            return await v.run(self.generate("cv"), format=fmt, level=str(args.get("level") or "L1"),
+                               vacancy_id=str(args["vacancy_id"]) if args.get("vacancy_id") else None,
+                               hide=[str(h) for h in hide] if isinstance(hide, list) else None,
+                               alias=str(args.get("alias") or "A"), **source)
+        except Rejected as exc:
+            if exc.code == "invalid_output":
+                raise ModelError("The model gave no client version the program could release, twice: "
+                                 + "; ".join(exc.reasons) + f". No file was made; {MODEL_HINT}.") from None
+            raise Refused(f"{exc.code}: " + "; ".join(exc.reasons)) from None
 
     def generate(self, kind: str):
         """recruiter.assess.service's `generate`: one answer of the model of the plugin's auxiliary task."""

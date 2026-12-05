@@ -2,8 +2,10 @@
 
     mcp                         run the MCP server over stdio (what MCP clients start)
     auth url | exchange <code> | check     sign in to hh.ru as an employer
+    auth superjob url | exchange <code> | check   sign in to SuperJob (experimental)
     doctor                      check the setup; exit code 0 when ready
     watch [--report]            access watch for a scheduler; empty output means all is well
+    etalon sample|run|report    check the fit check against the recruiter's own decisions (see recruiter.etalon)
     setup-guide                 print the guide to register an hh.ru app (Russian)
     skills install [--dest DIR] copy the agent skills into ~/.agents/skills (or DIR)
     version
@@ -51,6 +53,9 @@ def main(argv: list[str] | None = None) -> int:
         return mcp_main()
     _configure_stdout()
     if command == "auth":
+        if rest and rest[0] == "superjob":
+            from recruiter.boards.superjob.auth import main as superjob_auth
+            return superjob_auth(rest[1:])
         from recruiter.boards.hh import auth
         return auth.main(rest)
     if command == "doctor":
@@ -66,6 +71,9 @@ def main(argv: list[str] | None = None) -> int:
     if command == "watch":
         from recruiter.boards.hh import watch
         return watch.main(rest)
+    if command == "etalon":
+        from recruiter.etalon import main as etalon_main
+        return etalon_main(rest)
     if command == "setup-guide":
         from recruiter.service import setup_guide_text
         print(setup_guide_text())

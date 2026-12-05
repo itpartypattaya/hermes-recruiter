@@ -19,11 +19,16 @@ stage **only after a human confirms**, with the confirmation enforced inside the
 | `recruiter_card`, `recruiter_card_save` | the criteria card of a vacancy, set by you and versioned (local, hh is not touched) |
 | `recruiter_card_prepare`, `recruiter_fit_prepare`, `recruiter_pair_prepare`, `recruiter_summary_prepare` → `recruiter_submit` | a task for your client's model (draft a card, fit to the card, two resumes side by side, a candidate summary); the server checks the answer, every quote against the resume, and computes the score itself |
 | `recruiter_score_queue` → `recruiter_fit_prepare` with `negotiation_id` → `recruiter_submit` | score the responses to a vacancy not yet scored under its card; each score is kept locally |
-| `recruiter_matrix`, `recruiter_shortlist` | the candidates × criteria table, sorted by score, response date, experience or age (age is never a criterion and is shown only when you sort by it); the shortlist as a Markdown document, without contacts and age |
+| `recruiter_matrix`, `recruiter_shortlist` | the candidates × criteria table, sorted by score, response date, experience or age (age is never a criterion and is shown only when you sort by it); the shortlist as a Markdown document or a PDF/DOCX in your brand, without contacts and age |
+| `recruiter_cv_prepare` → `recruiter_cv_submit`, `recruiter_cv_clean` | a client version of a resume (hh or a PDF/DOCX/TXT file) as PDF or DOCX in your brand: L1 without contacts and salary, L2 blind, L3 blind with employers generalised; L0 only removes contacts, no model |
+| `recruiter_market` | the market for a role: similar vacancies on hh.ru and «Работа России» with pay ranges computed by the program (medians and quartiles, monthly roubles), and who hires most |
+| `sj_vacancies`, `sj_responses`, `sj_resume` | SuperJob, **experimental and read only**: vacancies, responses and resumes without contacts — built on SuperJob's API docs, not checked on a live account yet ([docs/setup/superjob.md](docs/setup/superjob.md), Russian) |
+| `recruiter_verify_companies`; `recruiter_reference_consent`, `recruiter_reference_request`, `recruiter_reference_note`, `recruiter_references`, `recruiter_reference_delete` | the employers of a resume in the Russian register (DaData, your key): a reference, not a verdict; references from people the candidate agreed to have asked — the consent recorded first, the letter sent by you, the answer shown apart in the candidate summary |
 
 Publishing vacancies is off in this version. In the Hermes plugin the same assessment runs on Hermes's own model
 (`recruiter_card_draft`, `recruiter_fit`, `recruiter_compare`, `recruiter_summary`; `recruiter_score_responses`
-scores a few responses per call, `recruiter_matrix` and `recruiter_shortlist` as above): see
+scores a few responses per call, `recruiter_matrix` and `recruiter_shortlist` as above; `recruiter_client_cv` and
+`recruiter_cv_clean` for client versions): see
 [docs/setup/hermes.md](docs/setup/hermes.md).
 
 ## How confirmation works
@@ -97,9 +102,45 @@ prints a line only when access is lost.
 
 Data lives in `RECRUITER_HOME` (default `~/.recruiter`): settings, the token file (mode 600), a small
 SQLite with drafts, criteria cards and the scores of responses (deleted after 180 days), a cache of downloaded
-resumes (deleted after 30 days). No candidate database is built: a score row holds the response and resume ids,
+resumes and the client versions you made (deleted after 30 days). No candidate database is built: a score row holds the response and resume ids,
 the name, response date, experience and age as hh shows them, the statuses of the criteria and the model's
 explanations — no resume text and no quotes from it.
+
+## Client versions of a resume
+
+The model writes the wording; the program writes the facts and checks the rest. From an hh resume the header,
+every position, period and company and the education come from hh; the model never sees the name, age,
+contacts or salary. Every number of a bullet point must be in the text of that same place of work, with the
+same unit. Levels: **L1** — no contacts, links or salary; **L2** — blind, «Кандидат A», no name or age; **L3** —
+also no employer names, each described by words of that job's own text. From a file (PDF with text, DOCX, TXT —
+no job board needed; read only from `RECRUITER_HOME/inbox` and the folders you list in `RECRUITER_CV_DIRS`)
+L2/L3 need the human to list what to hide. **L0** only removes the contacts, without a
+model and without a brand. The file is released only after the text a reader sees in it — pages, footer,
+properties — passed the same checks; it goes to `RECRUITER_HOME/files` under a neutral name and is deleted after
+30 days. Your brand: `RECRUITER_HOME/brand/brand.json` (name, footer, colours, logo, the contacts printed in the
+header) — see [docs/brand-demo](docs/brand-demo); house rules for the wording: `RECRUITER_HOME/house-rules.md`.
+This is hiding data, not anonymisation under 152-FZ.
+
+## Check the screening against your own decisions
+
+Before you trust the scores on a vacancy, measure them against what you already decided in its hh funnel:
+the responses you moved on (call, consider, interview…) and those you refused. `etalon` scores a sample of both
+with one fixed model and tells you how many of the people you invited the plugin would have dropped:
+
+```
+uvx hermes-recruiter etalon sample --vacancy <id> --model <name> --base-url https://<provider>/v1
+uvx hermes-recruiter etalon run --vacancy <id>        # key in RECRUITER_ETALON_API_KEY
+uvx hermes-recruiter etalon report --vacancy <id>
+```
+
+`sample` fixes everything the result depends on before the model answers anything: which responses, the
+criteria card, the model, the score below which the plugin would drop someone, and the thresholds (recall on the
+invited ≥ 90 %, rejected dropped ≥ 40 %, knock-outs ≤ 5 % of the invited — all at once). The report shows counts
+and rates with a 95 % interval, never names or ids; responses that could not be scored count against the plugin
+in a second, whole-sample view. `--history` (needs paid hh API access) counts a refusal after a call as an
+invitation. The resumes go to the model's provider (any OpenAI-compatible API); the run folder in
+`RECRUITER_HOME/etalon` keeps ids and scores, no resume text, and is deleted after 180 days. The vacancy's own
+scores and matrix are not touched.
 
 ## Privacy and the hh.ru terms
 

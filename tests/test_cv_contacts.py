@@ -1,0 +1,106 @@
+"""The contact scan of a client resume (ported with its tests from the author's earlier project).
+
+Requirements (plan v0.2, «Клиентская версия резюме»):
+- Every candidate contact is found: e-mail, phone, messenger handle (with or without @), a labelled postal
+  address, links to social networks and job boards — wherever they stand, a contact inside a link included.
+- What only looks like a phone is not one: KPIs («100 звонков», «1 500 000 руб.»), percentages, periods, dates.
+- A company website in a job description is not the candidate's contact.
+- The brand's own contacts (the agency in the header) do not block the file; a contact that merely resembles
+  one of them does.
+- Redaction changes nothing outside the found spans.
+"""
+import unittest
+
+from recruiter.cv import contacts as C
+
+
+class Find(unittest.TestCase):
+    def test_every_kind_of_contact_is_found(self):
+        source = ("Иван Иванов\nТелефон: +7 (000) 000-45-67\nEmail: ivan.petrov+cv@example.com\n"
+                  "Telegram: @ivan_jobs\nПрофиль: https://hh.ru/resume/abc-123.\n"
+                  "Адрес: Москва, улица Примерная, дом 10\n")
+        text, found = C.redact(source)
+        self.assertEqual({c.kind for c in found}, {"phone", "email", "messenger", "url", "postal_address"})
+        self.assertEqual(C.find(text), ())
+        self.assertIn("Иван Иванов", text)
+        self.assertEqual(text.count(C.MARKER), 5)
+
+    def test_years_percentages_amounts_and_kpis_are_not_phones(self):
+        source = ("2020—2024 · Компания\nУвеличил конверсию на 30% и выручку на 1 500 000 руб.\n"
+                  "Обрабатывал 100 звонков в день и руководил 25 сотрудниками.\nСертификат № 2024-0115.\n")
+        self.assertEqual(C.find(source), ())
+
+    def test_redaction_keeps_everything_outside_the_spans(self):
+        source = "До mail@example.org после; телефон +66 81 234 5678, конец."
+        text, found = C.redact(source)
+        rebuilt, cursor = [], 0
+        for c in found:
+            rebuilt += [source[cursor:c.start], C.MARKER]
+            cursor = c.end
+        rebuilt.append(source[cursor:])
+        self.assertEqual(text, "".join(rebuilt))
+        self.assertEqual(C.redact(text)[1], ())                         # redacting again finds nothing
+
+    def test_a_phone_by_its_form_or_label_is_a_phone_whatever_words_stand_near(self):
+        self.assertEqual([c.kind for c in C.find("Команда 12 человек. Для связи: +7 (000) 000-00-55.")], ["phone"])
+        self.assertEqual([c.kind for c in C.find("клиентов много, тел. 8 000 000 00 55")], ["phone"])
+        self.assertEqual(C.find("Выручка +12 345 678 900 руб. за год"), ())     # an amount, not a phone
+
+    def test_a_phone_is_not_lost_with_the_years_after_it(self):
+        for text in ("Телефон: +7 (000) 000-00-09\n2024-2025 · Компания", "+7 (000) 000-00-09 2024-2025"):
+            found = [c for c in C.find(text) if c.kind == "phone"]
+            self.assertEqual([c.value.strip() for c in found], ["+7 (000) 000-00-09"], text)
+
+    def test_an_address_in_any_usual_wording(self):
+        for line in ("Адрес проживания: Москва, ул. Примерная, д. 1", "Место жительства: Казань, ул. Пример, 5",
+                     "Адрес регистрации: Тула, ул. Примерная, 3"):
+            self.assertEqual([c.kind for c in C.find(line)], ["postal_address"], line)
+
+    def test_a_product_named_after_a_messenger_and_a_big_amount_are_not_contacts(self):
+        self.assertEqual(C.find("Запускал кампании в Telegram Ads и VK Реклама."), ())
+        self.assertEqual(C.find("Охват 1 000 000 000 показов за год."), ())
+        self.assertEqual([c.kind for c in C.find("Telegram: ivan_petrov")], ["messenger"])
+
+    def test_a_link_keeps_the_punctuation_after_it(self):
+        text, _ = C.redact("Портфолио (https://example.com/me), опыт подтверждён.")
+        self.assertEqual(text, f"Портфолио ({C.MARKER}), опыт подтверждён.")
+
+    def test_a_handle_and_short_numbers(self):
+        text, found = C.redact("Работал с @hr_team. Код проекта 123-456, рост 42%.")
+        self.assertEqual(text, f"Работал с {C.MARKER}. Код проекта 123-456, рост 42%.")
+        self.assertEqual([c.kind for c in found], ["username"])
+
+    def test_a_labelled_messenger_without_at_is_one_contact(self):
+        text, found = C.redact("Skype: ivan.petrov\nОпыт: 10 лет")
+        self.assertEqual(text, f"{C.MARKER}\nОпыт: 10 лет")
+        self.assertEqual([c.kind for c in found], ["messenger"])
+
+
+class Personal(unittest.TestCase):
+    def test_company_sites_in_a_job_are_not_the_candidates_contacts(self):
+        source = "Опыт работы\nКомпания — www.europlan.ru, диск https://disk.yandex.ru/d/abc123\n"
+        self.assertEqual(C.personal(source), ())
+
+    def test_personal_contacts_are_found_anywhere(self):
+        source = ("Опыт работы\nКомпания — www.europlan.ru\n"
+                  "Связь: ivan@example.com, +7 000 000 45 67, https://t.me/ivan_petrov\n")
+        found = C.personal(source)
+        self.assertEqual({c.kind for c in found} - {"url"}, {"email", "phone"})
+        self.assertTrue(any(c.kind == "url" and "t.me" in c.value for c in found))
+
+    def test_a_contact_inside_a_link_is_found(self):
+        for text in ("Напишите: mailto:ivan@example.com", "Резюме: https://hh.ru/resume/0a1b2c",
+                     "Контакт: https://wa.me/70000000001"):
+            self.assertTrue(C.personal(text), text)
+
+    def test_the_brands_contacts_are_allowed_and_only_they(self):
+        brand = ("hello@example.com", "+7 (000) 000-00-09", "@demo_recruiting", "t.me/demo_recruiting")
+        header = ("Подготовлено Demo Recruiting · hello@example.com · 8 000 000 00 09 · "
+                  "Telegram: @demo_recruiting · https://t.me/demo_recruiting/")
+        self.assertEqual(C.personal(header, brand), ())
+        near = "Telegram: @demo_recruiting2 · candidate@example.org · +7 000 000 00 08"
+        self.assertEqual(len(C.personal(near, brand)), 3)
+
+
+if __name__ == "__main__":
+    unittest.main()

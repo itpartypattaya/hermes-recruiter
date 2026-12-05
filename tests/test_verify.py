@@ -1,0 +1,308 @@
+"""Facts and references (plan v0.3.2).
+
+Requirements:
+- Employers are checked in the register (DaData) and the result claims only what was checked: one legal entity
+  and how its life overlaps the job («даты совместимы», «частично»); «расхождение» only for an entity tied to the
+  job by an INN/OGRN the human gave and not existing at all during the period — one match by name that did not
+  exist then is «сверьте ИНН», not a verdict.
+- Several legal entities of the same name (other regions) are a list of up to five, no verdict; branches of one
+  entity (one OGRN) are one entity. No match by name asks for the INN/OGRN; a renamed company is found by its INN.
+- An individual entrepreneur is never looked up by a person's name. Only company names and INN/OGRN go out —
+  never the candidate's name. No key: «не проверялось», nothing sent; a failing service: «недоступна».
+- An hh resume gives its places of work and dates and the employer's hh page; for a file the human lists them.
+- References: nothing is drafted or noted for a referee without the recruiter's record of the candidate's consent
+  (what for, how given); the request is a text the human sends; the noted answer appears in the candidate summary
+  apart, dated, «со слов рекомендателя», and is gone after deletion or 180 days; another hh account sees none.
+- Both shells offer the tools; a candidate from a file needs no hh settings.
+"""
+import asyncio
+import json
+import tempfile
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+
+from recruiter.boards.hh.oauth import HHConfig
+from recruiter.core.state import State
+from recruiter.service import RecruiterService
+from recruiter.verify import companies as V
+from recruiter.verify.references import References, ReferenceError_
+from tests._fakehh import FakeHH, R1, fixture, install
+from tests.test_assess_tools import SETTINGS, HermesBase, McpBase, as_json, summary_answer
+
+
+def inn(n: int, region: int = 77) -> str:
+    """A synthetic INN, built here so no 10-digit number stands in the source."""
+    return f"{region}{n:08d}"
+
+
+def ms(year: int, month: int = 1) -> int:
+    return int(datetime(year, month, 1, tzinfo=timezone.utc).timestamp() * 1000)
+
+
+def party(name, inn, ogrn, region="г Москва", reg=(2010, 1), liq=None, branch=False, kind="LEGAL", director="Иванов И И",
+          city="Москва", status=None):
+    return {"value": name, "data": {"name": {"short_with_opf": name}, "inn": inn, "ogrn": ogrn,
+                                    "branch_type": "BRANCH" if branch else "MAIN", "type": kind,
+                                    "state": {"status": status or ("LIQUIDATED" if liq else "ACTIVE"),
+                                              "registration_date": ms(*reg),
+                                              "liquidation_date": ms(*liq) if liq else None},
+                                    "address": {"data": {"region_with_type": region, "city": city}},
+                                    "management": {"name": director, "post": "ГЕНЕРАЛЬНЫЙ ДИРЕКТОР"}}}
+
+
+class FakeDadata:
+    def __init__(self, by_name=None, by_id=None, fail=False):
+        self.by_name, self.by_id, self.fail = by_name or {}, by_id or {}, fail
+        self.asked = []
+
+    async def __call__(self, url, body):
+        self.asked.append((url, body))
+        if self.fail:
+            raise V.Unavailable("DaData answered 429")
+        table = self.by_id if url == V.FIND else self.by_name
+        return {"suggestions": table.get(body["query"], [])}
+
+
+def run(coro):
+    return asyncio.run(coro)
+
+
+def job(company, start="2018-03-01", end="2021-05-31", identifier="", area=""):
+    return V.Job(company, start, end, area, identifier)
+
+
+class Companies(unittest.TestCase):
+    def check(self, jobs, dadata):
+        return run(V.check(jobs, dadata))
+
+    def test_one_entity_and_how_its_life_overlaps_the_job(self):
+        d = FakeDadata(by_name={"ООО «Пример»": [party("ООО «ПРИМЕР»", inn(1), "1027700000001")],
+                                "ООО «Поздний»": [party("ООО \"ПОЗДНИЙ\"", inn(2), "1027700000002", reg=(2020, 1))],
+                                "ООО «Былой»": [party("ООО «Былой»", inn(3), "1027700000003", reg=(2005, 1),
+                                                       liq=(2015, 6))]})
+        rows = self.check([job("ООО «Пример»"), job("ООО «Поздний»"), job("ООО «Былой»")], d)
+        self.assertEqual([r["status"] for r in rows], ["compatible", "partial", "outside"])
+        self.assertIn("сверьте ИНН", V.STATUSES["outside"])                    # by name: never «расхождение»
+
+    def test_a_mismatch_only_for_an_inn_the_human_gave(self):
+        d = FakeDadata(by_id={inn(3): [party("ООО «Былой»", inn(3), "1027700000003", reg=(2005, 1),
+                                                    liq=(2015, 6))]})
+        [row] = self.check([job("ООО «Былой»", identifier=inn(3))], d)
+        self.assertEqual(row["status"], "mismatch")
+        self.assertEqual(d.asked[0][0], V.FIND)
+
+    def test_namesakes_are_a_list_and_branches_are_one_entity(self):
+        namesakes = [party("ООО «Ромашка»", inn(n), f"10277000000{n:02d}", region=r)
+                     for n, r in enumerate(("г Москва", "Ростовская обл", "Респ Татарстан", "Пермский край",
+                                            "Омская обл", "Тульская обл", "г Санкт-Петербург"), 10)]
+        branches = [party("ООО «Вектор»", inn(20), "1027700000020"),
+                    party("ООО «Вектор»", inn(20), "1027700000020", region="Тульская обл", branch=True)]
+        d = FakeDadata(by_name={"ООО «Ромашка»": namesakes, "ООО «Вектор»": branches})
+        many, one = self.check([job("ООО «Ромашка»"), job("ООО «Вектор»")], d)
+        self.assertEqual((many["status"], len(many["candidates"]), many["more"]), ("ambiguous", 5, 2))
+        self.assertEqual(one["status"], "compatible")
+        self.assertIn("и ещё 2", V.report([many, one]))
+
+    def test_not_found_asks_for_the_inn_and_a_renamed_company_is_found_by_it(self):
+        d = FakeDadata(by_id={inn(30): [party("ООО «Новое имя»", inn(30), "1027700000030")]})
+        lost, renamed = self.check([job("ООО «Старое имя»"), job("ООО «Старое имя»", identifier=inn(30))], d)
+        self.assertEqual(lost["status"], "not_found")
+        self.assertIn("ИНН или ОГРН", V.STATUSES["not_found"])
+        self.assertEqual((renamed["status"], renamed["entity"]["name"]), ("compatible", "ООО «Новое имя»"))
+
+    def test_an_entrepreneur_is_never_looked_up_by_a_name(self):
+        d = FakeDadata()
+        [row] = self.check([job("ИП Сидоров Пётр Петрович")], d)
+        self.assertEqual((row["status"], d.asked), ("needs_id", []))
+
+    def test_no_key_and_a_failing_service_are_not_results(self):
+        async def no_key(url, body):
+            return None
+        self.assertEqual(self.check([job("ООО «Пример»")], no_key)[0]["status"], "not_checked")
+        self.assertEqual(self.check([job("ООО «Пример»")], FakeDadata(fail=True))[0]["status"], "unavailable")
+
+    def test_only_company_names_go_out(self):
+        hh = FakeHH()
+        install(self, hh)
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = Path(tmp.name)
+        (home / "hh_tokens.json").write_text(json.dumps({"access_token": "A1", "refresh_token": "R1"}), encoding="utf-8")
+        service = RecruiterService(HHConfig.from_settings(SETTINGS, home))
+        resume = fixture("resume_full.json")
+        d = FakeDadata(by_name={"ООО «Стройторг-Пример»": [party("ООО «Стройторг-Пример»", inn(1, 61),
+                                                                "1026100000001", reg=(2015, 1), city="Ростов-на-Дону")]})
+        out = run(V.verify(service.client, "key", resume_id=R1, ask=d))
+        self.assertEqual(out["jobs"][0]["status"], "compatible")
+        sent = json.dumps(d.asked, ensure_ascii=False)
+        for secret in (resume["first_name"], resume["last_name"], "candidate@example.com"):
+            self.assertNotIn(secret, sent)
+        self.assertIn("Справка по реестру", out["report"])
+
+    def test_a_file_needs_the_places_of_work_from_the_human(self):
+        jobs = V.jobs_from_list([{"company": "ООО «Пример»", "period": "03.2018 — 05.2021", "inn": inn(1)},
+                                 {"company": "ООО «Ещё»", "period": "2015 — 2018"}])
+        self.assertEqual([(j.start, j.end, j.identifier) for j in jobs],
+                         [("2018-03-01", "2021-05-31", inn(1)), ("2015-01-01", "2018-12-31", "")])
+        with self.assertRaises(V.VerifyError):
+            V.jobs_from_list([{"company": "ООО «Пример»", "period": "давно"}])
+        with self.assertRaises(V.VerifyError):
+            self.check([job(f"ООО «{n}»") for n in range(13)], FakeDadata())
+        with self.assertRaises(V.VerifyError):
+            self.check([job("ООО «Пример»", identifier="123")], FakeDadata())
+
+
+class RefBase(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        home = Path(tmp.name)
+        (home / "hh_tokens.json").write_text(json.dumps({"access_token": "A1", "refresh_token": "R1"}), encoding="utf-8")
+        self.hh = FakeHH()
+        install(self, self.hh)
+        self.state = State(home / "state.sqlite")
+        self.addCleanup(self.state.close)
+        self.now = 1_800_000_000.0
+        self.service = RecruiterService(HHConfig.from_settings(SETTINGS, home), state=self.state)
+        self.r = References(self.service.client, self.state, clock=lambda: self.now)
+
+
+class Referees(RefBase):
+    def test_nothing_without_the_candidates_consent(self):
+        with self.assertRaises(ReferenceError_):
+            run(self.r.request("Мария Пример", resume_id=R1))
+        with self.assertRaises(ReferenceError_):
+            run(self.r.note("Мария Пример", "Хороший сотрудник.", resume_id=R1))
+        with self.assertRaises(ReferenceError_):
+            run(self.r.consent("Мария Пример", "РОП", "", resume_id=R1))       # how the candidate agreed is required
+
+    def test_consent_request_note_and_deletion(self):
+        run(self.r.consent("Мария Пример", "вакансия РОП", "согласие в чате hh 05.12", resume_id=R1,
+                           organization="ООО «Пример»"))
+        draft = run(self.r.request("Мария Пример", resume_id=R1))
+        self.assertIn("Мария Пример", draft["text"])
+        self.assertIn("вакансия РОП", draft["text"])                         # the purpose of that consent
+        self.assertEqual(self.hh.writes, [])                                  # nothing is sent by the plugin
+        run(self.r.note("Мария Пример", "Надёжный, выполнял план.", resume_id=R1))
+        [kept] = run(self.r.show(resume_id=R1))["references"]
+        self.assertEqual((kept["evidence"], kept["note"]), ("согласие в чате hh 05.12", "Надёжный, выполнял план."))
+        self.assertEqual(run(self.r.delete(resume_id=R1))["deleted"], 1)
+        self.assertEqual(run(self.r.show(resume_id=R1))["references"], [])
+
+    def test_kept_180_days_and_per_account(self):
+        run(self.r.consent("Мария Пример", "РОП", "по телефону", resume_id=R1))
+        self.hh.me["employer"]["id"] = "900002"
+        self.assertEqual(run(self.r.show(resume_id=R1))["references"], [])
+        self.hh.me["employer"]["id"] = fixture("me_employer.json")["employer"]["id"]
+        self.now += 181 * 86400
+        self.assertEqual(run(self.r.show(resume_id=R1))["references"], [])
+
+    def test_a_candidate_from_a_file_by_label_without_hh(self):
+        r = References(None, self.state, clock=lambda: self.now)
+        run(r.consent("Пётр Пример", "аналитик", "письмом 01.12", label="Ирина, аналитик"))
+        self.assertEqual(len(run(r.show(label="Ирина, аналитик"))["references"]), 1)
+        with self.assertRaises(ReferenceError_):
+            run(r.show(resume_id=R1))
+
+
+class ReviewFindings(unittest.TestCase):
+    """Codex's review of the company check: nothing stronger than checked, no person's name out."""
+
+    def check(self, jobs, dadata):
+        return run(V.check(jobs, dadata))
+
+    def test_a_persons_name_is_never_sent(self):
+        d = FakeDadata()
+        rows = self.check([job("Иван Примеров (самозанятый)"), job("Примерова Анна Петровна"),
+                           job("Фриланс, частные заказы")], d)
+        self.assertEqual([r["status"] for r in rows], ["needs_id"] * 3)
+        self.assertEqual(d.asked, [])
+        self.check([job("ООО «Ромашка» (продажи, руководитель Иван Иванов)")], d)
+        self.assertEqual(d.asked[0][1]["query"], "ООО «Ромашка»")             # what is in brackets stays home
+
+    def test_one_match_in_another_region_is_not_found(self):
+        d = FakeDadata(by_name={"ООО «Пример»": [party("ООО «Пример»", inn(1), "1027700000001")]})
+        [row] = self.check([job("ООО «Пример»", area="Ростов-на-Дону")], d)
+        self.assertEqual(row["status"], "elsewhere")
+
+    def test_a_card_by_id_must_carry_that_id(self):
+        d = FakeDadata(by_id={inn(5): [{}], inn(6): [party("ООО «Другое»", inn(7), "1027700000007")]})
+        rows = self.check([job("ООО «Пример»", identifier=inn(5)), job("ООО «Пример»", identifier=inn(6))], d)
+        self.assertEqual([r["status"] for r in rows], ["not_found", "not_found"])
+
+    def test_days_count_and_an_undated_liquidation_is_not_a_live_company(self):
+        d = FakeDadata(by_name={"ООО «Поздний»": [party("ООО «Поздний»", inn(8), "1027700000008", reg=(2024, 5))],
+                                "ООО «Былой»": [party("ООО «Былой»", inn(9), "1027700000009", status="LIQUIDATED")]})
+        late, gone = self.check([job("ООО «Поздний»", "2023-01-01", "2024-05-31"), job("ООО «Былой»", "2019-01-01", "")], d)
+        self.assertEqual((late["status"], gone["status"]), ("partial", "liquidated_undated"))
+
+    def test_an_hh_job_ends_at_the_end_of_its_month(self):
+        [hh_job] = V.jobs_from_hh({"experience": [{"company": "ООО «Поздний»", "start": "2023-01-01",
+                                                   "end": "2024-05-01", "area": {"name": "Москва"}}]})
+        self.assertEqual((hh_job.start, hh_job.end), ("2023-01-01", "2024-05-31"))
+        d = FakeDadata(by_name={"ООО «Поздний»": [party("ООО «Поздний»", inn(8), "1027700000008", reg=(2024, 5))]})
+        self.assertEqual(self.check([hh_job], d)[0]["status"], "partial")       # registered within May: overlaps
+
+    def test_periods_written_in_other_ways(self):
+        jobs = V.jobs_from_list([{"company": "ООО «А»", "period": "2024-06 — 2024-08"}, {"company": "ООО «Б»", "period": "2024"},
+                                 {"company": "ООО «В»", "period": "2019 — по н.в."}])
+        self.assertEqual([(j.start, j.end) for j in jobs],
+                         [("2024-06-01", "2024-08-31"), ("2024-01-01", "2024-12-31"), ("2019-01-01", "")])
+        for bad in ("13.2024", "2024 — 2019", "давно"):
+            with self.assertRaises(V.VerifyError, msg=bad):
+                V.jobs_from_list([{"company": "ООО «А»", "period": bad}])
+
+
+class ReferencesReview(RefBase):
+    def test_another_purpose_or_company_drops_the_old_answer(self):
+        run(self.r.consent("Мария Пример", "вакансия РОП", "в чате", resume_id=R1, organization="ООО «А»"))
+        run(self.r.note("Мария Пример", "Надёжный.", resume_id=R1))
+        run(self.r.consent("Мария Пример", "вакансия РОП", "ещё раз в чате", resume_id=R1, organization="ООО «А»"))
+        self.assertEqual(run(self.r.show(resume_id=R1))["references"][0]["note"], "Надёжный.")
+        run(self.r.consent("Мария Пример", "вакансия РОП", "в чате", resume_id=R1, organization="ООО «Б»"))
+        self.assertIsNone(run(self.r.show(resume_id=R1))["references"][0]["note"])
+        run(self.r.note("Мария Пример", "Хороший.", resume_id=R1))
+        run(self.r.consent("Мария Пример", "вакансия логиста", "в чате", resume_id=R1, organization="ООО «Б»"))
+        self.assertIsNone(run(self.r.show(resume_id=R1))["references"][0]["note"])
+        self.assertIn("вакансия логиста", run(self.r.request("Мария Пример", resume_id=R1))["text"])
+
+class Summary(HermesBase):
+    def test_the_summary_shows_the_noted_answer_apart_and_dated(self):
+        for name, args in (("recruiter_reference_consent", {"resume_id": R1, "referee": "Мария Пример",
+                                                            "purpose": "РОП", "evidence": "в чате hh"}),
+                           ("recruiter_reference_note", {"resume_id": R1, "referee": "Мария Пример",
+                                                         "text": "Надёжный, выполнял план."})):
+            out = self.hermes.call(name, args)
+            self.assertNotIn("error", out, out)
+        self.answers(as_json(summary_answer))
+        out = self.hermes.call("recruiter_summary", {"resume_id": R1})
+        self.assertIn("Отзывы рекомендателей (со слов рекомендателя, не из резюме)", out["report"])
+        self.assertIn("Мария Пример", out["report"])
+        self.hermes.call("recruiter_reference_delete", {"resume_id": R1})
+        self.answers(as_json(summary_answer))
+        out = self.hermes.call("recruiter_summary", {"resume_id": R1})
+        self.assertNotIn("Мария Пример", out["report"])
+
+    def test_a_file_check_without_hh_settings(self):
+        self.hermes.secrets.pop("HH_USER_AGENT")
+        out = self.hermes.call("recruiter_verify_companies",
+                               {"jobs": [{"company": "ООО «Пример»", "period": "2018 — 2021"}]})
+        self.assertEqual(out["jobs"][0]["status"], "not_checked", out)
+
+
+class McpTools(McpBase):
+    def test_the_tools_are_offered(self):
+        consent, request = self.calls(
+            ("recruiter_reference_consent", {"resume_id": R1, "referee": "Мария Пример", "purpose": "РОП",
+                                             "evidence": "в чате hh"}),
+            ("recruiter_reference_request", {"resume_id": R1, "referee": "Мария Пример"}))
+        self.assertTrue(self.data(consent)["recorded"])
+        self.assertIn("Мария Пример", self.data(request)["text"])
+        [checked] = self.calls(("recruiter_verify_companies", {"jobs": [{"company": "ООО «Пример»",
+                                                                        "period": "2018 — 2021"}]}))
+        self.assertEqual(self.data(checked)["jobs"][0]["status"], "not_checked")
+
+
+if __name__ == "__main__":
+    unittest.main()

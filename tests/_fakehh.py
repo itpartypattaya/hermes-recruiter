@@ -43,6 +43,12 @@ class FakeHH:
         self.resumes = {R1: fixture("resume_full.json"), R3: fixture("resume_hidden_names.json")}
         self.vacancies = {"900000101": fixture("vacancy_900000101.json")}
         self.response_list = fixture("negotiations_response.json")   # the collection, paged like hh by page/per_page
+        self.collection_index = fixture("negotiations_collections.json")   # GET /negotiations?vacancy_id=
+        self.collection_lists: dict[str, dict] = {}       # other collections by name, paged the same way
+        self.histories: dict[str, dict] = {}              # resume → /resumes/{id}/negotiations_history
+        self.history_paid = True                          # hh gives the history only with paid API access
+        self.search_items: list[dict] = []                # GET /vacancies, the public search
+        self.searches: list[dict] = []
         self.chats: dict[int, list[dict]] = {7001: [], 7003: []}
         self.calls: list[tuple[str, str]] = []          # every request but /token: (method, path)
         self.writes: list[tuple[str, str, object]] = []  # POST/PUT/DELETE: (method, path, body)
@@ -80,9 +86,20 @@ class FakeHH:
         if method == "GET" and path == f"/employers/{EMPLOYER_ID}/vacancies/active":
             return 200, fixture("vacancies_active.json")
         if method == "GET" and path == "/negotiations":
-            return 200, fixture("negotiations_collections.json")
+            return 200, copy.deepcopy(self.collection_index)
         if method == "GET" and path == "/negotiations/response":
             return 200, self.response_page(params)
+        if method == "GET" and path == "/vacancies":
+            self.searches.append(dict(params))
+            return 200, self.page_of({"items": self.search_items}, params)
+        m = re.fullmatch(r"/negotiations/([a-z_]+)", path)
+        if method == "GET" and m and m.group(1) in self.collection_ids():     # an empty collection lists nothing
+            return 200, self.page_of(self.collection_lists.get(m.group(1), {"items": []}), params)
+        m = re.fullmatch(r"/resumes/(\w+)/negotiations_history", path)
+        if method == "GET" and m:
+            if not self.history_paid:
+                return 403, {"request_id": "req-403", "errors": [{"type": "forbidden"}]}
+            return (200, copy.deepcopy(self.histories.get(m.group(1), {"vacancies": []})))                 if m.group(1) in self.resumes else error("resume_not_found")
         m = re.fullmatch(r"/negotiations/(\d+)", path)
         if method == "GET" and m:
             neg = self.negotiations.get(m.group(1))
@@ -107,10 +124,21 @@ class FakeHH:
             return self.run_action(m.group(1), m.group(2))
         return 404, {"request_id": "req-404", "errors": [{"type": "not_found"}]}
 
+    def collection_ids(self) -> set[str]:
+        ids = set(self.collection_lists)
+        for c in self.collection_index.get("collections") or []:
+            ids.add(c["id"])
+            ids.update(sub["id"] for sub in c.get("sub_collections") or [])
+        return ids
+
     def response_page(self, params: dict) -> dict:
+        return self.page_of(self.response_list, params)
+
+    @staticmethod
+    def page_of(listing: dict, params: dict) -> dict:
         per_page, page = int(params.get("per_page", 20)), int(params.get("page", 0))   # hh's default page is 20
-        items = self.response_list["items"]
-        out = {k: copy.deepcopy(v) for k, v in self.response_list.items() if k != "items"}
+        items = listing["items"]
+        out = {k: copy.deepcopy(v) for k, v in listing.items() if k != "items"}
         out.update(found=len(items), page=page, per_page=per_page, pages=-(-len(items) // per_page),
                    items=copy.deepcopy(items[page * per_page:(page + 1) * per_page]))
         return out

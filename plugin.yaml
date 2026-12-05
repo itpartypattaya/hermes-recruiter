@@ -12,7 +12,10 @@ description: >
   plugin's auxiliary task writes the judgement, the plugin checks every quote
   against the resume and computes the score. Scores the responses to a vacancy
   and keeps the scores locally for a sortable candidates × criteria matrix and
-  a shortlist.
+  a shortlist. Makes client versions of a resume (hh or a PDF/DOCX/TXT file) as
+  PDF or DOCX in the agency's brand: the model words them, the plugin checks
+  every number against the resume and releases the file only without the
+  candidate's contacts (and, blind, without name, age or employers).
 author: itpartypattaya
 license: MIT
 homepage: https://github.com/itpartypattaya/hermes-recruiter
@@ -43,6 +46,15 @@ provides_tools:
   - recruiter_score_responses
   - recruiter_matrix
   - recruiter_shortlist
+  - recruiter_client_cv
+  - recruiter_cv_clean
+  - recruiter_market
+  - recruiter_verify_companies
+  - recruiter_reference_consent
+  - recruiter_reference_request
+  - recruiter_reference_note
+  - recruiter_references
+  - recruiter_reference_delete
 provides_hooks:
   - pre_tool_call
   - post_approval_response

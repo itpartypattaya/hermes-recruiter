@@ -313,9 +313,21 @@ class HHClient:
     async def resume(self, resume_id: str) -> dict:
         return await self._request_json("GET", f"/resumes/{seg(resume_id)}")
 
+    async def resume_negotiations_history(self, resume_id: str) -> dict:
+        """The resume's recent responses and invitations with this employer: up to 30 vacancies, 10 state changes
+        each. hh gives it only with paid API access (403 otherwise)."""
+        return await self._request_json("GET", f"/resumes/{seg(resume_id)}/negotiations_history")
+
     async def vacancy(self, vacancy_id: str) -> dict:
         """GET /vacancies/{id}: the full vacancy, with its description as HTML."""
         return await self._request_json("GET", f"/vacancies/{seg(vacancy_id)}")
+
+    async def search_vacancies(self, params: dict) -> dict:
+        """GET /vacancies: the public search of hh (text, area, page, per_page ≤ 100)."""
+        allowed = {"text": str, "area": seg, "page": int, "per_page": int}
+        clean = {k: allowed[k](v) for k, v in params.items() if k in allowed and v not in (None, "")}
+        clean["per_page"] = min(int(clean.get("per_page", 20)), 100)
+        return await self._request_json("GET", "/vacancies", params=clean)
 
     async def dictionaries(self) -> dict:
         return await self._request_json("GET", "/dictionaries")

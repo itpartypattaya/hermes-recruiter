@@ -13,7 +13,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     1: (
@@ -87,6 +87,25 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
             body              TEXT NOT NULL,
             created_at        REAL NOT NULL,
             PRIMARY KEY (employer, vacancy, negotiation, card_version)
+        )""",
+    ),
+    5: (
+        # A reference about a candidate (recruiter.verify.references): the recruiter's record that the candidate
+        # agreed to ask this referee (how and when), and the referee's answer as the recruiter noted it. Rows older
+        # than 180 days are deleted on every read; the recruiter deletes them earlier when hiring ends or the
+        # candidate withdraws.
+        """CREATE TABLE references_ (
+            employer      TEXT NOT NULL,
+            candidate     TEXT NOT NULL,
+            referee       TEXT NOT NULL,
+            organization  TEXT,
+            purpose       TEXT NOT NULL,
+            evidence      TEXT NOT NULL,
+            consent_at    REAL NOT NULL,
+            note          TEXT,
+            note_at       REAL,
+            created_at    REAL NOT NULL,
+            PRIMARY KEY (employer, candidate, referee)
         )""",
     ),
 }
@@ -231,6 +250,41 @@ class State:
                   for c in self.SCORE_COLUMNS]
         self._db.execute(f"INSERT OR REPLACE INTO scores ({', '.join(self.SCORE_COLUMNS)}) "
                          f"VALUES ({', '.join('?' * len(self.SCORE_COLUMNS))})", values)
+
+    # ── references ────────────────────────────────────────────────────────────
+
+    def save_consent(self, employer: str, candidate: str, referee: str, organization: str, purpose: str,
+                     evidence: str, now: float) -> None:
+        """A new consent replaces the old one for the same referee. A consent for another purpose or another
+        organisation is another reference: the answer noted under the old one goes."""
+        self._db.execute(
+            "INSERT INTO references_ (employer, candidate, referee, organization, purpose, evidence, consent_at, "
+            "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (employer, candidate, referee) DO UPDATE SET "
+            "note = CASE WHEN references_.organization IS excluded.organization AND references_.purpose = "
+            "excluded.purpose THEN references_.note END, "
+            "note_at = CASE WHEN references_.organization IS excluded.organization AND references_.purpose = "
+            "excluded.purpose THEN references_.note_at END, "
+            "organization = excluded.organization, purpose = excluded.purpose, evidence = excluded.evidence, "
+            "consent_at = excluded.consent_at",
+            (employer, candidate, referee, organization, purpose, evidence, now, now))
+
+    def save_reference_note(self, employer: str, candidate: str, referee: str, note: str, now: float) -> bool:
+        """False when there is no consent for this referee."""
+        cur = self._db.execute("UPDATE references_ SET note = ?, note_at = ? WHERE employer = ? AND candidate = ? "
+                               "AND referee = ?", (note, now, employer, candidate, referee))
+        return cur.rowcount == 1
+
+    def references(self, employer: str, candidate: str, keep_after: float) -> list[dict]:
+        """The references of a candidate under this employer; rows older than keep_after go first, of every account."""
+        self._db.execute("DELETE FROM references_ WHERE created_at < ?", (keep_after,))
+        return [dict(r) for r in self._db.execute(
+            "SELECT * FROM references_ WHERE employer = ? AND candidate = ? ORDER BY referee", (employer, candidate))]
+
+    def delete_references(self, employer: str, candidate: str, referee: str | None = None) -> int:
+        query, args = "DELETE FROM references_ WHERE employer = ? AND candidate = ?", [employer, candidate]
+        if referee is not None:
+            query, args = query + " AND referee = ?", args + [referee]
+        return self._db.execute(query, args).rowcount
 
     def scores(self, employer: str, vacancy: str, keep_after: float, card_version: int | None = None) -> list[dict]:
         """The scores of a vacancy's responses under this employer, of one card version or of all. Rows older than

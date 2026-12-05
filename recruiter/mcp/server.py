@@ -8,10 +8,12 @@ Telegram bot, if it is set up (recruiter.mcp.approval, recruiter.mcp.telegram); 
 Assessment (criteria cards, fit, comparison, summary) uses the harness's own model: `recruiter_*_prepare` gives
 it a task, `recruiter_submit` checks its answer and computes the score (recruiter.assess.service). A fit made for an
 hh response keeps its score locally: `recruiter_score_queue` lists the responses still to score, `recruiter_matrix`
-and `recruiter_shortlist` show the kept scores.
+and `recruiter_shortlist` show the kept scores. Client versions of a resume (recruiter.cv.service) go the same way:
+`recruiter_cv_prepare` → `recruiter_cv_submit`; `recruiter_cv_clean` is a cleanup made by the program alone.
 """
 
 import asyncio
+import time
 from typing import Annotated
 
 from mcp.server.elicitation import ElicitationResult
@@ -31,6 +33,12 @@ from recruiter.core.home import load_settings
 from recruiter.core.locking import LockTimeout
 from recruiter.core.scorecard import CardError
 from recruiter.core.state import NewerSchema
+from recruiter.cv.brand import BrandError
+from recruiter.market.snapshot import MarketError, snapshot
+from recruiter.boards.superjob.client import SJClient, SJConfig, SJError
+from recruiter.verify.companies import VerifyError, verify
+from recruiter.verify.references import ReferenceError_, References
+from recruiter.cv.service import ClientVersions, CvError, ReleaseBlocked, resume_dirs, shortlist_file
 from recruiter.mcp import telegram as tg
 from recruiter.mcp.approval import SETTING, Approval, accepted, ask, client_identity, parse_clients, telegram_of
 from recruiter.service import MESSAGE, STAGE, RecruiterService, Refused, normalize_text, setup_guide_text
@@ -54,7 +62,14 @@ nationality are never criteria.
 
 Scoring responses: recruiter_score_queue lists the responses to a vacancy not yet scored under its card; for each,
 recruiter_fit_prepare with its negotiation_id, answer, recruiter_submit — the score is kept. recruiter_matrix shows
-the candidates × criteria table, sorted as the human asks; recruiter_shortlist writes the shortlist document."""
+the candidates × criteria table, sorted as the human asks; recruiter_shortlist writes the shortlist document.
+
+Client versions of a resume (for a client of an agency): recruiter_cv_prepare (an hh resume_id, or a path to a
+PDF, DOCX or TXT file in RECRUITER_HOME/inbox or a folder of RECRUITER_CV_DIRS; level L1 client version, L2 blind, L3 blind with employers generalised) gives you a task:
+answer it and pass the JSON to recruiter_cv_submit, which checks every number against the resume and the level
+(no contacts, no salary; at L2/L3 no name or age) and writes the PDF or DOCX. For a file at L2/L3 ask the human
+what to hide (the name, the employers) and pass it as hide — never guess it. recruiter_cv_clean (L0) only removes
+contacts, no model. Give the human the file path the tool returns."""
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
 LOCAL = ToolAnnotations(readOnlyHint=True, openWorldHint=False)
@@ -65,7 +80,9 @@ WRITE = ToolAnnotations(readOnlyHint=False, destructiveHint=True, idempotentHint
 # Refusals the model must read to act on (wrong draft, hh limit, sign-in lost): their text is safe by
 # construction (no tokens, only hh codes). Anything else stays a generic "Error executing tool".
 EXPLAINED = (ConfirmError, Refused, hh.HHError, hh.HHAuthError, hh.NoChatError, hh.StageActionError,
-             hh.UnsafeId, hh.UnsafeURL, hh.VacancyWritesDisabled, LockTimeout, NewerSchema, CardError, ScoreError)
+             hh.UnsafeId, hh.UnsafeURL, hh.VacancyWritesDisabled, LockTimeout, NewerSchema, CardError, ScoreError,
+             CvError, ReleaseBlocked, BrandError, MarketError, VerifyError, ReferenceError_,
+             SJError)
 
 
 async def explained(coro):
@@ -254,11 +271,127 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
 
     @server.tool(annotations=READ)
     async def recruiter_shortlist(vacancy_id: str, negotiation_ids: list[str] | None = None, top: int | None = None,
-                                  card_version: int | None = None) -> dict:
+                                  card_version: int | None = None, format: str | None = None) -> dict:
         """The shortlist document (Markdown) of a vacancy: the responses named in negotiation_ids, in that order,
         or the top by score without knock-outs (5 by default): criteria with explanations, verdict, interview
-        questions. No contacts and no age."""
-        return await explained(assessing("shortlist", vacancy_id, negotiation_ids, top, card_version))
+        questions. No contacts and no age. format pdf or docx also writes it as a file in the brand of
+        RECRUITER_HOME/brand (released only without a candidate's contact)."""
+        async def make():
+            out = await assessing("shortlist", vacancy_id, negotiation_ids, top, card_version)
+            if format:
+                out["file"] = str(shortlist_file(out["document"], service.cfg.home,
+                                                 f"shortlist-{hh.seg(vacancy_id)}-v{out['card_version']}",
+                                                 str(format).lower(), time.time()))
+                out["next"] = "Give the human the file; it holds no contacts and no age."
+            return out
+        return await explained(make())
+
+    async def versions(method: str, *args, **kwargs):
+        home = service.cfg.home
+        dirs = resume_dirs(home, load_settings(home).get("RECRUITER_CV_DIRS", ""))
+        return await getattr(ClientVersions(service.client, service.state, home, dirs=dirs), method)(*args, **kwargs)
+
+    @server.tool(annotations=READ)
+    async def recruiter_cv_prepare(resume_id: str | None = None, path: str | None = None, level: str = "L1",
+                                   vacancy_id: str | None = None, hide: list[str] | None = None,
+                                   alias: str = "A") -> dict:
+        """A task for you: the client version of a resume — from an hh resume (resume_id) or a local file (path:
+        PDF, DOCX, TXT). level: L1 client version (no contacts, no salary), L2 blind («Кандидат A», no name, no
+        age), L3 blind with employers generalised. vacancy_id: an hh vacancy to put the accents for. hide: for a
+        file at L2/L3, what the human said to hide (the name, the employers), as written in the file. Answer the
+        prompt and pass the JSON to recruiter_cv_submit."""
+        return await explained(versions("prepare", resume_id=resume_id, path=path, level=level,
+                                        vacancy_id=vacancy_id, hide=hide, alias=alias))
+
+    @server.tool(annotations=CARD)
+    async def recruiter_cv_submit(task_id: str, answer: dict | str, format: str = "pdf") -> dict:
+        """Your answer to a recruiter_cv_prepare task. The program checks it (the task, every number against the
+        resume, the level) and writes the file (pdf or docx) in the brand of RECRUITER_HOME/brand; the file is
+        released only after its text passed the same checks. A refusal lists what to fix — submit the whole
+        corrected answer again."""
+        return await explained(versions("submit", task_id, answer, format))
+
+    @server.tool(annotations=CARD)
+    async def recruiter_cv_clean(resume_id: str | None = None, path: str | None = None, format: str = "pdf") -> dict:
+        """L0: the resume as it is without the candidate's contacts (and the photo), made by the program alone —
+        no model, no brand. From an hh resume (resume_id) or a local file (path)."""
+        return await explained(versions("clean", resume_id=resume_id, path=path, format=format))
+
+    @server.tool(annotations=READ)
+    async def recruiter_market(text: str, area_id: str | None = None, trudvsem_region: str | None = None) -> dict:
+        """The market for a role: similar vacancies on hh.ru (the public search, area_id — an hh area) and on «Работа
+        России» (open data; trudvsem_region — its 13-digit region code), with pay ranges computed by the program —
+        medians and quartiles of «от» and «до», monthly roubles only — and the employers that post most. Listings,
+        not wages."""
+        return await explained(snapshot(service.client, text, area_id, trudvsem_region))
+
+    @server.tool(annotations=READ)
+    async def recruiter_verify_companies(resume_id: str | None = None, jobs: list[dict] | None = None) -> dict:
+        """Check the employers of a resume in the Russian register of companies (DaData, the user's
+        RECRUITER_DADATA_KEY): an hh resume (resume_id), or the places of work the human confirmed for a file (jobs:
+        [{"company", "period": "03.2018 — 05.2024", "inn"?}]). Only company names and INN go out. A reference, not a
+        verdict: «расхождение» only for an INN/OGRN the human gave."""
+        key = load_settings(service.cfg.home).get("RECRUITER_DADATA_KEY", "")
+        return await explained(verify(service.client, key, resume_id, jobs))
+
+    def refs():
+        return References(service.client, service.state)
+
+    @server.tool(annotations=CARD)
+    async def recruiter_reference_consent(referee: str, purpose: str, evidence: str, resume_id: str | None = None,
+                                          label: str | None = None, organization: str | None = None) -> dict:
+        """Record that the candidate agreed to have this referee asked — only after the human says so: what for
+        (purpose) and how the candidate agreed (evidence: «согласие в чате hh 05.12», «по телефону»). The candidate:
+        resume_id (hh) or label (a candidate from a file). Without it no request is drafted and no answer noted."""
+        return await explained(refs().consent(referee, purpose, evidence, resume_id, label, organization))
+
+    @server.tool(annotations=READ)
+    async def recruiter_reference_request(referee: str, resume_id: str | None = None,
+                                          label: str | None = None) -> dict:
+        """A draft of the reference request to a referee the candidate agreed to have asked, for the purpose of
+        that consent. The human adds the candidate's name and sends it."""
+        return await explained(refs().request(referee, resume_id, label))
+
+    @server.tool(annotations=CARD)
+    async def recruiter_reference_note(referee: str, text: str, resume_id: str | None = None,
+                                       label: str | None = None) -> dict:
+        """Note a referee's answer as the human tells it; a candidate summary shows it apart, dated, «со слов
+        рекомендателя». Kept 180 days at most."""
+        return await explained(refs().note(referee, text, resume_id, label))
+
+    @server.tool(annotations=READ)
+    async def recruiter_references(resume_id: str | None = None, label: str | None = None) -> dict:
+        """The consents and noted answers kept for a candidate."""
+        return await explained(refs().show(resume_id, label))
+
+    @server.tool(annotations=CARD)
+    async def recruiter_reference_delete(resume_id: str | None = None, label: str | None = None,
+                                         referee: str | None = None) -> dict:
+        """Delete what is kept about a candidate's references (all, or one referee): when hiring ends or the
+        candidate withdraws the consent."""
+        return await explained(refs().delete(resume_id, label, referee))
+
+    async def superjob(method: str, *args):
+        async with SJClient(SJConfig.load(service.cfg.home)) as sj:
+            return await getattr(sj, method)(*args)
+
+    @server.tool(annotations=READ)
+    async def sj_vacancies(page: int = 0) -> dict:
+        """SuperJob (experimental, read only): the vacancies of the signed-in user, all but archived — a page of 50.
+        complete is false when more pages follow, null when SuperJob did not say."""
+        return await explained(superjob("vacancies", page))
+
+    @server.tool(annotations=READ)
+    async def sj_responses(vacancy_id: str, page: int = 0) -> dict:
+        """SuperJob (experimental, read only): the responses to a vacancy — candidate, title, town, date, cover
+        letter; no contacts. A page of 50."""
+        return await explained(superjob("responses", vacancy_id, page))
+
+    @server.tool(annotations=READ)
+    async def sj_resume(resume_id: str) -> dict:
+        """SuperJob (experimental, read only): a resume without its contacts and photo. Paid contact opening is
+        never called."""
+        return await explained(superjob("resume", resume_id))
 
     @server.tool(annotations=LOCAL)
     async def recruiter_doctor() -> str:

@@ -30,6 +30,8 @@ Each version is a finished release. Dates are not promised; the order is.
   is empty when less than half of the weight is covered. Interview questions for gaps and contradictions.
 - Candidate vs candidate comparison (no score, no winner), a grounded candidate summary, a shortlist document.
 - In MCP the model of the client does the reading (`*_prepare` / `*_submit` with schema checks).
+- The etalon: the screening measured against the recruiter's own decisions in the hh funnel, with the model,
+  the sample and the thresholds fixed before the run (`recruiter etalon`).
 
 ## v0.3.1 — batch replies
 - One confirmation for a list of replies: a digest of the list, the status of each pair stored, stop on rate

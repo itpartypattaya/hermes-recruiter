@@ -1,0 +1,660 @@
+"""Client versions of a resume (plan v0.2): the model words them, the program checks them and releases the file.
+
+Requirements:
+- From an hh resume the header (the name or «Кандидат A», the role, the city, the age at L1), every position,
+  period and company come from hh, not from the model; the model writes the profile, the competencies and the
+  bullet points of each place of work. The model never sees the name, the age, the contacts or the salary.
+- Every number of a bullet point, with the word after it, is in the text of that same place of work: a number of
+  another job, or the same number with another unit («12 %» for «12 человек»), is refused with the reason.
+  A number of the profile or the competencies is somewhere in the resume. Every hh job is named exactly once.
+- L1: no contacts, no salary. L2: «Кандидат A», no name in any form («Алексея» too), no age. L3: also no
+  employer name; each employer is described by words of that job's own text — «федеральный» needs a basis.
+- From a file: L1 works on the file alone (no job board); the company of each job must be in the file and its
+  years and numbers in the part of the file about that company. L2/L3 need what to hide from the human, and
+  only words that are in the file; the result holds none of them.
+- L0 needs no model: an hh resume without contacts and photo, a file without contacts; no brand.
+- A file is released only after the text a reader sees in it (pages, footer, properties) passed the level
+  checks; the brand's own contacts pass, anything else is deleted, not released. Files have neutral names and
+  live 30 days. A refused answer goes back to the model once; a task for another resume or a changed file is
+  refused.
+- Both shells: MCP recruiter_cv_prepare / recruiter_cv_submit / recruiter_cv_clean; Hermes recruiter_client_cv
+  (one retry) and recruiter_cv_clean, also without hh settings for a file.
+No network: fake hh (tests/_fakehh.py).
+"""
+import asyncio
+import copy
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from recruiter.assess import Rejected
+from recruiter.boards.hh.oauth import HHConfig
+from recruiter.core.state import State
+from recruiter.cv import brand as B
+from recruiter.cv import contract
+from recruiter.cv.extract import everything
+from recruiter.cv.service import ClientVersions, CvError, ReleaseBlocked
+from recruiter.service import RecruiterService
+from tests._fakehh import FakeHH, fixture, install
+from tests.test_assess_tools import SETTINGS, HermesBase, McpBase, text
+
+RID = "c0c0c0c0c0c0c0c0c0c0c0c0c0c0a777"
+
+
+def resume() -> dict:
+    """Two places of work, each with its own numbers; a contact hidden in a description; a salary."""
+    r = copy.deepcopy(fixture("resume_full.json"))
+    r["id"] = RID
+    first = r["experience"][0]
+    first["description"] = ("Входящие заявки, B2B-продажи стройматериалов, план 4 млн ₽ в месяц. "
+                            "Команда 12 человек. Для связи: +7 (000) 000-00-55.")
+    second = copy.deepcopy(first)
+    second.update(id="2", company="АО «Кровля-Пример»", position="Специалист по продажам", start="2015-03-01",
+                  end="2019-01-01", description="Розничная сеть кровельных материалов, рост продаж на 30%.",
+                  industries=[{"id": "1", "name": "Розничная торговля"}])
+    r["experience"] = [first, second]
+    return r
+
+
+def hh_answer(task_id, **over):
+    answer = {"task_id": task_id,
+              "profile": "Менеджер по продажам стройматериалов: входящие заявки и B2B, план 4 млн ₽ в месяц.",
+              "competencies": ["B2B-продажи", "1С", "Холодные звонки"],
+              "jobs": [{"job": "j1", "duties": ["Обработка входящих заявок от застройщиков."],
+                        "results": ["Выполнение плана 4 млн ₽ в месяц, команда 12 человек."]},
+                       {"job": "j2", "duties": ["Продажи кровельных материалов в рознице."],
+                        "results": ["Рост продаж на 30%."]}]}
+    answer.update(over)
+    return json.dumps(answer, ensure_ascii=False)
+
+
+FILE_TEXT = """Ирина Образцова
+Руководитель отдела продаж
+Москва · полная занятость
+Телефон: +7 (000) 000-00-66, irina@example.org
+
+Опыт работы
+ООО «Северный Пример», 2018 — 2024
+Руководитель отдела продаж. Команда 15 человек, выручка 80 млн ₽ в год.
+
+ООО «Южный Пример», 2014 — 2018
+Менеджер по продажам. Рост клиентской базы на 40%.
+
+Образование
+Пример-университет, экономика, 2013
+"""
+
+
+def file_answer(task_id, name="Ирина Образцова", **over):
+    answer = {"task_id": task_id, "name": name, "role": "Руководитель отдела продаж", "meta": "Москва · полная занятость",
+              "profile": "Руководитель продаж: команда 15 человек, выручка 80 млн ₽ в год.",
+              "competencies": ["Управление продажами", "Найм", "Планирование"],
+              "jobs": [{"title": "Руководитель отдела продаж", "company": "ООО «Северный Пример»", "period": "2018 — 2024",
+                        "duties": ["Руководство командой 15 человек."], "results": ["Выручка 80 млн ₽ в год."]},
+                       {"title": "Менеджер по продажам", "company": "ООО «Южный Пример»", "period": "2014 — 2018",
+                        "duties": ["Работа с клиентами."], "results": ["Рост клиентской базы на 40%."]}],
+              "education": ["Пример-университет, экономика, 2013"]}
+    answer.update(over)
+    return json.dumps(answer, ensure_ascii=False)
+
+
+class Base(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = Path(tmp.name)
+        (self.home / "hh_tokens.json").write_text(json.dumps({"access_token": "A1", "refresh_token": "R1"}),
+                                                  encoding="utf-8")
+        self.hh = FakeHH()
+        self.hh.resumes[RID] = resume()
+        install(self, self.hh)
+        self.state = State(self.home / "state.sqlite")
+        self.addCleanup(self.state.close)
+        self.now = 1_800_000_000.0
+        self.service = RecruiterService(HHConfig.from_settings(SETTINGS, self.home), state=self.state)
+        self.v = ClientVersions(self.service.client, self.state, self.home, clock=lambda: self.now,
+                                dirs=(self.home,))
+        self.file = self.home / "cv.txt"
+        self.file.write_text(FILE_TEXT, encoding="utf-8")
+
+    @staticmethod
+    def wait(coro):
+        return asyncio.run(coro)
+
+    def prepare(self, **kw):
+        kw.setdefault("resume_id", None if "path" in kw else RID)
+        return self.wait(self.v.prepare(**kw))
+
+    def submit(self, task, answer, fmt="pdf"):
+        return self.wait(self.v.submit(task["task_id"], answer, fmt))
+
+    def refused(self, task, answer) -> list[str]:
+        with self.assertRaises(Rejected) as ctx:
+            self.submit(task, answer)
+        return ctx.exception.reasons
+
+    def seen(self, out) -> str:
+        return everything(out["file"])
+
+
+class FromHh(Base):
+    def test_the_model_never_sees_the_name_age_contacts_or_salary(self):
+        prompt = self.prepare()["prompt"]
+        for secret in ("Алексей", "Примеров", "34", "90000", "000-00-55", "000-00-01", "candidate@example.com"):
+            self.assertNotIn(secret, prompt)
+        self.assertIn("[j1]", prompt)
+        self.assertIn("[j2]", prompt)
+
+    def test_l1_takes_the_header_and_the_jobs_from_hh_and_the_wording_from_the_model(self):
+        task = self.prepare()
+        out = self.submit(task, hh_answer(task["task_id"]))
+        text = self.seen(out)
+        for fact in ("Алексей Примеров", "Менеджер по продажам", "Ростов-на-Дону", "34 года", "ООО «Стройторг-Пример»",
+                     "Февраль 2019 — по настоящее время", "АО «Кровля-Пример»", "Март 2015 — Январь 2019",
+                     "Рост продаж на 30%."):
+            self.assertIn(fact, text)
+        for secret in ("000-00-55", "000-00-01", "candidate@example.com", "90000", "90 000"):
+            self.assertNotIn(secret, text)
+        self.assertEqual(Path(out["file"]).parent, self.home / "files")
+        self.assertNotIn("Примеров", Path(out["file"]).name)          # a neutral file name
+
+    def test_docx_too(self):
+        task = self.prepare()
+        out = self.submit(task, hh_answer(task["task_id"]), "docx")
+        self.assertTrue(out["file"].endswith(".docx"))
+        self.assertIn("АО «Кровля-Пример»", self.seen(out))
+
+    def test_a_number_of_another_job_or_with_another_unit_is_refused(self):
+        task = self.prepare()
+        jobs = json.loads(hh_answer(task["task_id"]))["jobs"]
+        jobs[1]["results"] = ["Команда 12 человек."]                     # a fact of j1 put under j2
+        reasons = self.refused(task, hh_answer(task["task_id"], jobs=jobs))
+        self.assertTrue(any(r.startswith("j2:") and "12" in r for r in reasons), reasons)
+        jobs = json.loads(hh_answer(task["task_id"]))["jobs"]
+        jobs[0]["results"] = ["Рост на 12 %."]                          # j1 has 12 people, not 12 %
+        self.assertTrue(any("12 %" in r for r in self.refused(task, hh_answer(task["task_id"], jobs=jobs))))
+
+    def test_a_number_of_the_profile_must_be_in_the_resume(self):
+        task = self.prepare()
+        reasons = self.refused(task, hh_answer(task["task_id"], profile="Продажи: план 9 млн ₽ в месяц."))
+        self.assertTrue(any(r.startswith("profile") for r in reasons), reasons)
+
+    def test_every_job_exactly_once_and_the_right_task(self):
+        task = self.prepare()
+        jobs = json.loads(hh_answer(task["task_id"]))["jobs"][:1]
+        self.assertTrue(any("exactly once" in r for r in self.refused(task, hh_answer(task["task_id"], jobs=jobs))))
+        self.assertTrue(any("task_id" in r for r in self.refused(task, hh_answer("0" * 24))))
+        with self.assertRaises(Rejected):
+            self.wait(self.v.submit("f" * 24, hh_answer("f" * 24)))
+
+    def test_a_resume_changed_after_the_task_is_refused(self):
+        task = self.prepare()
+        self.hh.resumes[RID]["experience"][1]["description"] += " Новое."
+        with self.assertRaises(Rejected) as ctx:
+            self.submit(task, hh_answer(task["task_id"]))
+        self.assertEqual(ctx.exception.code, "stale_task")
+
+    def test_l2_is_blind(self):
+        task = self.prepare(level="L2")
+        out = self.submit(task, hh_answer(task["task_id"]))
+        text = self.seen(out)
+        self.assertIn("Кандидат A", text)
+        for hidden in ("Алексей", "Примеров", "34 года"):
+            self.assertNotIn(hidden, text)
+        jobs = json.loads(hh_answer(task["task_id"]))["jobs"]
+        jobs[0]["duties"] = ["Обязанности Алексея: входящие заявки."]   # the name in another case
+        reasons = self.refused(task, hh_answer(task["task_id"], jobs=jobs))
+        self.assertTrue(any("Алексей" in r for r in reasons), reasons)
+        reasons = self.refused(task, hh_answer(task["task_id"], profile="Менеджер 34 лет, план 4 млн ₽ в месяц."))
+        self.assertIn("the age", reasons)
+
+    def test_l3_generalises_the_employers_by_facts_of_the_job(self):
+        task = self.prepare(level="L3")
+        jobs = json.loads(hh_answer(task["task_id"]))["jobs"]
+        jobs[0]["generalized"] = "Продавец стройматериалов"
+        jobs[1]["generalized"] = "Розничная сеть кровельных материалов"
+        out = self.submit(task, hh_answer(task["task_id"], jobs=jobs))
+        text = self.seen(out)
+        self.assertIn("Розничная сеть кровельных материалов", text)
+        for hidden in ("Стройторг-Пример", "Кровля-Пример"):
+            self.assertNotIn(hidden, text)
+        jobs[1]["generalized"] = "Федеральная розничная сеть"           # «федеральная» is not in the job's text
+        self.assertTrue(any("федер" in r for r in self.refused(task, hh_answer(task["task_id"], jobs=jobs))))
+        jobs[1]["generalized"] = "Кровля-Пример, розница"
+        self.assertTrue(any("names the employer" in r for r in self.refused(task, hh_answer(task["task_id"], jobs=jobs))))
+        jobs[1]["generalized"] = "Розничная сеть кровельных материалов"
+        jobs[0]["duties"] = ["Заявки клиентов Стройторг-Пример."]      # the name of an employer in a bullet
+        self.assertTrue(any("Стройторг-Пример" in r for r in self.refused(task, hh_answer(task["task_id"], jobs=jobs))))
+        jobs[0]["duties"] = ["Обработка входящих заявок."]
+        del jobs[1]["generalized"]
+        self.assertTrue(any("generalized" in r for r in self.refused(task, hh_answer(task["task_id"], jobs=jobs))))
+
+    def test_a_salary_next_to_an_amount_is_refused_a_payroll_duty_is_not(self):
+        source = self.wait(self.v._source(RID, None))
+        for line in ("Ожидания по зарплате: 120 000 ₽", "Желаемая зарплата 120 000", "Зарплата: 90 000"):
+            self.assertIn("the salary", contract.level_problems(line, source, "L1", []), line)
+        for line in ("Расчёт заработной платы 300 сотрудникам.", "Расчёт оклада 120 000 ₽ по штатному расписанию."):
+            self.assertNotIn("the salary", contract.level_problems(line, source, "L1", []), line)
+
+    def test_numbers_are_read_with_their_units(self):
+        claims = contract.claims("рост 1 500 000 ₽ за 2019 2020 годы, 12 человек, 30%")
+        self.assertEqual([(c.number, c.unit) for c in claims],
+                         [("1500000", "₽"), ("2019", ""), ("2020", "годы"), ("12", "чело"), ("30", "%")])
+        C4 = contract.Claim
+        self.assertTrue(contract.supported(C4("4", "млн"), "план 4 миллиона рублей"))
+        self.assertFalse(contract.supported(C4("4", "млрд"), "план 4 миллиона рублей"))
+
+    def test_a_number_keeps_its_currency_and_its_direction(self):
+        base = "Падение продаж на 30% за год. План 4 млн ₽ в месяц."
+        self.assertFalse(contract.supported(contract.claims("Объём 4 млн $")[0], base))
+        self.assertTrue(contract.supported(contract.claims("План 4 млн ₽")[0], base))
+        self.assertFalse(contract.supported(contract.claims("Рост продаж на 30%")[0], base))
+        self.assertTrue(contract.supported(contract.claims("Продажи изменились на 30%")[0], base))
+        self.assertTrue(contract.supported(contract.claims("Снижение продаж на 30%")[0], base))
+        task = self.prepare()
+        jobs = json.loads(hh_answer(task["task_id"]))["jobs"]
+        jobs[0]["results"] = ["Объём продаж 4 млн $ в месяц."]
+        self.assertTrue(any("4 млн $" in r for r in self.refused(task, hh_answer(task["task_id"], jobs=jobs))))
+
+    def test_l1_holds_no_link(self):
+        task = self.prepare()
+        jobs = json.loads(hh_answer(task["task_id"]))["jobs"]
+        jobs[0]["duties"] = ["Портфолио: https://portfolio.example.com/anna"]
+        self.assertIn("a link (a client version holds none)", self.refused(task, hh_answer(task["task_id"], jobs=jobs)))
+
+    def test_l2_hides_the_age_and_birth_date_in_any_wording(self):
+        source = self.wait(self.v._source(RID, None))
+        for line in ("34-летняя кандидатка", "Возраст: 34", "Дата рождения: 14 марта 1992", "1992 г.р."):
+            self.assertIn("the age", contract.level_problems(line, source, "L2", []), line)
+        self.assertNotIn("the age", contract.level_problems("12 лет в продажах", source, "L2", []))
+
+    def test_l3_drops_a_course_named_after_an_employer_from_hh(self):
+        self.hh.resumes[RID]["education"]["additional"] = [
+            {"name": "Курсы Стройторг-Примера", "organization": "", "result": "", "year": 2020},
+            {"name": "Курсы продаж", "organization": "Пример-школа", "result": "", "year": 2021}]
+        task = self.prepare(level="L3")
+        jobs = json.loads(hh_answer(task["task_id"]))["jobs"]
+        jobs[0]["generalized"] = "Продавец стройматериалов"
+        jobs[1]["generalized"] = "Розничная сеть кровельных материалов"
+        out = self.submit(task, hh_answer(task["task_id"], jobs=jobs))
+        text = self.seen(out)
+        self.assertNotIn("Стройторг", text)
+        self.assertIn("Курсы продаж", text)
+        self.assertTrue(any("course" in w for w in out["warnings"]), out["warnings"])
+
+    def test_l3_generalisation_must_not_contradict_the_job(self):
+        self.hh.resumes[RID]["experience"][1]["description"] += " Компания не федеральная."
+        task = self.prepare(level="L3")
+        jobs = json.loads(hh_answer(task["task_id"]))["jobs"]
+        jobs[0]["generalized"] = "Продавец стройматериалов"
+        jobs[1]["generalized"] = "Федеральная компания"
+        self.assertTrue(any("denies" in r for r in self.refused(task, hh_answer(task["task_id"], jobs=jobs))))
+
+    def test_a_resume_without_work_takes_an_empty_list(self):
+        self.hh.resumes[RID]["experience"] = []
+        task = self.prepare()
+        out = self.submit(task, hh_answer(task["task_id"], jobs=[], profile="Менеджер по продажам."))
+        self.assertTrue(Path(out["file"]).is_file())
+
+    def test_a_vacancy_changed_under_the_same_id_is_another_task(self):
+        first = self.prepare(vacancy_id="900000101")
+        self.hh.vacancies["900000101"]["description"] = "<p>Новое описание вакансии</p>"
+        second = self.prepare(vacancy_id="900000101")
+        self.assertNotEqual(first["task_id"], second["task_id"])
+
+class FromFile(Base):
+    def test_l1_from_a_file_without_any_job_board(self):
+        v = ClientVersions(None, self.state, self.home, clock=lambda: self.now, dirs=(self.home,))
+        task = self.wait(v.prepare(path=str(self.file)))
+        self.assertNotIn("000-00-66", task["prompt"])
+        self.assertNotIn("irina@example.org", task["prompt"])
+        out = self.wait(v.submit(task["task_id"], file_answer(task["task_id"])))
+        text = self.seen(out)
+        self.assertIn("Ирина Образцова", text)
+        self.assertIn("ООО «Южный Пример»", text)
+        self.assertNotIn("000-00-66", text)
+        self.assertEqual(self.hh.calls, [])
+
+    def test_a_company_or_period_not_in_the_file_and_a_number_of_another_part_are_refused(self):
+        task = self.prepare(path=str(self.file))
+        jobs = json.loads(file_answer(task["task_id"]))["jobs"]
+        jobs[1]["company"] = "ООО «Западный Пример»"
+        self.assertTrue(any("not in the file" in r for r in self.refused(task, file_answer(task["task_id"], jobs=jobs))))
+        jobs = json.loads(file_answer(task["task_id"]))["jobs"]
+        jobs[1]["period"] = "2010 — 2012"
+        self.assertTrue(any("period" in r for r in self.refused(task, file_answer(task["task_id"], jobs=jobs))))
+        jobs = json.loads(file_answer(task["task_id"]))["jobs"]
+        jobs[1]["results"] = ["Команда 15 человек."]                    # a number of the other company
+        self.assertTrue(any("Южный" in r for r in self.refused(task, file_answer(task["task_id"], jobs=jobs))))
+
+    def test_l2_from_a_file_needs_what_to_hide_from_the_human(self):
+        with self.assertRaises(CvError):
+            self.prepare(path=str(self.file), level="L2")
+        with self.assertRaises(CvError) as ctx:
+            self.prepare(path=str(self.file), level="L2", hide=["Ирина Образцова", "Пётр Иванов"])
+        self.assertIn("Пётр Иванов", str(ctx.exception))
+        task = self.prepare(path=str(self.file), level="L2", hide=["Ирина", "Образцова"])
+        out = self.submit(task, file_answer(task["task_id"]))
+        text = self.seen(out)
+        self.assertIn("Кандидат A", text)
+        self.assertNotIn("Образцова", text)
+        reasons = self.refused(task, file_answer(task["task_id"], meta="Москва · Ирина"))
+        self.assertTrue(any("Ирина" in r for r in reasons))
+
+    def test_a_file_outside_the_allowed_folders_is_not_read(self):
+        other = tempfile.TemporaryDirectory()
+        self.addCleanup(other.cleanup)
+        outside = Path(other.name) / "notes.txt"
+        outside.write_text(FILE_TEXT, encoding="utf-8")
+        with self.assertRaises(CvError) as ctx:
+            self.prepare(path=str(outside))
+        self.assertIn("RECRUITER_CV_DIRS", str(ctx.exception))
+
+    def test_a_period_must_have_years_in_order_and_months_the_file_gives(self):
+        task = self.prepare(path=str(self.file))
+        for period, why in (("с прошлого месяца по настоящее время", "no year"), ("2024 — 2018", "backwards")):
+            jobs = json.loads(file_answer(task["task_id"]))["jobs"]
+            jobs[0]["period"] = period
+            self.assertTrue(any(why in r for r in self.refused(task, file_answer(task["task_id"], jobs=jobs))), why)
+        dated = self.home / "dated.txt"
+        dated.write_text(FILE_TEXT.replace("ООО «Северный Пример», 2018 — 2024",
+                                           "ООО «Северный Пример», март 2018 — май 2024"), encoding="utf-8")
+        task = self.prepare(path=str(dated))
+        jobs = json.loads(file_answer(task["task_id"]))["jobs"]
+        jobs[0]["period"] = "Январь 2018 — Май 2024"
+        self.assertTrue(any("months" in r for r in self.refused(task, file_answer(task["task_id"], jobs=jobs))))
+        jobs[0]["period"] = "Март 2018 — Май 2024"
+        self.assertTrue(Path(self.submit(task, file_answer(task["task_id"], jobs=jobs))["file"]).is_file())
+
+    def test_a_skipped_job_does_not_lend_its_numbers_to_the_one_above(self):
+        task = self.prepare(path=str(self.file))
+        first = json.loads(file_answer(task["task_id"]))["jobs"][0]
+        first["results"] = ["Рост клиентской базы на 40%."]              # the 40 % of the skipped Южный Пример
+        self.assertTrue(any("40" in r for r in self.refused(task, file_answer(task["task_id"], jobs=[first]))))
+
+    def test_a_position_must_be_written_as_the_file_does(self):
+        task = self.prepare(path=str(self.file))
+        jobs = json.loads(file_answer(task["task_id"]))["jobs"]
+        jobs[0]["title"] = "Коммерческий директор"
+        self.assertTrue(any("position" in r for r in self.refused(task, file_answer(task["task_id"], jobs=jobs))))
+
+    def test_a_word_broken_at_a_line_end_and_a_metric_on_the_last_line_are_found(self):
+        broken = self.home / "broken.txt"
+        broken.write_text("Анна Пример\nМенеджер\n\nОпыт работы\nООО «Тесто-\nград», 2015 — 2017\nМенеджер по продажам.\n"
+                          "Выручка выросла на 25%.", encoding="utf-8")
+        task = self.prepare(path=str(broken))
+        answer = file_answer(task["task_id"], name="Анна Пример", role="Менеджер", meta="",
+                             profile="Менеджер по продажам.",
+                             jobs=[{"title": "Менеджер по продажам", "company": "ООО «Тестоград»",
+                                    "period": "2015 — 2017", "duties": [], "results": ["Выручка выросла на 25%."]}],
+                             education=[])
+        self.assertTrue(Path(self.submit(task, answer)["file"]).is_file())
+
+    def test_the_header_holds_no_pay_and_no_number_but_an_age_at_l1(self):
+        task = self.prepare(path=str(self.file))
+        reasons = self.refused(task, file_answer(task["task_id"], meta="Москва · ожидания по доходу 120 000"))
+        self.assertTrue(any("salary" in r for r in reasons), reasons)
+        self.assertTrue(any("numbers" in r for r in self.refused(task, file_answer(task["task_id"],
+                                                                                   meta="Москва · 5 проектов"))))
+        out = self.submit(task, file_answer(task["task_id"], meta="Москва · 34 года"))
+        self.assertIn("34 года", self.seen(out))
+
+    def test_l2_hides_each_word_of_a_name_the_human_gave(self):
+        task = self.prepare(path=str(self.file), level="L2", hide=["Ирина Образцова"])
+        reasons = self.refused(task, file_answer(task["task_id"], meta="Москва · Ирина"))
+        self.assertTrue(any("Ирина Образцова" in r for r in reasons), reasons)
+        reasons = self.refused(task, file_answer(task["task_id"], meta="Москва · 34 года"))
+        self.assertTrue(any("age" in r for r in reasons), reasons)
+
+    def test_a_changed_file_is_refused(self):
+        task = self.prepare(path=str(self.file))
+        self.file.write_text(FILE_TEXT + "\nНовая строка", encoding="utf-8")
+        with self.assertRaises(Rejected) as ctx:
+            self.submit(task, file_answer(task["task_id"]))
+        self.assertEqual(ctx.exception.code, "stale_task")
+
+    def test_a_scan_or_an_unknown_kind_is_explained(self):
+        empty = self.home / "scan.txt"
+        empty.write_text("   ", encoding="utf-8")
+        with self.assertRaises(CvError):
+            self.prepare(path=str(empty))
+        with self.assertRaises(CvError):
+            self.prepare(path=str(self.home / "photo.png"))
+
+
+class Cleanup(Base):
+    def test_l0_from_hh_needs_no_model_and_keeps_the_rest(self):
+        out = self.wait(self.v.clean(resume_id=RID))
+        text = self.seen(out)
+        self.assertIn("Алексей Примеров", text)
+        self.assertIn("4 млн ₽", text)
+        for secret in ("000-00-55", "000-00-01", "candidate@example.com"):
+            self.assertNotIn(secret, text)
+        self.assertEqual(out["level"], "L0")
+
+    def test_l0_from_a_file_is_not_branded(self):
+        (self.home / "brand").mkdir()
+        (self.home / "brand" / "brand.json").write_text(json.dumps({"name": "Demo Recruiting", "footer": "Demo"}),
+                                                        encoding="utf-8")
+        out = self.wait(self.v.clean(path=str(self.file), format="docx"))
+        text = self.seen(out)
+        self.assertIn("Ирина Образцова", text)
+        self.assertNotIn("000-00-66", text)
+        self.assertNotIn("irina@example.org", text)
+        self.assertNotIn("Demo Recruiting", text)
+
+
+class Release(Base):
+    def brand(self, **data):
+        (self.home / "brand").mkdir(exist_ok=True)
+        (self.home / "brand" / "brand.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+    def test_the_brands_contacts_pass_and_a_contact_it_did_not_list_blocks_the_file(self):
+        self.brand(name="Demo Recruiting", footer="Подготовлено Demo Recruiting", contacts=["hello@example.com"])
+        task = self.prepare()
+        out = self.submit(task, hh_answer(task["task_id"]))
+        self.assertIn("hello@example.com", self.seen(out))
+        self.brand(name="Demo Recruiting", footer="Звоните +7 (000) 000-00-77", contacts=["hello@example.com"])
+        task = self.prepare(level="L2")
+        for fmt in ("pdf", "docx"):                                     # the DOCX footer is read too
+            with self.assertRaises(ReleaseBlocked):
+                self.submit(task, hh_answer(task["task_id"]), fmt)
+        self.assertEqual([p.name for p in (self.home / "files").iterdir() if "l2" in p.name], [])
+
+    def test_files_older_than_30_days_are_deleted(self):
+        folder = self.home / "files"
+        folder.mkdir()
+        old, young = folder / "client-cv-old-l1.pdf", folder / "client-cv-young-l1.pdf"
+        for path, age in ((old, 31), (young, 29)):
+            path.write_bytes(b"%PDF")
+            os.utime(path, (self.now - age * 86400, self.now - age * 86400))
+        task = self.prepare()
+        self.submit(task, hh_answer(task["task_id"]))
+        self.assertFalse(old.exists())
+        self.assertTrue(young.exists())
+
+    def test_the_demo_brand_of_the_docs_loads(self):
+        (self.home / "brand").mkdir()
+        demo = Path(__file__).parent.parent / "docs" / "brand-demo" / "brand.json"
+        (self.home / "brand" / "brand.json").write_bytes(demo.read_bytes())
+        brand = B.load(self.home)
+        self.assertEqual((brand.name, brand.contacts), ("Demo Recruiting", ("hello@example.com",)))
+
+    def test_an_underscore_in_a_brand_contact_stays_in_the_docx(self):
+        self.brand(name="Demo Recruiting", contacts=["talent_team@example.org"])
+        task = self.prepare()
+        out = self.submit(task, hh_answer(task["task_id"]), "docx")
+        self.assertIn("talent_team@example.org", self.seen(out))
+
+    def test_a_half_made_file_of_a_stopped_process_is_deleted_after_an_hour(self):
+        folder = self.home / "files"
+        folder.mkdir()
+        stale, fresh = folder / ".client-cv-x.123.tmp.pdf", folder / ".client-cv-y.456.tmp.pdf"
+        for path, age in ((stale, 2 * 3600), (fresh, 60)):
+            path.write_bytes(b"%PDF")
+            os.utime(path, (self.now - age, self.now - age))
+        task = self.prepare()
+        self.submit(task, hh_answer(task["task_id"]))
+        self.assertFalse(stale.exists())
+        self.assertTrue(fresh.exists())
+
+    def test_a_utf16_text_file_and_control_characters(self):
+        utf16 = self.home / "utf16.txt"
+        utf16.write_bytes(FILE_TEXT.replace("Москва", "Моск\x07ва").encode("utf-16"))
+        out = self.wait(self.v.clean(path=str(utf16), format="docx"))
+        self.assertIn("Ирина Образцова", self.seen(out))
+
+    def test_a_bad_brand_file_is_explained(self):
+        self.brand(name="x", color="blue")
+        with self.assertRaises(B.BrandError):
+            B.load(self.home)
+
+
+class Run(Base):
+    def test_a_refused_answer_goes_back_once_with_the_reasons(self):
+        calls = []
+
+        async def generate(messages):
+            calls.append(messages)
+            task_id = __import__("re").search(r"Задача ([0-9a-f]{24})", messages[0]["content"]).group(1)
+            if len(calls) == 1:
+                return hh_answer(task_id, profile="План 9 млн ₽.")
+            return hh_answer(task_id)
+        out = self.wait(self.v.run(generate, resume_id=RID))
+        self.assertEqual(out["attempts"], 2)
+        self.assertIn("9", calls[1][-1]["content"])
+
+        async def never(messages):
+            return "not json"
+        with self.assertRaises(Rejected):
+            self.wait(self.v.run(never, resume_id=RID))
+
+
+class Recheck(Base):
+    """Findings of Codex's recheck: leaks and false refusals."""
+
+    def source(self):
+        return self.wait(self.v._source(RID, None))
+
+    def test_contacts_in_other_forms(self):
+        from recruiter.cv import contacts as Cn
+        self.assertEqual([c.kind for c in Cn.find("Telegram test_user")], ["messenger"])
+        self.assertEqual(Cn.find("Запускал Telegram Ads"), ())
+        self.assertEqual([c.kind for c in Cn.find("Тел. +7 (000) 000-00-09")], ["phone"])
+        self.assertIn("a link (a client version holds none)",
+                      contract.level_problems("Портфолио: portfolio.example/anna", self.source(), "L1", []))
+
+    def test_a_birth_date_in_short_and_experience_in_years(self):
+        source = self.source()
+        self.assertIn("the age", contract.level_problems("род. 20 февраля 1992", source, "L2", []))
+        self.assertNotIn("the age", contract.level_problems("10-летний опыт продаж", source, "L2", []))
+        self.assertNotIn("the age", contract.level_problems("20-летний опыт продаж", source, "L2", []))
+        self.assertIn("the age", contract.level_problems("34-летняя кандидатка", source, "L2", []))
+
+    def test_an_employer_in_a_case_form_but_not_another_word(self):
+        self.assertTrue(contract.employer_in("Курсы Нового Вектора", "ООО «Новый Вектор»"))
+        self.assertTrue(contract.employer_in("Обучение в Векторе", "ООО «Вектор»"))
+        self.assertFalse(contract.employer_in("Векторизация процессов", "ООО «Вектор»"))
+        self.assertFalse(contract.employer_in("вектор развития", "ООО «Вектор»"))
+
+    def test_pay_with_an_amount_is_refused_a_payroll_duty_is_not(self):
+        task = self.prepare()
+        reasons = self.refused(task, hh_answer(task["task_id"], competencies=["B2B-продажи", "1С", "Оклад 120 000 ₽"]))
+        self.assertTrue(any("salary" in r for r in reasons), reasons)
+        self.assertIsNone(contract.PAY_AMOUNT.search("Рассчитал оклад для 120 сотрудников"))
+
+    def test_the_same_currency_in_another_spelling(self):
+        self.assertTrue(contract.supported(contract.claims("Бюджет 4 млн рублей")[0], "Бюджет 4 млн RUB"))
+        self.assertTrue(contract.supported(contract.claims("Бюджет 2 млн долларов")[0], "Бюджет 2 млн USD"))
+
+    def test_a_period_with_months_running_backwards(self):
+        dated = self.home / "dated2.txt"
+        dated.write_text(FILE_TEXT.replace("ООО «Северный Пример», 2018 — 2024",
+                                           "ООО «Северный Пример», январь 2022 — декабрь 2022"), encoding="utf-8")
+        task = self.prepare(path=str(dated))
+        jobs = json.loads(file_answer(task["task_id"]))["jobs"]
+        jobs[0]["period"] = "Декабрь 2022 — Январь 2022"
+        self.assertTrue(any("backwards" in r for r in self.refused(task, file_answer(task["task_id"], jobs=jobs))))
+
+    def test_a_job_written_company_then_title_then_period(self):
+        cv = self.home / "stacked.txt"
+        cv.write_text("Анна Пример\nМенеджер\n\nОпыт работы\nООО «Северный Пример»\nМенеджер по продажам\n"
+                      "2019 — 2022\nКоманда 15 человек.\n\nООО «Южный Пример»\nСтажёр\n2017 — 2019\nРост на 40%.\n",
+                      encoding="utf-8")
+        task = self.prepare(path=str(cv))
+        answer = file_answer(task["task_id"], name="Анна Пример", role="Менеджер", meta="", profile="Продажи.",
+                             jobs=[{"title": "Менеджер по продажам", "company": "ООО «Северный Пример»",
+                                    "period": "2019 — 2022", "duties": [], "results": ["Команда 15 человек."]},
+                                   {"title": "Стажёр", "company": "ООО «Южный Пример»", "period": "2017 — 2019",
+                                    "duties": [], "results": ["Рост на 40%."]}], education=[])
+        self.assertTrue(Path(self.submit(task, answer)["file"]).is_file())
+
+class McpTools(McpBase):
+    def setUp(self):
+        super().setUp()
+        self.hh.resumes[RID] = resume()
+
+    def test_prepare_submit_and_clean_through_the_server(self):
+        [prepared] = self.calls(("recruiter_cv_prepare", {"resume_id": RID, "level": "L2"}))
+        task_id = self.data(prepared)["task_id"]
+        submitted, cleaned = self.calls(("recruiter_cv_submit", {"task_id": task_id, "answer": hh_answer(task_id)}),
+                                        ("recruiter_cv_clean", {"resume_id": RID, "format": "docx"}))
+        out = self.data(submitted)
+        self.assertEqual(out["level"], "L2")
+        self.assertIn("Кандидат A", everything(out["file"]))
+        self.assertTrue(self.data(cleaned)["file"].endswith(".docx"))
+
+    def test_a_refusal_lists_what_to_fix(self):
+        [prepared] = self.calls(("recruiter_cv_prepare", {"resume_id": RID}))
+        task_id = self.data(prepared)["task_id"]
+        [refused] = self.calls(("recruiter_cv_submit", {"task_id": task_id,
+                                                        "answer": hh_answer(task_id, profile="План 9 млн ₽.")}))
+        self.assertTrue(refused.is_error)
+        self.assertIn("9 млн", text(refused))
+
+
+class HermesTools(HermesBase):
+    def setUp(self):
+        super().setUp()
+        self.hh.resumes[RID] = resume()
+
+    def test_the_plugins_model_writes_and_the_program_releases(self):
+        self.answers(lambda task_id: hh_answer(task_id, profile="План 9 млн ₽."), hh_answer)
+        out = self.hermes.call("recruiter_client_cv", {"resume_id": RID})
+        self.assertEqual(out.get("attempts"), 2, out)
+        self.assertIn("MEDIA:", out["next"])
+        self.assertTrue(Path(out["file"]).is_file())
+
+    def test_a_file_works_without_hh_settings(self):
+        self.hermes.secrets.pop("HH_USER_AGENT")
+        cv = Path(self.hermes.plugin_data_dir("hermes-recruiter")) / "inbox" / "cv.txt"   # the plugin's own inbox
+        cv.parent.mkdir(parents=True, exist_ok=True)
+        cv.write_text(FILE_TEXT, encoding="utf-8")
+        out = self.hermes.call("recruiter_cv_clean", {"path": str(cv)})
+        self.assertNotIn("000-00-66", everything(out["file"]))
+        self.answers(file_answer)
+        out = self.hermes.call("recruiter_client_cv", {"path": str(cv)})
+        self.assertIn("Ирина Образцова", everything(out["file"]))
+
+    def test_twice_unusable_answers_say_no_file_was_made(self):
+        self.answers("нет", "нет")
+        out = self.hermes.call("recruiter_client_cv", {"resume_id": RID})
+        self.assertIn("No file was made", out["error"])
+
+
+class Manifest(unittest.TestCase):
+    def test_plugin_yaml_and_dependencies(self):
+        root = Path(__file__).parent.parent
+        manifest = (root / "plugin.yaml").read_text(encoding="utf-8")
+        for name in ("recruiter_client_cv", "recruiter_cv_clean"):
+            self.assertIn(f"- {name}", manifest)
+        project = (root / "pyproject.toml").read_text(encoding="utf-8")
+        self.assertIn('"pypdf', project)
+        self.assertIn('"reportlab', project)
+        self.assertTrue((root / "recruiter" / "cv" / "fonts" / "LICENSE").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -31,6 +31,7 @@ from recruiter.assess.summary import prepare_summary, submit_summary
 from recruiter.boards.hh import client as hh
 from recruiter.core.scorecard import Card, CardError, template, templates
 from recruiter.core.state import State
+from recruiter.verify.references import KEEP_SECONDS as KEEP_REFERENCES, notes_section
 
 KINDS = ("card", "fit", "pair", "summary")
 REF = re.compile(r"(hh-resume|hh-vacancy):(\S+)")
@@ -184,7 +185,7 @@ class Assessments:
                 vacancy_id, resume_id = negotiation["vacancy"]["id"], negotiation["resume"]["id"]
             elif not (vacancy_id and resume_id):
                 raise Rejected("wrong_task", "a fit needs negotiation_id (an hh response), or vacancy_id and resume_id")
-            stored = self._stored(employer, hh.seg(vacancy_id))
+            stored = self._stored(employer, hh.seg(vacancy_id), args.get("card_version"))   # the etalon pins it
             try:
                 sources = [await self._resume(resume_id)]
             except hh.HHError as exc:
@@ -239,7 +240,7 @@ class Assessments:
         result = _submit(t.kind, t, sources, stored, base, answer)
         if negotiation is not None:
             self._keep(scoring.scored_row(employer, t.card, negotiation, result, self.clock()))
-        return self._view(t.kind, t, result)
+        return self._referenced(employer, self._view(t.kind, t, result), t)
 
     async def run(self, kind: str, generate: Generate, **args) -> dict:
         """Prepare, ask the model, check; an answer refused for its content goes back once with the reasons."""
@@ -262,10 +263,17 @@ class Assessments:
                 continue
             if job.negotiation is not None:
                 self._keep(scoring.scored_row(employer, job.stored.ref, job.negotiation, result, self.clock()))
-            out = self._view(kind, prepared.task, result)
+            out = self._referenced(employer, self._view(kind, prepared.task, result), prepared.task)
             out["attempts"] = attempt + 1
             return out
         raise AssertionError("unreachable")
+
+    def _referenced(self, employer: str, out: dict, t: task.Task) -> dict:
+        """A candidate summary shows the referees' answers the recruiter noted, apart from the resume's facts."""
+        if t.kind == "summary":
+            ref = (t.sources.get("resume") or {}).get("ref", "")
+            out["report"] += notes_section(self.state.references(employer, ref, self.clock() - KEEP_REFERENCES))
+        return out
 
     @staticmethod
     def _view(kind: str, t: task.Task, result) -> dict:

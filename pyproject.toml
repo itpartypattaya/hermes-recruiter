@@ -22,9 +22,12 @@ classifiers = [
 ]
 # The core (recruiter.core, recruiter.boards) imports only the standard library and aiohttp;
 # the MCP SDK is imported by recruiter.mcp alone, so the Hermes shell does not depend on it.
+# pypdf reads resume files and checks every finished client version; reportlab writes the PDF.
 dependencies = [
     "aiohttp>=3.9,<4",
     "mcp>=2.1,<3",
+    "pypdf>=5,<7",
+    "reportlab>=4,<5",
 ]
 
 [project.urls]

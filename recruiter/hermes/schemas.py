@@ -194,11 +194,97 @@ RECRUITER_SHORTLIST = _tool(
     {"vacancy_id": _VACANCY,
      "negotiation_ids": {"type": "array", "items": {"type": "string"}, "description": "hh response ids, in order."},
      "top": {"type": "integer", "description": "How many of the best to take when no ids are given; default 5."},
-     "card_version": {"type": "integer", "description": "A past card version; default the latest."}},
+     "card_version": {"type": "integer", "description": "A past card version; default the latest."},
+     "format": {"type": "string", "enum": ["pdf", "docx"],
+                "description": "Also write it as a file in the agency's brand; reply MEDIA:<file> to send it."}},
     ("vacancy_id",))
 
+_SOURCE = {
+    "resume_id": {"type": "string", "description": "An hh resume id (from hh_response). Or give path."},
+    "path": {"type": "string", "description": "A local resume file: PDF, DOCX or TXT (an attachment's path)."},
+    "format": {"type": "string", "enum": ["pdf", "docx"], "description": "The file to make; default pdf."}}
+
+RECRUITER_CLIENT_CV = _tool(
+    "recruiter_client_cv",
+    "The client version of a resume as a PDF or DOCX in the agency's brand, written by Hermes's model and checked by "
+    "the program: no contacts of the candidate, no salary, every number of a job taken from that job; L2 «Кандидат A» "
+    "without name or age, L3 also without employer names. For a file at L2/L3 ask the human what to hide (the name, "
+    "the employers) — never guess it. Reply with the line MEDIA:<file> to send the file.",
+    {**_SOURCE,
+     "level": {"type": "string", "enum": ["L1", "L2", "L3"], "description": "L1 client version (default), L2 blind, "
+               "L3 blind with employers generalised."},
+     "vacancy_id": {"type": "string", "description": "An hh vacancy to put the accents for (optional)."},
+     "hide": {"type": "array", "items": {"type": "string"},
+              "description": "For a file at L2/L3: what the human said to hide, as written in the file."},
+     "alias": {"type": "string", "description": "The letter of «Кандидат A» at L2/L3; default A."}},
+    ())
+
+RECRUITER_CV_CLEAN = _tool(
+    "recruiter_cv_clean",
+    "L0 cleanup of a resume: the same resume without the candidate's contacts (and the photo), made by the program "
+    "alone — no model, no brand. Reply with the line MEDIA:<file> to send the file.",
+    dict(_SOURCE), ())
+
+RECRUITER_MARKET = _tool(
+    "recruiter_market",
+    "The market for a role: similar vacancies on hh.ru and on «Работа России» with pay ranges computed by the "
+    "program (medians and quartiles of «от» and «до», monthly roubles only) and the employers that post most. "
+    "Listings, not wages: show the table as it is.",
+    {"text": {"type": "string", "description": "The role, like «менеджер по продажам стройматериалов»."},
+     "area_id": {"type": "string", "description": "An hh area id (1 Москва, 2 Санкт-Петербург, …); optional."},
+     "trudvsem_region": {"type": "string", "description": "A 13-digit region code of «Работа России»; optional."}},
+    ("text",))
+
+_CANDIDATE = {"resume_id": {"type": "string", "description": "The candidate's hh resume id. Or give label."},
+              "label": {"type": "string", "description": "A name for a candidate from a file (up to 80 characters)."}}
+_REFEREE = {"type": "string", "description": "The referee as the candidate named them."}
+
+RECRUITER_VERIFY_COMPANIES = _tool(
+    "recruiter_verify_companies",
+    "Check the employers of a resume in the Russian register of companies (DaData, the secret RECRUITER_DADATA_KEY): "
+    "an hh resume (resume_id), or the places of work the human confirmed for a file (jobs). Only company names and "
+    "INN go out. A reference, not a verdict: «расхождение» only for an INN/OGRN the human gave.",
+    {"resume_id": {"type": "string", "description": "An hh resume id."},
+     "jobs": {"type": "array", "items": {"type": "object"},
+              "description": "For a file: [{company, period like «03.2018 — 05.2024», inn?}] the human confirmed."}},
+    ())
+
+RECRUITER_REFERENCE_CONSENT = _tool(
+    "recruiter_reference_consent",
+    "Record that the candidate agreed to have this referee asked — only after the human says so: what for and how "
+    "the candidate agreed. Without it no request is drafted and no answer noted.",
+    {**_CANDIDATE, "referee": _REFEREE, "organization": {"type": "string", "description": "The referee's company."},
+     "purpose": {"type": "string", "description": "What the reference is for (the vacancy)."},
+     "evidence": {"type": "string", "description": "How the candidate agreed: «в чате hh 05.12», «по телефону»."}},
+    ("referee", "purpose", "evidence"))
+
+RECRUITER_REFERENCE_REQUEST = _tool(
+    "recruiter_reference_request",
+    "A draft of the reference request to a referee the candidate agreed to have asked, for the purpose of that "
+    "consent. The human adds the candidate's name and sends it.",
+    {**_CANDIDATE, "referee": _REFEREE}, ("referee",))
+
+RECRUITER_REFERENCE_NOTE = _tool(
+    "recruiter_reference_note",
+    "Note a referee's answer as the human tells it; a candidate summary shows it apart, dated, «со слов "
+    "рекомендателя». Kept 180 days at most.",
+    {**_CANDIDATE, "referee": _REFEREE, "text": {"type": "string", "description": "The answer, up to 3000 characters."}},
+    ("referee", "text"))
+
+RECRUITER_REFERENCES = _tool(
+    "recruiter_references", "The consents and noted answers kept for a candidate.", dict(_CANDIDATE), ())
+
+RECRUITER_REFERENCE_DELETE = _tool(
+    "recruiter_reference_delete",
+    "Delete what is kept about a candidate's references (all, or one referee): when hiring ends or the candidate "
+    "withdraws the consent.",
+    {**_CANDIDATE, "referee": _REFEREE}, ())
+
 ASSESS = (RECRUITER_CARD, RECRUITER_CARD_SAVE, RECRUITER_CARD_DRAFT, RECRUITER_FIT, RECRUITER_COMPARE,
-          RECRUITER_SUMMARY, RECRUITER_SCORE_RESPONSES, RECRUITER_MATRIX, RECRUITER_SHORTLIST)
+          RECRUITER_SUMMARY, RECRUITER_SCORE_RESPONSES, RECRUITER_MATRIX, RECRUITER_SHORTLIST, RECRUITER_CLIENT_CV,
+          RECRUITER_CV_CLEAN, RECRUITER_MARKET,
+          RECRUITER_VERIFY_COMPANIES, RECRUITER_REFERENCE_CONSENT, RECRUITER_REFERENCE_REQUEST,
+          RECRUITER_REFERENCE_NOTE, RECRUITER_REFERENCES, RECRUITER_REFERENCE_DELETE)
 
 ALL = (HH_VACANCIES, HH_RESPONSE_COLLECTIONS, HH_RESPONSES, HH_RESPONSE, HH_RESUME, HH_RESUME_PDF, HH_DICTIONARIES,
        HH_MESSAGE_DRAFT, HH_MESSAGE_CONFIRM, HH_STAGE_DRAFT, HH_STAGE_CONFIRM, RECRUITER_DOCTOR, RECRUITER_SETUP_GUIDE,

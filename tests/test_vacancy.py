@@ -1,0 +1,59 @@
+"""A vacancy checked before it goes to hh (plan v0.4: «бриф → текст → проверка»).
+
+Requirements:
+- A vacancy that limits candidates by age, sex, family status, nationality or looks is refused, sentence named;
+  «товары для детей» or «молодая компания» are not such limits (the criteria cards' rule).
+- hh's own requirements are checked before any request: a name up to 100 characters, a description of at least
+  200 characters of text, an area and a professional role; a salary range is a range of positive numbers in a
+  known currency; HTML hh does not show is a warning, as is a missing salary or a missing before/after tax mark.
+"""
+import unittest
+
+from recruiter.vacancy.check import check
+
+TEXT = ("Ищем менеджера по продажам стройматериалов в Ростове-на-Дону. Обязанности: входящие заявки, B2B-продажи, "
+        "работа с застройщиками и подрядчиками, ведение сделок в CRM. Требования: опыт продаж от 2 лет, знание "
+        "стройматериалов. Условия: оклад плюс процент, гибридный график, молодая компания с товарами для детей.")
+
+
+def vacancy(**over):
+    v = {"name": "Менеджер по продажам", "description": TEXT, "area_id": "76", "professional_role_id": "70",
+         "salary": {"from": 80000, "to": 150000, "currency": "RUR", "gross": False}}
+    v.update(over)
+    return v
+
+
+class Check(unittest.TestCase):
+    def test_a_clean_vacancy_passes(self):
+        self.assertEqual(check(vacancy()), {"ok": True, "problems": [], "warnings": []})
+
+    def test_a_limit_by_a_protected_attribute_is_refused_with_its_sentence(self):
+        for line, topic in (("Только мужчины.", "gender"), ("Кандидат до 35 лет.", "age"),
+                            ("Без детей.", "marital status or children"), ("Наличие фото в резюме.", "photo")):
+            out = check(vacancy(description=TEXT + " " + line))
+            self.assertFalse(out["ok"], line)
+            self.assertTrue(any(line in p and topic in p for p in out["problems"]), out["problems"])
+        self.assertFalse(check(vacancy(name="Менеджер (девушка)"))["ok"])
+
+    def test_hhs_own_requirements(self):
+        out = check({"name": "x" * 101, "description": "<p>Коротко.</p>"})
+        self.assertEqual(len(out["problems"]), 4)          # name, description, area, role
+        self.assertTrue(any("200" in p for p in out["problems"]))
+
+    def test_a_salary_must_be_a_range(self):
+        self.assertFalse(check(vacancy(salary={"from": 150000, "to": 80000, "currency": "RUR", "gross": True}))["ok"])
+        self.assertFalse(check(vacancy(salary={"from": -1, "currency": "RUR", "gross": True}))["ok"])
+        self.assertFalse(check(vacancy(salary={"from": 1000, "currency": "XYZ", "gross": True}))["ok"])
+        self.assertFalse(check(vacancy(salary={"currency": "RUR"}))["ok"])
+        self.assertIn("gross", " ".join(check(vacancy(salary={"from": 90000, "currency": "RUR"}))["warnings"]))
+        self.assertTrue(check(vacancy(salary=None))["ok"])
+        self.assertTrue(check(vacancy(salary=None))["warnings"])
+
+    def test_html_hh_does_not_show_is_a_warning(self):
+        out = check(vacancy(description="<div><p>" + TEXT + "</p><table></table></div>"))
+        self.assertTrue(out["ok"])
+        self.assertIn("div, table", out["warnings"][0])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -377,6 +377,22 @@ class McpScoring(McpBase):
         self.assertIn("| 1 | Примеров Алексей | 80 |", matrix["table"])
         self.assertIn("# Шортлист: Менеджер по продажам стройматериалов", self.data(short)["document"])
 
+    def test_the_shortlist_as_a_file_in_the_brand(self):
+        from recruiter.cv.extract import everything
+        [prepared] = self.calls(("recruiter_fit_prepare", {"negotiation_id": N1}))
+        task_id = self.data(prepared)["task_id"]
+        self.calls(("recruiter_submit", {"task_id": task_id, "answer": fit_answer(task_id)}))
+        pdf, docx = self.calls(("recruiter_shortlist", {"vacancy_id": VACANCY, "format": "pdf"}),
+                               ("recruiter_shortlist", {"vacancy_id": VACANCY, "format": "docx"}))
+        for result in (pdf, docx):
+            seen = " ".join(everything(self.data(result)["file"]).split())
+            self.assertIn("Шортлист: Менеджер по продажам стройматериалов", seen)
+            self.assertIn("Шортлист кандидатов", seen)               # the file's title property
+            self.assertNotIn("Резюме кандидата", seen)
+            self.assertIn("Примеров Алексей", seen)
+            self.assertNotIn("✅", seen)                       # the bundled font has no emoji: ✓ instead
+        self.assertIn("✓", everything(self.data(pdf)["file"]))
+
     def test_a_shortlist_before_any_score_says_what_to_do(self):
         [short] = self.calls(("recruiter_shortlist", {"vacancy_id": VACANCY}))
         self.assertTrue(short.is_error)
@@ -407,6 +423,13 @@ class HermesScoring(HermesBase):
         self.assertEqual([r["negotiation_id"] for r in matrix["rows"]], [N3, N1])
         short = self.hermes.call("recruiter_shortlist", {"vacancy_id": VACANCY, "negotiation_ids": [N1]})
         self.assertEqual(short["negotiation_ids"], [N1])
+
+    def test_the_shortlist_file_through_hermes(self):
+        self.hermes.model = answer_for({})
+        self.hermes.call("recruiter_fit", {"negotiation_id": N1})
+        out = self.hermes.call("recruiter_shortlist", {"vacancy_id": VACANCY, "format": "docx"})
+        self.assertTrue(out["file"].endswith(".docx"), out)
+        self.assertIn("MEDIA:", out["next"])
 
     def test_one_response_through_recruiter_fit_is_kept(self):
         self.hermes.model = answer_for({})

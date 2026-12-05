@@ -88,5 +88,17 @@ def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None
             add(WARN, "запись через MCP выключена: ни один клиент не включён в RECRUITER_MCP_CONFIRM_CLIENTS и "
                       "Telegram-бот не настроен (чтение работает; как включить — в README)")
 
+    from recruiter.boards.superjob.client import SJConfig, read_tokens
+    sj = SJConfig.load(cfg.home)
+    if sj.client_id or sj.client_secret or sj.redirect_uri:
+        if not sj.configured:
+            add(WARN, "SuperJob (экспериментально): не хватает RECRUITER_SJ_CLIENT_ID / _CLIENT_SECRET / _REDIRECT_URI "
+                      "(docs/setup/superjob.md)")
+        elif read_tokens(sj.tokens_file) is None:
+            add(WARN, "SuperJob (экспериментально): вход не выполнен — `hermes-recruiter auth superjob url`")
+        else:
+            add(OK, "SuperJob (экспериментально): настройки и токены на месте; живой вход проверяет "
+                    "`hermes-recruiter auth superjob check`")
+
     lines.append("doctor: FAIL" if failed else "doctor: OK")
     return not failed, lines
