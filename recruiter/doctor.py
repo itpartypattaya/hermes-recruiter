@@ -21,13 +21,24 @@ def _mtime(path: Path) -> float | None:
         return None
 
 
-def clear_leftovers(token_file: Path, read) -> tuple[list[Path], list[Path]]:
+def _whole(pair) -> bool:
+    """A pair to sign in with: both tokens (hh's reader gives a tuple, SuperJob's a dict)."""
+    if isinstance(pair, dict):
+        return bool(pair.get("access_token") and pair.get("refresh_token"))
+    return bool(pair) and all(pair)
+
+
+def clear_leftovers(token_file: Path, read) -> tuple[list[Path], list[Path], bool]:
     """The temporary files `<token file>.<pid>.tmp` of processes that no longer run (a process killed while saving
-    a pair, core.home.write_private): (removed, kept). One holding a whole pair newer than the token file is kept: a
-    save that failed after hh had burnt the old refresh token leaves the only valid pair there (boards.hh.client
-    tells the person to rename it). A half-written one, or one the token file was replaced since, is removed. A file
-    of a running process is never touched. `read` — the reader of that token file (None for no whole pair)."""
+    a pair, core.home.write_private): (removed, kept, whether the token file holds a whole pair). Nothing is removed
+    unless the token file holds a whole pair: a leftover may be the only one that works (a save that failed after hh
+    had burnt the old refresh token; boards.hh.client tells the person to rename it). With a whole pair there, a
+    half-written leftover goes, and so does one the token file was replaced after or that holds the same pair; a
+    whole pair newer than the token file is kept. A file of a running process is never touched. `read` — the reader
+    of that token file (None for no pair)."""
     removed, kept = [], []
+    current = read(token_file)
+    usable = _whole(current)
     for tmp, pid in temp_files(token_file):
         if pid_alive(pid):
             continue
@@ -35,12 +46,12 @@ def clear_leftovers(token_file: Path, read) -> tuple[list[Path], list[Path]]:
         main, own = _mtime(token_file), _mtime(tmp)
         if own is None:                       # removed meanwhile (another doctor)
             continue
-        if pair is None or (main is not None and main > own) or pair == read(token_file):
+        if usable and (pair is None or pair == current or (main is not None and main > own)):
             tmp.unlink(missing_ok=True)
             removed.append(tmp)
         else:
             kept.append(tmp)
-    return removed, kept
+    return removed, kept, usable
 
 
 def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None = None,
@@ -77,15 +88,17 @@ def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None
     sj = SJConfig.load(cfg.home)
     for token_file, read in ((cfg.tokens_file, oauth.read_tokens), (sj.tokens_file, read_sj_tokens)):
         try:
-            removed, kept = clear_leftovers(token_file, read)
+            removed, kept, usable = clear_leftovers(token_file, read)
         except OSError as e:
             add(WARN, f"временные файлы токенов рядом с {token_file.name} не убрать ({type(e).__name__})")
             continue
         if removed:
             add(OK, f"убраны временные файлы токенов от прерванных процессов: {', '.join(p.name for p in removed)}")
         for tmp in kept:
-            add(WARN, f"{tmp.name}: сохранение токенов прервалось, и пара в этом файле новее {token_file.name}. Если "
-                      f"вход перестал работать — переименуйте {tmp.name} в {token_file.name} или войдите заново")
+            why = (f"пара в этом файле новее {token_file.name}" if usable else
+                   f"{token_file.name} не читается или в нём нет полной пары, поэтому временный файл оставлен")
+            add(WARN, f"{tmp.name}: сохранение токенов прервалось, {why}. Если вход перестал работать — переименуйте "
+                      f"{tmp.name} в {token_file.name} или войдите заново")
 
     missing = cfg.missing()
     if missing:

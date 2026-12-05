@@ -86,6 +86,16 @@ class Leftovers(Base):
         self.assertIn(f"⚠️ {only.name}", out)
         self.assertIn("переименуйте", out)
 
+    def test_a_whole_pair_stays_while_the_token_file_holds_no_whole_pair(self):
+        """Codex 06.12, finding 7: the token file was written after the leftover but is broken (or holds no refresh
+        token): the leftover may be the only working pair — kept and named, whatever the times say."""
+        only = self.leftover(NEWER, 600)
+        for broken in ('{"access_token": "A3", "refr', '{"access_token": "A3"}', ""):
+            self.put(self.tokens, broken, 60)
+            ok, out = self.doctor()
+            self.assertTrue(only.exists(), broken)
+            self.assertIn(f"⚠️ {only.name}", out)
+
     def test_without_a_token_file_a_whole_pair_is_kept(self):
         only = self.leftover(NEWER, 60)
         self.doctor()
