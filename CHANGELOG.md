@@ -29,6 +29,24 @@
 - README EN/RU open with a warning: each user needs an own hh.ru app, hh reviews it for up to 15 working days, what
   works until then, and the three steps. The SuperJob row says SuperJob's employer API is paid.
 
+### SuperJob by its official documentation
+
+- The SuperJob adapter (read-only, still experimental) checked against SuperJob's official API pages, read through
+  the Wayback Machine: the applicant API with OAuth, and the employer API.
+- The employer check reads `hr` from `user/current`, as SuperJob sends it (the code read `is_hr`, which SuperJob does
+  not send, so an applicant's sign-in passed as an employer's). A new token is checked before it is saved; an
+  applicant's sign-in is refused and the employer's earlier one stays.
+- An expired token (410 `invalid_token`, or 401) is refreshed once; a token SuperJob does not know (404
+  `token_not_found`) asks to sign in again. Errors carry SuperJob's string code. Without `expires_in` the lifetime
+  comes from `ttl`.
+- `sj_responses` asks only for resumes the applicant sent (`type=10`), over an explicit period (90 days by default,
+  `since`/`until`; SuperJob's own default is three months), and dates a response by its latest «sent» event for this
+  vacancy, not by the first event in the list. The extra `user/current` request on every vacancy page is gone.
+- 429 and 503: one wait of 10 seconds and one retry, then «wait a minute». A list longer than SuperJob's 500 says how
+  many are not shown. «Contacts bought» is kept as a yes/no (the contacts are still cut), vacancies show all and new
+  responses.
+- `docs/setup/superjob.md` says SuperJob's employer API is paid (by SuperJob's price list) and cites the official pages.
+
 ### Fixes from the first live etalon run
 
 - hh lists responses at most 50 a page: a larger `per_page` is a 400 `bad_argument`. The plugin asked for 100, so on
