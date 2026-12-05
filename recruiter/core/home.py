@@ -18,6 +18,7 @@ import time
 from pathlib import Path
 
 SETTING_PREFIXES = ("HH_", "RECRUITER_")
+SETTING_KEYS = ("APIFY_TOKEN",)       # the name Apify's own tools use
 REPLACE_TRIES = 10
 REPLACE_PAUSE_S = 0.2
 
@@ -48,7 +49,7 @@ def read_env_file(path: Path) -> dict[str, str]:
             continue
         key, value = line.split("=", 1)
         key = key.strip()
-        if key.startswith(SETTING_PREFIXES):
+        if key.startswith(SETTING_PREFIXES) or key in SETTING_KEYS:
             env[key] = value.strip().strip("\"'")
     return env
 
@@ -57,7 +58,7 @@ def load_settings(home: Path | None = None) -> dict[str, str]:
     home = home or recruiter_home()
     settings = read_env_file(home / ".env")
     for key, value in os.environ.items():
-        if key.startswith(SETTING_PREFIXES) and value.strip():
+        if (key.startswith(SETTING_PREFIXES) or key in SETTING_KEYS) and value.strip():
             settings[key] = value.strip()
     return settings
 

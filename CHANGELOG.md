@@ -97,6 +97,22 @@
   is shown with the attempt it will be («повторно после сверки (попытка 2)»), so a yes given to one repeat does not
   cover a later one (the MCP form compares the text).
 
+### The market from other boards through Apify (v0.4.1)
+
+- `recruiter_market` (MCP and Hermes) reads, on request (`boards`), Авито Работа, rabota.ru, and LinkedIn and Indeed
+  for roles abroad through the user's own Apify account (`APIFY_TOKEN` in `RECRUITER_HOME/.env` or the Hermes
+  profile; setup and prices in `docs/setup/apify.md`). Apify's Free plan: $5 a month, no card; when it runs out,
+  access stops until the next month and nothing is charged.
+- Only actors of an allow list run, each at a pinned build. Every run is capped twice: the listings in the actor's
+  own input and `maxItems` (`apify_limit`, default 50, at most 200), and `maxTotalChargeUsd` — twice the estimate at
+  the store prices, never above `RECRUITER_APIFY_MAX_USD` (default $0.25). A run still going after 7 minutes is
+  aborted and what it collected is kept; each run's estimate is in the answer.
+- What an actor returns is checked at the door (an actor that changed its output is an error naming the build), and
+  only market fields are kept: phones, e-mails, contact persons, recruiters, private sellers' names never leave.
+  Pay is monthly: Авито's «на руки» and «до вычета» apart, no pay per shift or hour; abroad a row per currency.
+- hh.ru through Apify only for a user without a working hh sign-in, with a warning about hh's terms (п. 6.1.38).
+- `doctor` names the Apify setup; the token goes only into the Authorization header.
+
 ### Housekeeping
 
 - Drafts with a known outcome (never sent, declined, refused by hh, or done) are deleted 30 days after they were

@@ -145,5 +145,15 @@ def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None
             add(OK, "SuperJob (экспериментально): настройки и токены на месте; живой вход проверяет "
                     "`hermes-recruiter auth superjob check`")
 
+    from recruiter.market import apify
+    try:
+        account = apify.from_settings((load_settings(cfg.home) if settings is None else settings).get)
+    except apify.ApifyError as e:
+        add(WARN, f"Apify: {e} (docs/setup/apify.md)")
+    else:
+        if account is not None:
+            add(OK, f"Apify: токен задан, потолок ${account.max_usd:.2f} на прогон актора — рынок с Авито, rabota.ru, "
+                    "LinkedIn и Indeed по запросу; токен проверяется при первом прогоне")
+
     lines.append("doctor: FAIL" if failed else "doctor: OK")
     return not failed, lines

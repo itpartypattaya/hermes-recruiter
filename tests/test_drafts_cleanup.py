@@ -52,7 +52,7 @@ class Base(unittest.TestCase):
         if outcome == "declined":
             self.gate.release(d, unclear=False, error="hh refused: limit_exceeded")
         elif outcome == "done":
-            self.gate.done(d, {"message_id": "7000000001"})
+            self.gate.done(d, {"message_id": "7001"})
         elif outcome == "unknown":
             self.gate.release(d, unclear=True, error="timeout")
         elif outcome != "confirming":

@@ -34,6 +34,8 @@ from recruiter.core.locking import LockTimeout
 from recruiter.core.scorecard import CardError
 from recruiter.core.state import NewerSchema
 from recruiter.cv.brand import BrandError
+from recruiter.market.apify import ApifyError, Where
+from recruiter.market.apify import from_settings as apify_from_settings
 from recruiter.market.snapshot import MarketError, snapshot
 from recruiter.boards.superjob.client import SJClient, SJConfig, SJError
 from recruiter.verify.companies import VerifyError, verify
@@ -522,12 +524,28 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         return await explained(versions("clean", resume_id=resume_id, path=path, format=format))
 
     @server.tool(annotations=READ)
-    async def recruiter_market(text: str, area_id: str | None = None, trudvsem_region: str | None = None) -> dict:
+    async def recruiter_market(text: str, area_id: str | None = None, trudvsem_region: str | None = None,
+                               boards: list[str] | None = None, avito_city: str | None = None,
+                               rabota_region_id: int | None = None, abroad_location: str | None = None,
+                               indeed_country: str | None = None, apify_limit: int | None = None) -> dict:
         """The market for a role: similar vacancies on hh.ru (the public search, area_id — an hh area) and on «Работа
         России» (open data; trudvsem_region — its 13-digit region code), with pay ranges computed by the program —
-        medians and quartiles of «от» and «до», monthly roubles only — and the employers that post most. Listings,
-        not wages."""
-        return await explained(snapshot(service.client, text, area_id, trudvsem_region))
+        medians and quartiles of «от» and «до», monthly roubles only (abroad: monthly, per currency) — and the
+        employers that post most. Listings, not wages.
+        boards — only when the human asks for them: avito, rabota (rabota.ru), linkedin, indeed (roles abroad), hh
+        (only for a user with no hh sign-in: hh's terms forbid collecting from the site). They run on the user's own
+        Apify account (APIFY_TOKEN), each a pinned actor, up to apify_limit listings (default 50, max 200) and a
+        money cap per run; each run costs Apify credit — tell the human before. avito_city: as in an Avito address
+        (moskva, rostov-na-donu; default all); rabota_region_id: a rabota.ru region number; abroad_location: «Berlin,
+        Germany»; indeed_country: two letters (default us)."""
+        try:
+            account = apify_from_settings(load_settings(service.cfg.home).get)
+        except ApifyError as exc:
+            raise ToolError(str(exc)) from None
+        where = Where(avito_city=avito_city or "all", rabota_region=rabota_region_id, abroad=abroad_location,
+                      indeed_country=(indeed_country or "us").lower(), hh_area=area_id)
+        return await explained(snapshot(service.client, text, area_id, trudvsem_region, boards=boards or (),
+                                        apify=account, where=where, limit=apify_limit))
 
     @server.tool(annotations=READ)
     async def recruiter_verify_companies(resume_id: str | None = None, jobs: list[dict] | None = None) -> dict:

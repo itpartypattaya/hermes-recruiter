@@ -7,7 +7,9 @@ offer, not a wage: the result says so. Nothing personal is read: «Работа 
 and they are dropped here.
 
 hh: GET /vacancies (the public search, with the user's token like any hh call); «Работа России»: the open API of
-opendata.trudvsem.ru (no key). Both are read a few pages at most.
+opendata.trudvsem.ru (no key). Both are read a few pages at most. Other boards — Авито, rabota.ru, LinkedIn and
+Indeed abroad — only when asked, through the user's Apify account (recruiter.market.apify); hh through Apify only when
+the user has no working hh sign-in. Pay abroad is a row of its own per currency, monthly (a year's sum / 12).
 """
 from __future__ import annotations
 
@@ -30,6 +32,10 @@ CLAIM = ("Вилки — из объявлений о вакансиях, а н�
 
 class MarketError(RuntimeError):
     """A source could not be read; the text says which and why."""
+
+
+class NoHHAccess(MarketError):
+    """hh refused for want of a working sign-in (not a network failure or a limit)."""
 
 
 def _rub(value) -> int | None:
@@ -101,40 +107,61 @@ def summarise(items: list[dict]) -> dict:
 
 
 def parts_of(source: str, items: list[dict]) -> dict[str, dict]:
-    """hh marks a sum «до вычета» or «на руки»: they are different money and never one median. A listing
-    without a sum, or without the mark, goes to the row of the source as it is."""
-    if source != "hh":
-        return {source: summarise(items)}
-    out = {}
-    for key, flag in (("hh_net", False), ("hh_gross", True)):
-        group = [i for i in items if i["gross"] is flag]
+    """A sum marked «до вычета» or «на руки» (hh, Авито) is different money: never one median with the other. Pay in
+    another currency (boards abroad) is a row of its own per currency. A listing without a sum, or without the mark,
+    goes to the row of the source as it is."""
+    out, rest = {}, []
+    roubles = [i for i in items if i.get("currency", "RUB") == "RUB"]
+    for key, flag in ((f"{source}_net", False), (f"{source}_gross", True)):
+        group = [i for i in roubles if i["gross"] is flag]
         if group:
             out[key] = summarise(group)
-    rest = [i for i in items if i["gross"] is None]
-    if rest or not out:
-        out["hh"] = summarise(rest)
+    rest = [i for i in roubles if i["gross"] is None]
+    foreign = sorted({i["currency"] for i in items if i.get("currency", "RUB") != "RUB"})
+    if rest or not (out or foreign):
+        out[source] = summarise(rest)
+    for currency in foreign:
+        out[f"{source} {currency}"] = {**summarise([i for i in items if i.get("currency") == currency]),
+                                       "currency": currency}
     return out
 
 
-def _money(value: int) -> str:
-    return f"{value:,}".replace(",", " ") + " ₽"
+def _money(value: int, currency: str = "RUB") -> str:
+    sign = {"RUB": " ₽", "$": " $", "EUR": " €", "GBP": " £"}.get(currency, f" {currency}")
+    return f"{value:,}".replace(",", " ") + sign
 
 
 NAMES = {"hh": "hh.ru (без суммы или без отметки)", "hh_net": "hh.ru, на руки", "hh_gross": "hh.ru, до вычета",
          "trudvsem": "«Работа России» (отметки нет)"}
+BOARD_NAMES = {"avito": "Авито Работа", "rabota": "rabota.ru", "linkedin": "LinkedIn", "indeed": "Indeed",
+               "apify_hh": "hh.ru через Apify"}
+
+
+def label(key: str) -> str:
+    """The row's name: hh and «Работа России» as before; a board read through Apify with its kind of pay."""
+    if key in NAMES:
+        return NAMES[key]
+    board, _, currency = key.partition(" ")
+    for suffix, kind in (("_net", ", на руки"), ("_gross", ", до вычета")):
+        if board.endswith(suffix) and board[:-len(suffix)] in BOARD_NAMES:
+            return BOARD_NAMES[board[:-len(suffix)]] + kind
+    name = BOARD_NAMES.get(board, board)
+    return f"{name}, {currency} в месяц" if currency else f"{name} (без суммы или без отметки)"
 
 
 def table(text: str, parts: dict[str, dict]) -> str:
     """Markdown: one row per source and kind of pay, the lower and upper bounds as median (Q1–Q3)."""
-    def cell(q: dict | None) -> str:
+    def cell(q: dict | None, currency: str) -> str:
         if not q:
             return "—"
-        spread = f" ({_money(q['q1'])} – {_money(q['q3'])})" if "q1" in q else ""
-        return f"{_money(q['median'])}{spread}, n={q['n']}"
+        spread = f" ({_money(q['q1'], currency)} – {_money(q['q3'], currency)})" if "q1" in q else ""
+        return f"{_money(q['median'], currency)}{spread}, n={q['n']}"
     lines = [f"# Рынок: {text}", "", "| Источник | Объявлений | С суммой | «От», медиана (Q1–Q3) | «До», медиана (Q1–Q3) |",
              "|---|---|---|---|---|"]
     for key, s in parts.items():
-        lines.append(f"| {NAMES.get(key, key)} | {s['listings']} | {s['with_pay']} | {cell(s['from'])} | {cell(s['to'])} |")
+        currency = s.get("currency", "RUB")
+        lines.append(f"| {label(key)} | {s['listings']} | {s['with_pay']} | {cell(s['from'], currency)} | "
+                     f"{cell(s['to'], currency)} |")
     lines += ["", CLAIM]
     return "\n".join(lines) + "\n"
 
@@ -147,7 +174,9 @@ async def hh_listings(client, text: str, area: str | None = None, pages: int = H
             params["area"] = area
         try:
             data = await client.search_vacancies(params)
-        except (hh.HHError, hh.HHAuthError) as exc:
+        except hh.HHAuthError as exc:
+            raise NoHHAccess(f"hh.ru: {exc}") from None
+        except hh.HHError as exc:
             raise MarketError(f"hh.ru: {exc}") from None
         if not isinstance(data.get("items"), list):
             raise MarketError("hh.ru answered without a list of vacancies")
@@ -193,21 +222,68 @@ async def _fetch(url: str) -> dict:
 
 
 async def snapshot(client, text: str, area: str | None = None, region: str | None = None,
-                   sources: tuple[str, ...] = ("hh", "trudvsem"), fetch=None) -> dict:
+                   sources: tuple[str, ...] = ("hh", "trudvsem"), fetch=None, boards=(), apify=None, where=None,
+                   limit: int | None = None) -> dict:
+    """boards: other boards to read through Apify (recruiter.market.apify.BOARDS), with the user's account `apify`
+    (None: no APIFY_TOKEN), at `where`, up to `limit` listings each. hh through Apify runs only when the hh source
+    here failed for want of a working sign-in."""
+    from recruiter.market import apify as A
     text = " ".join(str(text or "").split())[:200]
     if not text:
         raise MarketError("name the role to look for, like «менеджер по продажам стройматериалов»")
-    parts, examples, failed = {}, [], []
+    try:
+        boards = A.check_boards(boards)
+        where = A.check_where(where or A.Where(hh_area=area))
+    except A.ApifyError as exc:
+        raise MarketError(str(exc)) from None
+    if limit is not None and not (isinstance(limit, int) and 1 <= limit <= A.MAX_LIMIT):
+        raise MarketError(f"apify_limit is a number of listings per board, 1 to {A.MAX_LIMIT}")
+    parts, examples, failed, runs, warnings = {}, [], [], [], []
+    share = EXAMPLES // max(len(sources) + len(boards), 1)
+    hh_access = None                 # True: hh answered with the sign-in; False: no working sign-in; None: unknown
     for name in sources:
         try:
             listings = (await hh_listings(client, text, area) if name == "hh"
                         else await trudvsem_listings(text, region, fetch=fetch))
+        except NoHHAccess as exc:
+            hh_access = False
+            failed.append(str(exc))
+            continue
         except MarketError as exc:
             failed.append(str(exc))
             continue
+        hh_access = True if name == "hh" else hh_access
         parts.update(parts_of(name, listings))
-        examples += [i for i in listings if i["from"] or i["to"]][:EXAMPLES // max(len(sources), 1)]
+        examples += [i for i in listings if i["from"] or i["to"]][:share]
+    for board in boards:
+        actor = A.ACTORS[board]
+        if board == "hh" and hh_access is not False:
+            failed.append("hh.ru through Apify did not run: " + (
+                "the hh search answered with the user's sign-in (hh's terms, п. 6.1.38, forbid collecting from the site)"
+                if hh_access else "it is only for a user with no hh sign-in, and hh failed for another reason"))
+            continue
+        if apify is None:
+            failed.append(f"{actor.name}: no APIFY_TOKEN — the setup is in docs/setup/apify.md")
+            continue
+        try:
+            got = await apify.run(actor, text, where, limit or A.DEFAULT_LIMIT)
+        except A.ApifyError as exc:
+            failed.append(f"Apify, {actor.name}: {exc}")
+            continue
+        parts.update(parts_of("apify_hh" if board == "hh" else board, got["listings"]))
+        runs.append(got["run"])
+        examples += [i for i in got["listings"] if i["from"] or i["to"]][:share]
+        if board == "hh":
+            warnings.append(A.HH_TERMS)
     if not parts:
         raise MarketError("; ".join(failed) or "no source was read")
-    return {"text": text, "sources": parts, "failed": failed, "examples": examples, "table": table(text, parts),
-            "next": "Show the human the table as it is; the ranges are from listings, not wages."}
+    out = {"text": text, "sources": parts, "failed": failed, "examples": examples, "table": table(text, parts),
+           "next": "Show the human the table as it is; the ranges are from listings, not wages."}
+    if runs:
+        out["apify"] = runs
+        out["next"] += (" Apify runs were paid from the user's Apify credit: tell them the estimate of each run "
+                        "(store prices; the exact charge is in console.apify.com → Billing).")
+    if warnings:
+        out["warnings"] = warnings
+        out["next"] += " Show the warnings to the human as they are."
+    return out

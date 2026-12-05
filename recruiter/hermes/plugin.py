@@ -37,6 +37,8 @@ from recruiter.core.locking import LockTimeout
 from recruiter.core.scorecard import CardError
 from recruiter.core.state import NewerSchema, State
 from recruiter.cv.brand import BrandError
+from recruiter.market.apify import ApifyError, Where
+from recruiter.market.apify import from_settings as apify_from_settings
 from recruiter.market.snapshot import MarketError, snapshot
 from recruiter.verify.companies import VerifyError, verify
 from recruiter.verify.references import ReferenceError_, References
@@ -69,7 +71,7 @@ class ModelError(RuntimeError):
 # Refusals the model must read to act on; their text is safe by construction (no tokens, only hh codes).
 EXPLAINED = (ConfirmError, Refused, hh.HHError, hh.HHAuthError, hh.NoChatError, hh.StageActionError, hh.UnsafeId,
              hh.UnsafeURL, hh.VacancyWritesDisabled, LockTimeout, NewerSchema, SignInUnavailable, NotRouted,
-             CardError, ModelError, CvError, ReleaseBlocked, BrandError, MarketError, VerifyError,
+             CardError, ModelError, CvError, ReleaseBlocked, BrandError, MarketError, ApifyError, VerifyError,
              ReferenceError_)
 ASSESS = {s["name"] for s in schemas.ASSESS}
 MODEL_HINT = (f"pick another model for the auxiliary task {AUX_TASK} (`hermes model` → auxiliary models, or "
@@ -448,9 +450,16 @@ class Shell:
             if name == "recruiter_verify_companies" or name.startswith("recruiter_reference"):
                 return await self.references(name, args, state)
             if name == "recruiter_market":
-                return await snapshot(self.service("-", state).client, str(args.get("text") or ""),
-                                      str(args["area_id"]) if args.get("area_id") else None,
-                                      str(args["trudvsem_region"]) if args.get("trudvsem_region") else None)
+                area = str(args["area_id"]) if args.get("area_id") else None
+                limit, region = args.get("apify_limit"), args.get("rabota_region_id")
+                where = Where(avito_city=str(args.get("avito_city") or "all"),
+                              rabota_region=int(region) if region not in (None, "") else None,
+                              abroad=str(args["abroad_location"]) if args.get("abroad_location") else None,
+                              indeed_country=str(args.get("indeed_country") or "us").lower(), hh_area=area)
+                return await snapshot(self.service("-", state).client, str(args.get("text") or ""), area,
+                                      str(args["trudvsem_region"]) if args.get("trudvsem_region") else None,
+                                      boards=args.get("boards") or (), apify=apify_from_settings(self.secret),
+                                      where=where, limit=int(limit) if limit not in (None, "") else None)
             a = Assessments(self.service("-", state).client, state, clock=self.clock)
             vacancy = str(args.get("vacancy_id") or "")
             if name == "recruiter_card":
@@ -674,6 +683,13 @@ class Shell:
             add(warn, f"{known} refresh_margin_seconds: он продлевает вход за две минуты до истечения токена, hh такое "
                       "продление отклоняет, и вход в hh может слетать примерно раз в 14 дней — тогда снова "
                       f"`{SIGN_IN}`. Исправление в Hermes: {MARGIN_PR}")
+
+        try:
+            if apify_from_settings(self.secret) is not None:
+                add(ok, "Apify: APIFY_TOKEN в профиле задан — рынок с Авито, rabota.ru, LinkedIn и Indeed по запросу, "
+                        "с потолком $ на прогон; токен проверяется при первом прогоне")
+        except ApifyError as exc:
+            add(warn, f"Apify: {exc}")
 
         add(ok, "эта сессия может пользоваться тулами рекрутера")   # the gate let this doctor run
         if self.refused_here(writing=True):
