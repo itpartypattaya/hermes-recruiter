@@ -427,15 +427,18 @@ class HHClient:
         negotiation = await self.negotiation(negotiation_id)
         current = (negotiation.get("employer_state") or {}).get("id")
         target = next((((a.get("resulting_employer_state") or {}).get("id")) for a in negotiation.get("actions") or []
-                       if isinstance(a, dict) and a.get("id") == action_id), None) or action_id
-        if current == (expected_target or target):
+                       if isinstance(a, dict) and a.get("id") == action_id), None)
+        goal = expected_target or target         # never the action's own id: an action id is no stage
+        if not goal:
+            raise StageActionError("hh does not say which stage this action leads to; nothing was changed.")
+        if current == goal:
             return {"already": True}
         if expected_state and current != expected_state:
             raise StageActionError(f"The response moved to another stage ({current}) since the draft; nothing was "
                                    "changed. Make a new draft.")
-        if expected_target and target != expected_target:
-            raise StageActionError(f"hh now leads this action to another stage than the draft showed ({target}); "
-                                   "nothing was changed. Make a new draft.")
+        if target != goal:
+            raise StageActionError(f"hh now leads this action to another stage than the draft showed "
+                                   f"({target or 'none named'}); nothing was changed. Make a new draft.")
         await self.run_action(find_action(negotiation, action_id))
         return {"already": False}
 

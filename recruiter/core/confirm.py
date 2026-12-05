@@ -108,7 +108,9 @@ class Gate:
         employer, manager — the hh accounts signed in now; None: the caller compares them itself."""
         row = self.state.get_draft(str(draft_id))
         if row is None:
-            raise ConfirmError("unknown", "No such draft. Create a draft first and show it to the human.")
+            raise ConfirmError("unknown", f"No such draft. It was never made here, or it was done and deleted after "
+                                          f"{KEEP_SECONDS // 86400} days: check the response in hh before making a new "
+                                          "draft, then show the new one to the human.")
         if row["session"] != self.session:
             raise ConfirmError("other_session", "This draft was created in another session and cannot be "
                                                 "confirmed here. Create a new draft in this session.")

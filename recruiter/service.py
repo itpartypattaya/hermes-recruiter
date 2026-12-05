@@ -448,14 +448,18 @@ class RecruiterService:
     async def stage_draft(self, negotiation_id: str, action: str) -> dict:
         item = await self.client.negotiation(str(negotiation_id))
         found = hh.find_action(item, action)
+        to_state = found.get("resulting_employer_state") if isinstance(found.get("resulting_employer_state"), dict) else {}
+        if not to_state.get("id"):
+            raise hh.StageActionError(f"hh does not say which stage the action {action!r} leads to, so there is nothing "
+                                      "true to show the person; no draft was made.")
         draft = self.gate.draft(STAGE, {"negotiation_id": str(negotiation_id), "action": action},
                                 {"candidate": person(item.get("resume")),
                                  "vacancy": (item.get("vacancy") or {}).get("name"),
                                  "from_state_id": (item.get("employer_state") or {}).get("id"),
                                  "from_state": (item.get("employer_state") or {}).get("name"),
-                                 "to_state": (found.get("resulting_employer_state") or {}).get("name"),
+                                 "to_state": to_state.get("name"),
                                  # the stage the human approves moving to: checked against hh again at the confirmation
-                                 "to_state_id": (found.get("resulting_employer_state") or {}).get("id") or action},
+                                 "to_state_id": to_state["id"]},
                                 *await self.client.current_account())
         return {"draft_id": draft.id, "negotiation_id": str(negotiation_id), "action": action,
                 "action_name": found.get("name"), "candidate": person(item.get("resume")),

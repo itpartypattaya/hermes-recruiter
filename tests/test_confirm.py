@@ -276,6 +276,29 @@ class StageConfirmation(Base):
             run(self.svc.stage_confirm(d.id, "4000000001", "discard_by_employer"))
         self.assertEqual(self.hh.writes, [])
 
+    def test_an_action_hh_names_no_stage_for_cannot_be_drafted(self):
+        """Codex 06.12, finding 5: without hh's resulting stage there is nothing true to show the person — the id of
+        the action is no stage."""
+        self.lead("discard_by_employer", {})
+        with self.assertRaisesRegex(C.StageActionError, "does not say which stage"):
+            run(self.svc.stage_draft("4000000001", "discard_by_employer"))
+
+    def test_an_action_that_lost_its_stage_by_the_confirmation_changes_nothing(self):
+        d = run(self.svc.stage_draft("4000000001", "discard_by_employer"))
+        self.lead("discard_by_employer", {})
+        with self.assertRaises(C.StageActionError):
+            run(self.svc.stage_confirm(d["draft_id"], "4000000001", "discard_by_employer"))
+        self.assertEqual(self.hh.writes, [])
+
+    def test_a_draft_that_is_not_found_may_have_been_done_and_deleted(self):
+        """Codex 06.12, finding 6: a draft done and deleted after 30 days answers like one never made — the refusal
+        must not send the person straight to a new draft (a new key, a second message)."""
+        with self.assertRaises(ConfirmError) as cm:
+            run(self.svc.stage_confirm("00000000-0000-4000-8000-000000000001", "4000000001", "consider"))
+        self.assertEqual(cm.exception.reason, "unknown")
+        self.assertIn("deleted after 30 days", str(cm.exception))
+        self.assertIn("check", str(cm.exception))
+
     def test_hh_limit_on_stage_change_is_reported_and_draft_kept(self):
         d = run(self.svc.stage_draft("4000000001", "consider"))
         self.hh.fail_next[("PUT", r"/negotiations/consider/\d+")] = error("in_a_row_limit")
