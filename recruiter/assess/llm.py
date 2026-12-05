@@ -34,11 +34,14 @@ def check_base_url(base_url: str) -> str:
 
 
 class ChatModel:
-    """`async with ChatModel(...) as generate: text = await generate(messages)` — temperature 0."""
+    """`async with ChatModel(...) as generate: text = await generate(messages)` — temperature 0. A reasoning effort,
+    when named, goes with every request: OpenAI's reasoning models take temperature 0 only with reasoning `none`."""
 
-    def __init__(self, base_url: str, model: str, api_key: str, timeout: float = TIMEOUT_S, session_factory=None):
+    def __init__(self, base_url: str, model: str, api_key: str, timeout: float = TIMEOUT_S, session_factory=None,
+                 reasoning_effort: str | None = None):
         self.url = check_base_url(base_url) + "/chat/completions"
         self.model, self.api_key, self.timeout = model, api_key, timeout
+        self.reasoning_effort = reasoning_effort
         self._factory = session_factory
         self._session = None
 
@@ -57,6 +60,8 @@ class ChatModel:
         """The reply text. Errors name the status and the provider's error code only: an error body may echo the
         request — the resume — or the key. A redirect is an error too: the request is not sent on to another address."""
         body = {"model": self.model, "messages": messages, "temperature": 0}
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
         try:
             async with self._session.post(self.url, json=body, headers=headers, allow_redirects=False) as resp:

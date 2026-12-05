@@ -1,10 +1,11 @@
 """`recruiter etalon sample | run | report` — the etalon run (recruiter.assess.etalon says what is measured and why).
 
-    sample --vacancy ID --model NAME --base-url URL [--per-class 40] [--seed 1] [--cut-score 50]
-           [--invited a,b,...] [--rejected c,...] [--history] [--dir DIR]
+    sample --vacancy ID --model NAME --base-url URL [--reasoning-effort LEVEL] [--per-class 40] [--seed 1]
+           [--cut-score 50] [--invited a,b,...] [--rejected c,...] [--history] [--dir DIR]
         reads the vacancy's funnel from hh and fixes, before the model answers anything, the sample (response →
         resume → class), the criteria card, the model and the rules in DIR/manifest.json (default
-        RECRUITER_HOME/etalon/<vacancy>). Nothing is sent to the model. --history reads hh's history of every
+        RECRUITER_HOME/etalon/<vacancy>). Nothing is sent to the model. --reasoning-effort is fixed with the model
+        and sent with every request (OpenAI's reasoning models take the run's temperature 0 only with `none`). --history reads hh's history of every
         rejected response of the funnel, before sampling, and counts one first moved to an invited stage as
         invited (one hh request per rejected response; hh gives the history only with paid API access and keeps
         the last 10 changes of a response).
@@ -136,7 +137,8 @@ async def _read(client: hh.HHClient, vacancy: str, collection: str) -> tuple[lis
 
 async def sample(a: Assessments, home: Path, vacancy: str, model: str, base_url: str, *, folder: Path | None = None,
                  per_class: int = E.PER_CLASS, seed: int = E.SEED, cut_score: int = E.CUT_SCORE,
-                 invited: str | None = None, rejected: str | None = None, history: bool = False) -> dict:
+                 invited: str | None = None, rejected: str | None = None, history: bool = False,
+                 reasoning_effort: str | None = None) -> dict:
     vacancy = hh.seg(vacancy)
     try:
         base_url = check_base_url(base_url)
@@ -210,7 +212,8 @@ async def sample(a: Assessments, home: Path, vacancy: str, model: str, base_url:
     manifest = {"format": E.FORMAT, "run": uuid.uuid4().hex, "created_at": now, "employer": employer,
                 "vacancy": vacancy,
                 "card": {"version": stored.version, "digest": stored.card.digest},
-                "model": {"name": model.strip(), "base_url": base_url, "host": urlsplit(base_url).hostname},
+                "model": {"name": model.strip(), "base_url": base_url, "host": urlsplit(base_url).hostname,
+                          "reasoning_effort": (reasoning_effort or "").strip() or None},
                 "classes": classes, "per_class": per_class, "seed": seed, "cut_score": cut_score,
                 "grid": list(E.GRID), "thresholds": dict(E.THRESHOLDS),
                 "population": {"invited": len(pool["invited"]), "rejected": len(pool["rejected"]),
@@ -315,7 +318,8 @@ def report(folder: Path) -> tuple[str, dict]:
     text = E.report(m, outcome)
     summary = {k: m[k] for k in ("vacancy", "card", "classes", "per_class", "seed", "cut_score", "grid",
                                  "thresholds", "population", "history", "relabeled")}
-    summary["model"] = {"name": m["model"]["name"], "host": m["model"]["host"]}
+    summary["model"] = {"name": m["model"]["name"], "host": m["model"]["host"],
+                        "reasoning_effort": m["model"].get("reasoning_effort")}
     write_private(folder / "report.md", text)
     write_private(folder / "report.json", json.dumps({**summary, **outcome}, ensure_ascii=False, indent=1))
     return text, outcome
@@ -330,6 +334,7 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument("--vacancy", required=True)
     s.add_argument("--model", required=True)
     s.add_argument("--base-url", required=True)
+    s.add_argument("--reasoning-effort")
     s.add_argument("--per-class", type=int, default=E.PER_CLASS)
     s.add_argument("--seed", type=int, default=E.SEED)
     s.add_argument("--cut-score", type=int, default=E.CUT_SCORE)
@@ -360,11 +365,13 @@ async def _main(args, service, settings: dict) -> int:
     if args.step == "sample":
         m = await sample(a, home, args.vacancy, args.model, args.base_url, folder=Path(args.dir) if args.dir else None,
                          per_class=args.per_class, seed=args.seed, cut_score=args.cut_score, invited=args.invited,
-                         rejected=args.rejected, history=args.history)
+                         rejected=args.rejected, history=args.history, reasoning_effort=args.reasoning_effort)
         counts = {label: sum(1 for i in m["sample"] if i["label"] == label) for label in E.LABELS}
         print(f"✅ Sample fixed: {counts['invited']} invited, {counts['rejected']} rejected "
               f"(of {m['population']['invited']} and {m['population']['rejected']} in the funnel); card version "
-              f"{m['card']['version']}, model {m['model']['name']} at {m['model']['host']}, cut score "
+              f"{m['card']['version']}, model {m['model']['name']} at {m['model']['host']}"
+              + (f" (reasoning {m['model']['reasoning_effort']})" if m["model"]["reasoning_effort"] else "")
+              + f", cut score "
               f"{m['cut_score']}. Nothing was sent to the model. Next: recruiter etalon run "
               + (f'--dir "{args.dir}"' if args.dir else f"--vacancy {m['vacancy']}")
               + (f" (the resumes go to {m['model']['host']})" if m["sample"] else ""))
@@ -378,7 +385,8 @@ async def _main(args, service, settings: dict) -> int:
     if not key:
         raise E.EtalonError(f"no model key: put it into the environment or RECRUITER_HOME/.env as "
                             f"{args.api_key_env}")
-    res = await run(a, folder, lambda model: ChatModel(model["base_url"], model["name"], key),
+    res = await run(a, folder, lambda model: ChatModel(model["base_url"], model["name"], key,
+                                                        reasoning_effort=model.get("reasoning_effort")),
                     progress=lambda n, total: print(f"  {n}/{total}", flush=True))
     print(f"scored {res['scored']}, not scored {res['failed']}, waiting {res['left']}")
     if res["stopped"]:

@@ -23,6 +23,9 @@ Requirements (plan, section «Эталон для отбора» and the step «
 - A fit by resume gives the model the same text as a fit by response (only the task id differs).
 - Folders of samples fixed more than 180 days ago are deleted at the next sample.
 - The model client posts the fixed model with temperature 0 and never prints the key.
+- A sample can fix the model's reasoning effort with the model (OpenAI's reasoning models take temperature 0 only
+  with reasoning off, `none`): the manifest keeps it and every request of the run sends it; a sample without one
+  sends nothing extra.
 No network: fake hh (tests/_fakehh.py), a fake model, a fake HTTP session for the model client.
 """
 import asyncio
@@ -574,6 +577,17 @@ class Model(unittest.TestCase):
         self.assertEqual((body["model"], body["temperature"]), (MODEL, 0))
         self.assertEqual(headers["Authorization"], f"Bearer {self.KEY}")
         self.assertFalse(redirects)                     # a redirect must not carry the resume to another address
+        self.assertNotIn("reasoning_effort", body)
+
+    def test_a_named_reasoning_effort_goes_with_every_request(self):
+        http = FakeHttp(body={"choices": [{"message": {"content": "{\"ok\": true}"}}]})
+
+        async def go():
+            async with ChatModel(BASE, MODEL, self.KEY, session_factory=http, reasoning_effort="none") as model:
+                await model([{"role": "user", "content": "раз"}])
+                await model([{"role": "user", "content": "два"}])
+        asyncio.run(go())
+        self.assertEqual([(b["temperature"], b["reasoning_effort"]) for _, b, _, _ in http.posts], [(0, "none")] * 2)
 
     def test_a_redirect_is_an_error(self):
         http = FakeHttp(status=307, body="")
@@ -656,6 +670,41 @@ class CommandLine(Base):
         code, out, _ = self.cli("report", "--vacancy", VACANCY)
         self.assertEqual(code, 0)
         self.assertIn(E.VERDICTS["incomplete"], out)
+
+    def test_the_reasoning_effort_fixed_by_the_sample_is_what_the_run_asks_the_model_with(self):
+        code, _, _ = self.cli("sample", "--vacancy", VACANCY, "--model", MODEL, "--base-url", BASE,
+                              "--reasoning-effort", "none")
+        self.assertEqual(code, 0)
+        manifest = json.loads((CLI.default_dir(self.service.cfg.home, VACANCY) / "manifest.json")
+                              .read_text(encoding="utf-8"))
+        self.assertEqual(manifest["model"]["reasoning_effort"], "none")
+        os.environ["RECRUITER_ETALON_API_KEY"] = "sk-test"
+        made = []
+
+        def chat_model(base_url, name, key, **kw):
+            made.append((base_url, name, kw))
+            return self.model
+        with unittest.mock.patch.object(CLI, "ChatModel", chat_model):
+            code, out, _ = self.cli("run", "--vacancy", VACANCY)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(made, [(BASE, MODEL, {"reasoning_effort": "none"})])
+        self.assertGreater(self.model_calls, 0)
+        code, _, _ = self.cli("report", "--vacancy", VACANCY)
+        report = json.loads((CLI.default_dir(self.service.cfg.home, VACANCY) / "report.json").read_text(encoding="utf-8"))
+        self.assertEqual(report["model"]["reasoning_effort"], "none")
+
+    def test_a_sample_without_a_reasoning_effort_runs_as_before(self):
+        self.cli("sample", "--vacancy", VACANCY, "--model", MODEL, "--base-url", BASE)
+        os.environ["RECRUITER_ETALON_API_KEY"] = "sk-test"
+        made = []
+
+        def chat_model(base_url, name, key, **kw):
+            made.append(kw)
+            return self.model
+        with unittest.mock.patch.object(CLI, "ChatModel", chat_model):
+            code, _, _ = self.cli("run", "--vacancy", VACANCY)
+        self.assertEqual(code, 0)
+        self.assertIsNone(made[0].get("reasoning_effort"))
 
     def test_a_sample_in_its_own_folder_points_the_next_step_to_that_folder(self):
         folder = str(self.root / "mine")
