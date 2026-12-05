@@ -412,12 +412,24 @@ time.sleep(60)
 """
 
 
+def lock_holder_process(lock: Path) -> subprocess.Popen:
+    """A process that is itself the lock holder, so that killing it frees the lock.
+
+    In a Windows venv `sys.executable` is a redirector that runs the real interpreter as its own child: `kill()` and
+    `wait()` end the redirector, while the interpreter holding the lock is ended by the OS a moment later — the lock
+    was still taken right after `wait()` in 124 of 200 tries (0 of 200 with the real interpreter). multiprocessing
+    bypasses the redirector the same way: the base interpreter, told which venv it belongs to."""
+    exe, env = sys.executable, {**os.environ, "PYTHONIOENCODING": "utf-8"}
+    if os.name == "nt" and os.path.normcase(sys._base_executable) != os.path.normcase(sys.executable):
+        exe, env["__PYVENV_LAUNCHER__"] = sys._base_executable, sys.executable
+    return subprocess.Popen([exe, "-c", LOCK_HOLDER, str(lock)], stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+
+
 class BotHeldByAnotherProcess(Base):
     def test_while_another_process_holds_the_bot_this_one_is_read_only(self):
         lock = self.home / f"telegram-bot-{BOT_ID}.lock"
-        child = subprocess.Popen([sys.executable, "-c", LOCK_HOLDER, str(lock)], stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                 env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+        child = lock_holder_process(lock)
         self.addCleanup(child.stderr.close)
         self.addCleanup(child.stdout.close)
         self.addCleanup(child.wait)
