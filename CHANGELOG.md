@@ -121,6 +121,8 @@
 
 ### Housekeeping
 
+- The demo and the test data use a different made-up vacancy (a sales manager for restaurant software in
+  Novosibirsk); the old one looked too much like a real vacancy. The demo GIF and MP4 are rebuilt.
 - Drafts with a known outcome (never sent, declined, refused by hh, or done) are deleted 30 days after they were
   made — as long as the downloaded resumes are kept; a draft whose outcome is unknown, or that is stuck confirming, is
   kept whatever its age. A confirmation of a draft that is not found says it may have been done and deleted by
