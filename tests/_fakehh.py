@@ -69,6 +69,8 @@ class FakeHH:
         self.keep_published_drafts = True                 # what hh does with a published draft is not documented
         self.next_draft_id = 5000002
         self.next_vacancy_id = 9000301
+        self.areas = {"76": fixture("area_76.json")}      # GET /areas/{id}; another id is a bad argument
+        self.professional_roles = fixture("professional_roles.json")
         self.now = None                                   # () → epoch for created_at of a published vacancy
 
     # ── dispatch ──────────────────────────────────────────────────────────────
@@ -103,6 +105,12 @@ class FakeHH:
             return 200, copy.deepcopy(self.available)
         if path.startswith("/vacancies/drafts"):
             return self.vacancy_draft_route(method, path, body)
+        if method == "GET" and path == "/professional_roles":
+            return 200, copy.deepcopy(self.professional_roles)
+        if method == "GET" and path.startswith("/areas/"):
+            area = self.areas.get(path.removeprefix("/areas/"))
+            return (200, copy.deepcopy(area)) if area else (400, {"request_id": "req-400", "errors": [
+                {"type": "bad_argument", "value": "area_id"}]})
         if method == "GET" and path == "/negotiations":
             return 200, copy.deepcopy(self.collection_index)
         if method == "GET" and path == "/negotiations/response":
@@ -199,7 +207,10 @@ class FakeHH:
                 return 400, {"request_id": "req-400", "errors": [{"type": "bad_json_data"}]}
             draft_id = str(self.next_draft_id)
             self.next_draft_id += 1
-            saved = copy.deepcopy(self.vacancy_drafts["5000001"]) if "5000001" in self.vacancy_drafts else {}
+            if "vacancy_properties" in body:     # a publication type chosen: ready, as the spec's example
+                saved = copy.deepcopy(self.vacancy_drafts["5000001"]) if "5000001" in self.vacancy_drafts else {}
+            else:                                # none: as a live hh answered on 05.12 — not ready, nothing required
+                saved = fixture("vacancy_draft_5000090.json")
             saved["meta_info"] = dict(saved.get("meta_info") or {}, draft_id=draft_id, scheduled_at=None,
                                       auto_publication=None)
             return 201, self.save_draft(draft_id, saved, body)
@@ -233,8 +244,9 @@ class FakeHH:
             ignored.append("employer_service_id")
         draft.update(copy.deepcopy(fields))
         self.vacancy_drafts[draft_id] = draft
-        return {"id": draft_id, "name": draft.get("name"), "publication_ready": True, "ignored_fields": ignored,
-                "validation_errors": []}
+        return {"id": draft_id, "name": draft.get("name"),
+                "publication_ready": bool((draft.get("meta_info") or {}).get("publication_ready")),
+                "ignored_fields": ignored, "validation_errors": []}
 
     def publish(self, draft_id: str, draft: dict):
         meta = draft.get("meta_info") or {}

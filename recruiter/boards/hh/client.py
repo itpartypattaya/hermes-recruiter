@@ -359,6 +359,13 @@ class HHClient:
     async def dictionaries(self) -> dict:
         return await self._request_json("GET", "/dictionaries")
 
+    async def area(self, area_id: str) -> dict:
+        """A region of hh with its name; an id hh does not know is a 400 bad_argument."""
+        return await self._request_json("GET", f"/areas/{seg(area_id)}")
+
+    async def professional_roles(self) -> dict:
+        return await self._request_json("GET", "/professional_roles")
+
     async def download_resume_pdf(self, resume_id: str, out_dir: Path, keep_days: int = 30) -> Path:
         """Save the resume PDF as resume-<id>.pdf (no names in file names); files older than keep_days go."""
         resume = await self.resume(resume_id)

@@ -77,7 +77,22 @@ class VacancyService:
             blocked = P.untouchable(await self.client.vacancy_draft(hid), hid)
             if blocked:
                 raise Refused("Not changed: " + "; ".join(blocked) + ".")
-        preview = {"employer_name": account["employer_name"], "manager_name": account["manager_name"]}
+        try:                                     # the human checks names, not hh's numbers
+            area = str((await self.client.area(f["area_id"])).get("name") or "")
+        except hh.HHError as e:
+            if e.status not in (400, 404):
+                raise
+            area = ""
+        roles = {str(r.get("id")): str(r.get("name") or "")
+                 for c in (await self.client.professional_roles()).get("categories") or [] if isinstance(c, dict)
+                 for r in c.get("roles") or [] if isinstance(r, dict)}
+        unknown = ([f"hh knows no region {f['area_id']}"] if not area else []) + \
+                  ([f"hh knows no professional role {f['professional_role_id']}"]
+                   if not roles.get(str(f["professional_role_id"])) else [])
+        if unknown:
+            raise Refused("The vacancy is not saved: " + "; ".join(unknown) + ".")
+        preview = {"employer_name": account["employer_name"], "manager_name": account["manager_name"],
+                   "area": area, "role": roles[str(f["professional_role_id"])]}
         if package:
             found = P.find_package(await self.client.available_publications(f["area_id"], f["professional_role_id"]),
                                    package)

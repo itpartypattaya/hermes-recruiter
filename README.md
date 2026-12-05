@@ -88,7 +88,8 @@ access.
 
 The model writes the text from your brief and checks it with `hh_vacancy_check` (no network). With
 `RECRUITER_HH_VACANCY_WRITES=1` it can save it as a draft in your hh account — you approve the account, the fields
-and the whole description — and then publish that draft. Publishing is paid, so its preview shows what hh says now:
+(the region and the role by their hh names; an id hh does not know is refused) and the whole description — and then
+publish that draft. Publishing is paid, so its preview shows what hh says now:
 the publication type, how many publications of that type are left and how many the chosen package holds, how many
 hh says it will spend, the duplicates hh found, and who the vacancy will belong to. hh's API has no prices, so none
 are shown. A draft without a chosen package (hh would pick one itself), with a schedule or an automatic publication,

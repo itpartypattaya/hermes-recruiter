@@ -8,7 +8,8 @@
   tax mark — hh requires it — and hh's limits of key skills), `hh_vacancy_publications` (the publication types and
   packages of the employer for a region and role, with what is left; hh's API has no prices).
 - `hh_vacancy_save_draft` → `hh_vacancy_save_confirm` (MCP): a checked vacancy saved as a new draft in the hh account
-  (POST) or into the same hh draft (PUT), after the human approved the account, the fields and the whole
+  (POST) or into the same hh draft (PUT), after the human approved the account, the fields (the region and the role
+  by their hh names, from `/areas/{id}` and `/professional_roles`; an id hh does not know is refused) and the whole
   description. A package (`employer_service_id`) only if hh lists it as usable for the vacancy's region and role, and
   always with the properties of its publication type (hh ignores it otherwise; if it did, the answer says so). A draft
   with a scheduled or an automatic publication is not changed; a lost answer to a new draft is not repeated.
@@ -32,8 +33,13 @@
   it goes only while the attempt it was shown is still the last one. Published and unknown rows are never cleaned
   away. The journal covers one data folder: the MCP server and the Hermes plugin (often on other machines) keep
   their own, and between them only hh's own answers — the duplicates in the preview — warn of a publication.
-- Vacancy writes stay off unless `RECRUITER_HH_VACANCY_WRITES=1` (MCP settings or the Hermes profile): never tried on
-  a live account yet. The old direct `POST /vacancies` of the client is gone: a vacancy is published only from a draft.
+- Vacancy writes stay off unless `RECRUITER_HH_VACANCY_WRITES=1` (MCP settings or the Hermes profile). A draft was
+  saved and deleted on a live employer account; a publication was not tried (the account had no package). The old
+  direct `POST /vacancies` of the client is gone: a vacancy is published only from a draft.
+- From that live draft: a complete draft without a publication type is «not ready» on hh with nothing required, so
+  the refusal names the missing package and no longer sends the human to fill in the draft (hh's «not ready» stays
+  when a package is chosen, with its errors or how much is filled in). A fixture of such a draft in hh's real shape;
+  the fake hh makes a new draft without a package in that shape.
 - Hermes offers the check and the publication, not the saving: its preview holds the whole description and never fits
   Hermes's approval screen.
 - The skill `recruiter-vacancy`: brief → text → check → package → draft on hh → publication, and what to do when the

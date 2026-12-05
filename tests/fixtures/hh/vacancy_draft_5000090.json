@@ -1,0 +1,102 @@
+{
+  "publication_period": null,
+  "areas": [
+    {
+      "id": "76",
+      "name": "Ростов-на-Дону"
+    }
+  ],
+  "name": "Менеджер по продажам складских услуг",
+  "assigned_manager": null,
+  "accept_incomplete_resumes": false,
+  "age_restriction": null,
+  "auto_response": {
+    "accept_auto_response": false
+  },
+  "allow_messages": true,
+  "address": null,
+  "custom_employer_name": null,
+  "billing_type": null,
+  "code": null,
+  "contacts": null,
+  "description": "<p>Ищем менеджера по продажам услуг ответственного хранения. Задачи: поиск клиентов среди торговых компаний, расчёт стоимости хранения и обработки грузов, договоры и ведение сделок в CRM.</p><p>Условия: оформление по ТК, график 5/2, оклад и процент от сделок.</p>",
+  "inclusiveness_description": null,
+  "inclusiveness_types": [],
+  "driver_license_types": [],
+  "employer": {
+    "id": "900001",
+    "name": "ООО «Пример Логистик»",
+    "url": "https://api.hh.ru/employers/900001",
+    "alternate_url": "https://hh.ru/employer/900001",
+    "logo_urls": {
+      "90": "https://img.hh.ru/employer-logo/900001-90.png",
+      "240": "https://img.hh.ru/employer-logo/900001-240.png",
+      "original": "https://img.hh.ru/employer-logo-original/900001.png"
+    }
+  },
+  "manager": {
+    "id": "800001"
+  },
+  "key_skills": [],
+  "languages": [],
+  "response_letter_required": false,
+  "response_notifications": true,
+  "response_url": null,
+  "salary_range": {
+    "from": 60000,
+    "to": 80000,
+    "currency": "RUR",
+    "gross": false,
+    "mode": {
+      "id": "MONTH",
+      "name": "За месяц"
+    },
+    "frequency": null
+  },
+  "professional_roles": [
+    {
+      "id": "70",
+      "name": "Менеджер по продажам, менеджер по работе с клиентами"
+    }
+  ],
+  "has_test": false,
+  "experience": {
+    "id": "noExperience",
+    "name": "Нет опыта"
+  },
+  "type": null,
+  "with_zp": false,
+  "employment_form": {
+    "id": "FULL",
+    "name": "Полная"
+  },
+  "accept_labor_contract": false,
+  "civil_law_contracts": [],
+  "internship": false,
+  "night_shifts": false,
+  "fly_in_fly_out_duration": [],
+  "work_format": [],
+  "working_hours": [
+    {
+      "id": "HOURS_8",
+      "name": "8 часов"
+    }
+  ],
+  "work_schedule_by_days": [
+    {
+      "id": "FIVE_ON_TWO_OFF",
+      "name": "5/2"
+    }
+  ],
+  "meta_info": {
+    "draft_id": "5000090",
+    "last_change_time": "2027-01-15T10:00:00+0300",
+    "publication_ready": false,
+    "completed_fields_percentage": 100,
+    "required_publications": [],
+    "insufficient_publications": [],
+    "insufficient_quotas": [],
+    "auto_publication": null,
+    "scheduled_at": null
+  }
+}

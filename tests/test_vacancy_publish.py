@@ -4,7 +4,9 @@ Requirements (plan v0.4, design agreed with Codex on 05.12):
 - A vacancy is checked without the network first (recruiter.vacancy.check); one with problems is refused before
   hh is asked, with the problems named.
 - Saving a draft in the hh account is a write: draft → the human's approval → one POST (new) or PUT (the same hh
-  draft). The approval shows the account, the fields and the whole description, and says candidates do not see it.
+  draft). The approval shows the account, the fields and the whole description, and says candidates do not see it;
+  the region and the role by hh's names (a human cannot check hh's numbers), an id hh does not know refused before
+  anyone is asked.
   A package (employer_service_id) is saved only together with the publication type it belongs to, and only if hh
   lists it as valid for the vacancy's region and role; if hh ignored it, the answer says so. A draft with a schedule
   or an automatic publication is not touched. A lost answer to a new draft is not repeated (it would be a second
@@ -14,7 +16,8 @@ Requirements (plan v0.4, design agreed with Codex on 05.12):
   the duplicates hh found. No price: hh's API has none. Nothing is published without that approval.
 - A draft that is not ready, short of publications, without a chosen package (hh would pick one itself), with a
   package not valid here or holding fewer publications than hh says it needs, with a schedule or an automatic
-  publication is refused before anyone is asked. The model gets the description and the salary to show the human:
+  publication is refused before anyone is asked. A complete draft without a package is «not ready» on a live hh
+  too: the refusal then names the package, not the fields. The model gets the description and the salary to show the human:
   the approval screen has room only for the salary.
 - After the approval the draft, the quota and the duplicates are read again; if anything differs from what the
   human saw, nothing is published.
@@ -50,7 +53,7 @@ from recruiter.core.confirm import ConfirmError
 from recruiter.core.state import State
 from recruiter.hermes import display
 from recruiter.service import RecruiterService, Refused
-from tests._fakehh import FakeHH, FakeSession, install
+from tests._fakehh import FakeHH, FakeSession, fixture, install
 
 SETTINGS = {"HH_CLIENT_ID": "cid", "HH_CLIENT_SECRET": "csecret", "HH_USER_AGENT": "test-agent/1.0 (dev@example.com)",
             "RECRUITER_HH_VACANCY_WRITES": "1"}
@@ -184,11 +187,36 @@ class SaveDraft(Base):
         self.assertEqual(self.hh.writes, [])
         preview = d["preview"]
         for part in ("кандидаты его не видят", "ООО «Пример Логистик»", "Тестова Вера", "Новый черновик",
-                     f"«{FIELDS['name']}»", "регион 76", "профроль 70",
+                     f"«{FIELDS['name']}»", "Ростов-на-Дону", "Менеджер по продажам, менеджер по работе с клиентами",
                      "Зарплата: 90 000–140 000 RUR за месяц, до вычета", "Активные продажи, Работа с CRM"):
             self.assertIn(part, preview)
+        self.assertNotIn("регион 76", preview)          # the human checks names, not hh's numbers
         for paragraph in DESCRIPTION.split("\n\n"):
             self.assertIn(paragraph, preview)
+
+    def test_a_region_or_a_role_hh_does_not_know_is_refused_before_anyone_is_asked(self):
+        self.refused(self.vac.save_draft(dict(FIELDS, area_id="7777")), "region 7777")
+        self.refused(self.vac.save_draft(dict(FIELDS, professional_role_id="9999")), "professional role 9999")
+        self.assertEqual(self.draft_rows(), 0)
+        self.assertEqual(self.hh.writes, [])
+        self.assertEqual(self.human.previews, [])
+
+    def test_hh_failing_to_name_the_region_is_not_called_an_unknown_region(self):
+        self.hh.fail_next[("GET", r"/areas/76")] = (503, {"request_id": "req-503", "errors": [{"type": "unavailable"}]})
+        with self.assertRaises(C.HHError) as cm:
+            run(self.vac.save_draft(FIELDS))
+        self.assertEqual(cm.exception.status, 503)
+        self.assertEqual(self.draft_rows(), 0)
+
+    def test_a_draft_saved_without_a_package_is_refused_for_the_package_not_its_fields(self):
+        """On 05.12 a live hh kept a complete draft without a publication type as not ready (100 % filled, nothing
+        required): the refusal must send the human to the package, not to fill in a complete draft."""
+        for hid in (self.confirm(self.save())["hh_draft_id"], "5000090"):
+            with self.subTest(draft=hid):
+                self.hh.vacancy_drafts.setdefault("5000090", fixture("vacancy_draft_5000090.json"))
+                exc = self.refused(self.vac.publish_draft(hid), "no package chosen")
+                self.assertNotIn("complete it", str(exc))
+        self.assertEqual(self.hh.publish_writes(), [])
 
     def test_a_vacancy_with_problems_is_refused_before_hh_is_asked(self):
         fields = dict(FIELDS, description=DESCRIPTION + " Рассматриваем только мужчин.")
@@ -612,6 +640,8 @@ class Publish(Base):
     def test_a_draft_hh_would_not_publish_as_is_is_refused_with_hhs_reasons(self):
         cases = [({"publication_ready": False, "validation_errors": [{"value": "description", "reason": "short"}]},
                   "description"),
+                 ({"publication_ready": False, "completed_fields_percentage": 80}, "filled in 80%"),
+                 ({"publication_ready": False}, "not ready to publish"),       # a package chosen: hh's word stands
                  ({"insufficient_publications": [{"appearance": {"title": "Стандарт"}, "count": 1,
                                                   "vacancy_properties": {"required": []}}]}, "Стандарт"),
                  ({"insufficient_quotas": [{"appearance": {"title": "Стандарт"}, "count": 1,

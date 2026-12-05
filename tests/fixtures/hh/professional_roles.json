@@ -1,0 +1,40 @@
+{
+  "categories": [
+    {
+      "id": "11",
+      "name": "Информационные технологии",
+      "roles": [
+        {
+          "id": "96",
+          "name": "Программист, разработчик",
+          "accept_incomplete_resumes": false,
+          "is_default": false,
+          "search_deprecated": false,
+          "select_deprecated": false
+        }
+      ]
+    },
+    {
+      "id": "17",
+      "name": "Продажи, обслуживание клиентов",
+      "roles": [
+        {
+          "id": "70",
+          "name": "Менеджер по продажам, менеджер по работе с клиентами",
+          "accept_incomplete_resumes": false,
+          "is_default": false,
+          "search_deprecated": false,
+          "select_deprecated": false
+        },
+        {
+          "id": "97",
+          "name": "Продавец-консультант, продавец-кассир",
+          "accept_incomplete_resumes": true,
+          "is_default": false,
+          "search_deprecated": false,
+          "select_deprecated": false
+        }
+      ]
+    }
+  ]
+}

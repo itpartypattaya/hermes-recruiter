@@ -169,11 +169,16 @@ def blockers(draft: dict, draft_id: str) -> list[str]:
     """Why this draft is not published from here, in hh's own terms; [] when nothing blocks it."""
     meta = draft.get("meta_info") or {}
     out = untouchable(draft, draft_id)
-    if not meta.get("publication_ready"):
-        errors = [f"{e.get('value')}: {e.get('reason') or 'wrong'}" for e in meta.get("validation_errors") or []
-                  if isinstance(e, dict)]
+    no_package = not draft.get("employer_service_id") or not (draft.get("vacancy_properties") or {}).get("properties")
+    errors = [f"{e.get('value')}: {e.get('reason') or 'wrong'}" for e in meta.get("validation_errors") or []
+              if isinstance(e, dict)]
+    filled = meta.get("completed_fields_percentage")
+    short = isinstance(filled, (int, float)) and filled < 100
+    # a complete draft without a publication type is «not ready» on hh too (live, 05.12): the package says why
+    if not meta.get("publication_ready") and (errors or short or not no_package):
         out.append(f"hh says draft {draft_id} is not ready to publish"
-                   + (f" ({'; '.join(errors)})" if errors else "") + ": complete it in the hh account or save it again")
+                   + (f" ({'; '.join(errors)})" if errors else "") + (f", filled in {filled}%" if short else "")
+                   + ": complete it in the hh account or save it again")
     if meta.get("insufficient_publications"):
         out.append("not enough publications on the account: " + _wanted(meta["insufficient_publications"]))
     if meta.get("insufficient_quotas"):
@@ -181,7 +186,7 @@ def blockers(draft: dict, draft_id: str) -> list[str]:
     for key, what in (("areas", "region"), ("professional_roles", "professional role")):
         if len(draft.get(key) or []) != 1:
             out.append(f"one {what} per publication in this version: the draft has {len(draft.get(key) or [])}")
-    if not draft.get("employer_service_id") or not (draft.get("vacancy_properties") or {}).get("properties"):
+    if no_package:
         out.append("the draft has no package chosen (employer_service_id), so hh would pick one itself: choose one "
                    "with hh_vacancy_publications and save the draft with it (hh_vacancy_save_draft)")
     return out
@@ -281,7 +286,7 @@ def save_text(payload: dict, preview: dict, digest: str) -> str:
     lines = ["Сохранить черновик вакансии в кабинете hh — кандидаты его не видят, публикация — отдельно.",
              f"Аккаунт: {preview.get('employer_name')}, {preview.get('manager_name')}",
              f"Изменить черновик hh {payload['hh_draft_id']}" if payload["hh_draft_id"] else "Новый черновик",
-             f"«{f['name']}»; регион {f['area_id']}, профроль {f['professional_role_id']}",
+             f"«{f['name']}»; {preview.get('area')}; роль: {preview.get('role')}",
              f"Зарплата: {salary_text(f.get('salary'))}"]
     if payload["employer_service_id"]:
         lines.append(f"Тип публикации: «{preview.get('variant')}», пакет {payload['employer_service_id']}")
