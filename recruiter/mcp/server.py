@@ -40,8 +40,10 @@ from recruiter.verify.companies import VerifyError, verify
 from recruiter.verify.references import ReferenceError_, References
 from recruiter.cv.service import ClientVersions, CvError, ReleaseBlocked, resume_dirs, shortlist_file
 from recruiter.mcp import telegram as tg
-from recruiter.mcp.approval import SETTING, Approval, accepted, ask, client_identity, parse_clients, telegram_of
-from recruiter.service import MESSAGE, STAGE, RecruiterService, Refused, normalize_text, setup_guide_text
+from recruiter.mcp.approval import (SETTING, Approval, accepted, ask, client_identity, parse_clients, telegram_for,
+                                    telegram_of)
+from recruiter.service import (BATCH, MESSAGE, STAGE, RecruiterService, Refused, batch_payload, normalize_text,
+                               setup_guide_text)
 
 INSTRUCTIONS = """\
 Recruiter tools for hh.ru (employer side). Reading vacancies, responses and resumes is free and safe.
@@ -51,6 +53,11 @@ human wants it done, call the *_confirm tool with the same values. The server th
 it — in this client, or with buttons in the human's own Telegram bot; nothing happens without that approval, and
 a Telegram confirmation waits until the human presses a button. Where no confirmation channel is set up the
 server is read-only: give the human the draft to act on in the hh account. Drafts live 10 minutes.
+One text to many responses (a refusal to those not chosen, say) is a batch: hh_message_batch_draft with up to 20
+negotiation_ids, then hh_message_batch_confirm — one approval for the whole list. If hh stops the batch (too many
+requests, a candidate who must reply first), the result names the response and why; go on later by confirming the
+same draft again, or after it expired by hh_message_batch_draft with the batch's operation — only what was not sent
+goes out. Responses whose outcome is unclear are never sent again by the batch: the human checks them in hh.
 If hh tools fail with a sign-in or settings problem, call recruiter_doctor and follow recruiter_setup_guide.
 
 Assessing candidates: a vacancy's criteria card is set by the human (recruiter_card, recruiter_card_save;
@@ -96,21 +103,26 @@ async def explained(coro):
         raise ToolError(f"Network or file error ({type(exc).__name__}); try again.") from exc
 
 
-def decided(answer: bool):
-    """The human's answer, already collected by the resolver, in the shape the service asks for."""
+def decided(answer: bool, shown: dict[str, list[str]], draft_id: str):
+    """The human's answer, already collected by the resolver, in the shape the service asks for. The service builds
+    the preview again when it acts, and a yes holds only when every preview the forms showed for this draft since the
+    last yes is that one: the answer does not say which form it came from, and a batch's list may change between
+    forms. A yes clears what was shown; a no keeps it."""
     async def approve(draft, preview: str) -> bool:
-        return answer
+        seen = shown.pop(draft_id, []) if answer else shown.get(draft_id, [])
+        return answer and bool(seen) and all(text == preview for text in seen)
     return approve
 
 
-def approver(approval, ctx: Context):
-    """The service's `approve`: the elicitation answer the resolver collected, or — when the resolver picked
-    Telegram — a question to the owner's bot, asked after the service claimed the draft."""
+def approver(approval, ctx: Context, shown: dict[str, list[str]], draft_id: str):
+    """The service's `approve`: the elicitation answer the resolver collected, held against the previews `shown`
+    for the draft, or — when the resolver picked Telegram — a question to the owner's bot, asked after the service
+    claimed the draft."""
     channel = telegram_of(approval)
     if channel is not None:
         name, version = client_identity(ctx)
         return channel.approver(f"{name} {version}".strip()[:60])
-    return decided(accepted(approval))
+    return decided(accepted(approval), shown, str(draft_id))
 
 
 def build_server(service: RecruiterService, confirm_clients: frozenset[str] = frozenset(),
@@ -118,16 +130,27 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
     server = MCPServer(name="hermes-recruiter", version=__version__, instructions=INSTRUCTIONS)
 
     # Resolvers run before the confirm tools' bodies: they check the draft and ask the human in the client, or
-    # pick the Telegram channel; async, so the SQLite handle stays on the event-loop thread.
+    # pick the Telegram channel; async, so the SQLite handle stays on the event-loop thread. Every preview a form
+    # showed is kept by draft id for the bodies (`decided`). In the newer protocol the client answers by repeating the
+    # call: the resolver runs again, and its preview, not shown, must be the same as the one that was.
+    shown: dict[str, list[str]] = {}
+
+    async def show(draft_id: str, kind: str, payload: dict) -> str:
+        text = await explained(service.preview(draft_id, kind, payload))
+        shown.setdefault(str(draft_id), []).append(text)
+        return text
+
     async def ask_message(draft_id: str, negotiation_id: str, text: str, ctx: Context) -> Elicit[Approval]:
         payload = {"negotiation_id": str(negotiation_id), "text": normalize_text(text)}
-        return await ask(ctx, confirm_clients, lambda: explained(service.preview(draft_id, MESSAGE, payload)),
-                         telegram)
+        return await ask(ctx, confirm_clients, lambda: show(draft_id, MESSAGE, payload), telegram)
 
     async def ask_stage(draft_id: str, negotiation_id: str, action: str, ctx: Context) -> Elicit[Approval]:
         payload = {"negotiation_id": str(negotiation_id), "action": action}
-        return await ask(ctx, confirm_clients, lambda: explained(service.preview(draft_id, STAGE, payload)),
-                         telegram)
+        return await ask(ctx, confirm_clients, lambda: show(draft_id, STAGE, payload), telegram)
+
+    async def ask_batch(draft_id: str, negotiation_ids: list[str], text: str, ctx: Context) -> Elicit[Approval]:
+        payload = batch_payload(negotiation_ids, text)
+        return await ask(ctx, confirm_clients, lambda: show(draft_id, BATCH, payload), telegram)
 
     @server.tool(annotations=READ)
     async def hh_vacancies(page: int = 0) -> dict:
@@ -177,7 +200,8 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         """Send a drafted message. Pass exactly the draft_id, negotiation_id and text that hh_message_draft
         returned. The server asks the human to approve it (in this client or in their Telegram bot) and sends
         only on approval."""
-        return await explained(service.message_confirm(draft_id, negotiation_id, text, approver(approval, ctx)))
+        return await explained(service.message_confirm(draft_id, negotiation_id, text,
+                                                       approver(approval, ctx, shown, draft_id)))
 
     @server.tool(annotations=READ)
     async def hh_stage_draft(negotiation_id: str, action: str) -> dict:
@@ -192,7 +216,28 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         """Apply a drafted stage change. Pass exactly the draft_id, negotiation_id and action that
         hh_stage_draft returned. The server asks the human to approve it (in this client or in their Telegram
         bot) first."""
-        return await explained(service.stage_confirm(draft_id, negotiation_id, action, approver(approval, ctx)))
+        return await explained(service.stage_confirm(draft_id, negotiation_id, action,
+                                                     approver(approval, ctx, shown, draft_id)))
+
+    @server.tool(annotations=READ)
+    async def hh_message_batch_draft(negotiation_ids: list[str], text: str, ctx: Context,
+                                     operation: str | None = None) -> dict:
+        """Prepare one message to up to 20 candidates (their response ids). Sends nothing. Show the human the preview
+        it returns; to send it, call hh_message_batch_confirm. operation: go on with a batch that stopped — what was
+        sent or waits for a check is left out."""
+        channel = telegram_for(ctx, confirm_clients, telegram)
+        return await explained(service.message_batch_draft(negotiation_ids, text, operation,
+                                                           unfit=channel.unfit if channel else None))
+
+    @server.tool(annotations=WRITE)
+    async def hh_message_batch_confirm(draft_id: str, negotiation_ids: list[str], text: str,
+                                       approval: Annotated[ElicitationResult[Approval], Resolve(ask_batch)],
+                                       ctx: Context) -> dict:
+        """Send a drafted batch. Pass exactly the draft_id, negotiation_ids and text that hh_message_batch_draft
+        returned. The server asks the human to approve the whole batch once (in this client or in their Telegram
+        bot), then sends in order and stops at the first response hh does not take, saying which and why."""
+        return await explained(service.message_batch_confirm(draft_id, negotiation_ids, text,
+                                                             approver(approval, ctx, shown, draft_id)))
 
     async def assessing(method: str, *args, **kwargs):
         # The state is opened inside the coroutine, so a broken database is explained like any other refusal.

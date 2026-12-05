@@ -18,6 +18,7 @@ handle and closes it before returning; only the approval evidence is shared, und
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import os
 import time
@@ -41,7 +42,8 @@ from recruiter.cv.service import ClientVersions, CvError, ReleaseBlocked, resume
 from recruiter.hermes import access, display, schemas
 from recruiter.hermes.approvals import Approvals, Busy, hermes_tool_call_id
 from recruiter.hermes.auth import SIGN_IN, HermesAuth, NotRouted, Request, SignInUnavailable
-from recruiter.service import MESSAGE, STAGE, RecruiterService, Refused, normalize_text
+from recruiter.service import (BATCH, MESSAGE, STAGE, RecruiterService, Refused, batch_payload, batch_preview,
+                               normalize_text, preview_text)
 
 PLUGIN = "hermes-recruiter"
 SETTINGS = ("HH_CLIENT_ID", "HH_CLIENT_SECRET", "HH_USER_AGENT")
@@ -68,6 +70,12 @@ ASSESS = {s["name"] for s in schemas.ASSESS}
 MODEL_HINT = (f"pick another model for the auxiliary task {AUX_TASK} (`hermes model` → auxiliary models, or "
               f"auxiliary.{AUX_TASK} in config.yaml) or try again")
 
+LOCAL_BATCH = (
+    "Batches are not confirmed in Hermes on this computer: its approval panel shows about ten lines (one recipient "
+    "with a short text) and in a short or narrow window may cut the text while the approve button stays. Nothing "
+    "was drafted. Confirm a batch in a direct chat with the bot, through the MCP server, or send the messages one by "
+    "one with hh_message_draft.")
+
 NO_EVIDENCE = (
     "Not done: Hermes did not get a person's approval for this call — approvals are off or in YOLO mode, nobody "
     "could answer (a scheduled or unattended run), or the call did not go through Hermes's approval. Nothing was "
@@ -83,27 +91,29 @@ def stage_payload(args: dict) -> dict:
     return {"negotiation_id": str(args.get("negotiation_id", "")), "action": str(args.get("action", ""))}
 
 
+def batch_args(args: dict) -> dict:
+    return batch_payload(args.get("negotiation_ids"), args.get("text", ""))
+
+
 CONFIRMS: dict[str, tuple[str, Callable[[dict], dict]]] = {
     "hh_message_confirm": (MESSAGE, message_payload),
     "hh_stage_confirm": (STAGE, stage_payload),
+    "hh_message_batch_confirm": (BATCH, batch_args),
 }
 DRAFTS: dict[str, tuple[str, Callable[[dict], dict]]] = {
     "hh_message_draft": (MESSAGE, message_payload),
     "hh_stage_draft": (STAGE, stage_payload),
+    "hh_message_batch_draft": (BATCH, batch_args),
 }
 WRITES = (*DRAFTS, *CONFIRMS)
 MARGIN_PR = "https://github.com/NousResearch/hermes-agent/pull/164074"
 
 
-def preview(draft: Draft) -> str:
-    """What the person approves in Hermes (Russian: the people who approve are recruiters on hh.ru)."""
-    p, v = draft.payload, draft.preview
-    who = f"{v.get('candidate', '?')}, вакансия «{v.get('vacancy') or '?'}», отклик {p['negotiation_id']}"
-    tail = f"\n\nЧерновик {draft.digest[:8]}."
-    if draft.kind == MESSAGE:
-        return f"Отправить сообщение кандидату — {who}:\n\n{p['text']}{tail}"
-    return (f"Сменить стадию отклика — {who}: «{v.get('from_state') or '?'}» → «{v.get('to_state') or p['action']}» "
-            f"(действие {p['action']}). Кандидат это увидит.{tail}")
+def seen(draft: Draft, text: str) -> str:
+    """What an approval is tied to: the draft and the very preview the person was shown. The handler builds its own
+    preview from the journal when it runs; if that is not what was shown (a batch's list changed meanwhile), there
+    is no evidence for it and nothing is sent."""
+    return hashlib.sha256(f"{draft.digest}\n{text}".encode("utf-8")).hexdigest()
 
 
 def hermes_secret(name: str) -> str:
@@ -215,6 +225,14 @@ class Shell:
         state = self.open_state()
         try:
             service = self.service(session, state)
+            if name == "hh_message_batch_draft":     # refused at once when the person would not see it whole
+                platform = self.platform()
+                if not platform:
+                    raise Refused(LOCAL_BATCH)
+                return await service.message_batch_draft(
+                    args.get("negotiation_ids"), args.get("text", ""),
+                    str(args["operation"]) if args.get("operation") else None,
+                    unfit=lambda text: display.unfit(text, platform))
             if name in DRAFTS:
                 return self.fit_note(state, session, name, await (
                     service.message_draft(str(args.get("negotiation_id", "")), args.get("text", ""))
@@ -222,6 +240,10 @@ class Shell:
                     service.stage_draft(str(args.get("negotiation_id", "")), str(args.get("action", "")))))
             approve = self.evidence(session, call)
             try:
+                if name == "hh_message_batch_confirm":
+                    return await service.message_batch_confirm(str(args.get("draft_id", "")),
+                                                               args.get("negotiation_ids"), args.get("text", ""),
+                                                               approve)
                 if name == "hh_message_confirm":
                     return await service.message_confirm(str(args.get("draft_id", "")), args.get("negotiation_id", ""),
                                                          args.get("text", ""), approve)
@@ -239,7 +261,7 @@ class Shell:
         now, so the model shortens it before asking."""
         kind, payload_of = DRAFTS[name]
         draft = Gate(state, session, clock=self.clock).check(out["draft_id"], kind, payload_of(out))
-        why = display.unfit(preview(draft), self.platform())
+        why = display.unfit(preview_text(draft), self.platform())
         if why:
             out["warning"] = why
             out["next"] = "Do not confirm this draft here: " + why
@@ -248,8 +270,8 @@ class Shell:
     def evidence(self, session: str, call: str):
         """The service's `approve`: true only when the person approved this very draft in this session, in answer
         to this very tool call (`call`: the id Hermes bound for it, "" when unknown — then never)."""
-        async def approve(draft: Draft, _preview: str) -> bool:
-            return self.approvals.consume(draft.id, session, draft.digest, call)
+        async def approve(draft: Draft, preview: str) -> bool:
+            return self.approvals.consume(draft.id, session, seen(draft, preview), call)
         return approve
 
     # ── assessment ───────────────────────────────────────────────────────────
@@ -405,16 +427,16 @@ class Shell:
         state = self.open_state()
         try:
             draft = Gate(state, session, clock=self.clock).check(str(args.get("draft_id", "")), kind, payload_of(args))
+            text = batch_preview(draft, state) if kind == BATCH else preview_text(draft)
         except ConfirmError as exc:
             return {"action": "block", "message": str(exc)}
         finally:
             state.close()
-        text = preview(draft)
         why = display.unfit(text, self.platform())
         if why:
             return {"action": "block", "message": why}
         try:
-            key = self.approvals.ask(draft.id, session, draft.digest, call)
+            key = self.approvals.ask(draft.id, session, seen(draft, text), call)
         except Busy as exc:
             return {"action": "block", "message": str(exc)}
         return {"action": "approve", "message": text, "rule_key": key}
@@ -487,7 +509,8 @@ class Shell:
             add(warn, "в этом чате — только чтение: сообщения кандидатам и смены стадий готовятся и одобряются в "
                       "личном чате с ботом или в Hermes на компьютере")
         add(ok, f"запись в hh — только после одобрения человеком в Hermes (черновик живёт {TTL_SECONDS // 60} мин), "
-                "каждое действие отдельно и только если текст виден в окне одобрения целиком; в режиме YOLO, с "
+                "каждое действие отдельно (одно сообщение до 20 кандидатам — одним одобрением на весь список) и "
+                "только если текст виден в окне одобрения целиком; в режиме YOLO, с "
                 "выключенными одобрениями и в фоновых запусках запись не выполняется")
         add(ok, f"оценку кандидатов пишет модель вспомогательной задачи {AUX_TASK} (пока её не выбрали — основная "
                 "модель профиля; сменить — `hermes model` → вспомогательные модели); ей уходит резюме без имени и "

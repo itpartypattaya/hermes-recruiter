@@ -13,7 +13,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     1: (
@@ -108,6 +108,27 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
             PRIMARY KEY (employer, candidate, referee)
         )""",
     ),
+    6: (
+        # The journal of batch messages (recruiter.service, message_batch_*): one row per response of a batch.
+        # `operation` is the batch's UUID: it outlives the drafts made for its rest, and the idempotency key of each
+        # message is derived from it. `text_digest` (sha256 of the text) finds the same text sent to the same
+        # response by another batch. A pair is reserved before the request to hh by moving it to 'unknown' and
+        # leaves that state only on a clear answer: a crash in between keeps it out of every later send.
+        """CREATE TABLE batch_items (
+            operation    TEXT NOT NULL,
+            negotiation  TEXT NOT NULL,
+            employer     TEXT NOT NULL,
+            manager      TEXT NOT NULL,
+            text_digest  TEXT NOT NULL,
+            status       TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'sent', 'unknown')),
+            message_id   TEXT,
+            error        TEXT,
+            created_at   REAL NOT NULL,
+            updated_at   REAL NOT NULL,
+            PRIMARY KEY (operation, negotiation)
+        )""",
+        "CREATE INDEX batch_items_by_pair ON batch_items (employer, negotiation, text_digest)",
+    ),
 }
 
 
@@ -185,6 +206,61 @@ class State:
             "WHERE id = ? AND status = 'confirming'",
             (json.dumps(result, ensure_ascii=False, sort_keys=True), done_at, draft_id))
         return cur.rowcount == 1
+
+    # ── batch messages ────────────────────────────────────────────────────────
+    # pending ──reserve──▶ unknown ──hh accepted──▶ sent
+    #                         ├──hh refused (429, a limit, no chat)──▶ pending
+    #                         └──no clear answer, 409, a crash──▶ stays unknown: a person checks the chat
+
+    def insert_batch_items(self, operation: str, employer: str, manager: str, text_digest: str,
+                           negotiations: list[str], now: float, keep_after: float) -> None:
+        """The pairs of a batch, pending; a pair the batch already has is left as it is. Rows of any batch not
+        touched since keep_after go first."""
+        self._db.execute("DELETE FROM batch_items WHERE updated_at < ?", (keep_after,))
+        self._db.executemany(
+            "INSERT OR IGNORE INTO batch_items (operation, negotiation, employer, manager, text_digest, created_at, "
+            "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            [(operation, n, employer, manager, text_digest, now, now) for n in negotiations])
+
+    def batch_items(self, operation: str) -> list[sqlite3.Row]:
+        """The pairs of a batch in the order they were added."""
+        return self._db.execute("SELECT * FROM batch_items WHERE operation = ? ORDER BY rowid", (operation,)).fetchall()
+
+    def batch_elsewhere(self, employer: str, text_digest: str, negotiations: list[str],
+                        operation: str) -> dict[str, str]:
+        """The responses among `negotiations` that got this text ('sent') or may have got it ('unknown') in
+        another batch of this employer."""
+        found: dict[str, str] = {}
+        marks = ", ".join("?" * len(negotiations))
+        for row in self._db.execute(
+                f"SELECT negotiation, status FROM batch_items WHERE employer = ? AND text_digest = ? AND operation <> ? "
+                f"AND status IN ('sent', 'unknown') AND negotiation IN ({marks})",
+                (employer, text_digest, operation, *negotiations)):
+            if found.get(row["negotiation"]) != "sent":
+                found[row["negotiation"]] = row["status"]
+        return found
+
+    def batch_reserve(self, operation: str, negotiation: str, now: float) -> bool:
+        """pending → unknown, before the request to hh: one atomic statement, so of two confirmations (of this
+        batch or of another one with the same text for the same response) only one gets the pair. False when the
+        pair is not pending any more or another batch sent, or is sending, this text to this response."""
+        cur = self._db.execute(
+            "UPDATE batch_items SET status = 'unknown', error = NULL, updated_at = ? "
+            "WHERE operation = ? AND negotiation = ? AND status = 'pending' AND NOT EXISTS ("
+            "SELECT 1 FROM batch_items o WHERE o.employer = batch_items.employer "
+            "AND o.negotiation = batch_items.negotiation AND o.text_digest = batch_items.text_digest "
+            "AND o.operation <> batch_items.operation AND o.status IN ('sent', 'unknown'))",
+            (now, operation, negotiation))
+        return cur.rowcount == 1
+
+    def batch_mark(self, operation: str, negotiation: str, status: str, now: float, message_id: str | None = None,
+                   error: str | None = None) -> None:
+        """A reserved pair after hh answered: 'sent', back to 'pending' (hh surely did not take it), or 'unknown'
+        with the reason kept."""
+        self._db.execute(
+            "UPDATE batch_items SET status = ?, message_id = ?, error = ?, updated_at = ? "
+            "WHERE operation = ? AND negotiation = ? AND status = 'unknown'",
+            (status, message_id, error, now, operation, negotiation))
 
     # ── criteria cards ────────────────────────────────────────────────────────
 

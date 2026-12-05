@@ -227,6 +227,14 @@ class TelegramChannel:
         self._close_soon(pending, text, outcome)
         return outcome == APPROVED
 
+    def unfit(self, preview: str) -> str | None:
+        """None when a confirmation with this preview fits one Telegram message whatever client asks for it;
+        otherwise why not."""
+        if utf16_len(self._text(preview, "x" * 60, self.clock())) <= TEXT_LIMIT - STATUS_ROOM:
+            return None
+        return ("Telegram shows one message of 4096 characters, and the confirmation with this preview would not fit "
+                "in it.")
+
     def _text(self, preview: str, client: str, deadline: float) -> str:
         head = "hermes-recruiter просит подтвердить" + (f" (клиент {client})" if client else "") + ":"
         until = time.strftime("%H:%M", time.localtime(deadline))

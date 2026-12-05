@@ -15,6 +15,7 @@ stage **only after a human confirms**, with the confirmation enforced inside the
 | `hh_vacancies`, `hh_response_collections`, `hh_responses`, `hh_response`, `hh_resume`, `hh_resume_pdf`, `hh_dictionaries` | read |
 | `hh_message_draft` → `hh_message_confirm` | message to a candidate in the chat of their response |
 | `hh_stage_draft` → `hh_stage_confirm` | change the stage of a response (invite, consider, refuse…) |
+| `hh_message_batch_draft` → `hh_message_batch_confirm` | one message to up to 20 candidates — a refusal to those not chosen, say — under one confirmation |
 | `recruiter_doctor`, `recruiter_setup_guide` | check the setup, walk the user through registering an hh app |
 | `recruiter_card`, `recruiter_card_save` | the criteria card of a vacancy, set by you and versioned (local, hh is not touched) |
 | `recruiter_card_prepare`, `recruiter_fit_prepare`, `recruiter_pair_prepare`, `recruiter_summary_prepare` → `recruiter_submit` | a task for your client's model (draft a card, fit to the card, two resumes side by side, a candidate summary); the server checks the answer, every quote against the resume, and computes the score itself |
@@ -40,6 +41,21 @@ and the exact text or stage change, and a box to tick. Only "accept" with the bo
 model does not see that question and cannot answer it. The server also refuses a confirmation that is
 unknown, older than 10 minutes, made in another session, already used, or does not match the draft. A message
 carries an idempotency key derived from its draft, so a retry after a network failure never sends it twice.
+
+**One text to many candidates** is a batch: up to 20 responses, one preview, one confirmation. The preview names
+the hh account it is sent from, the exact number of recipients, each candidate with the vacancy and the response
+id, and the text once. The server keeps a journal of every response in the batch and reserves each one before
+its request to hh. When hh says "too many requests" or "the candidate must reply first", the batch stops and says
+at which candidate and why; confirming the same draft again later (or, after 10 minutes, a new draft of the same
+batch) sends only what was not sent. When hh gives no clear answer — a timeout, a server error — that candidate
+may already have the message: the batch never writes to them again and asks you to look at their chat in hh. A
+batch is tied to the hh account that drafted it and stops if another one signs in. Your approval holds only for
+the list you were shown: if it changed before sending, you are asked again. A list whose preview would not be shown
+whole where you confirm (a Telegram message, Hermes's approval window) is refused with how many fit. The journal
+lives in the data folder and keeps a batch for 180 days: the guard against sending the same text twice covers one
+installation (the MCP server and the Hermes plugin keep separate folders) and that time. In Hermes, batches are
+confirmed only in a direct chat with the bot, and few recipients fit its 500-character approval text; the MCP server
+(a form in the client, or your Telegram bot with 4096 characters) takes all 20.
 
 Clients differ in what they do with such a question in auto-approve modes, so **writing is off until you
 enable it for a client** you have checked: put its name into `RECRUITER_MCP_CONFIRM_CLIENTS` in

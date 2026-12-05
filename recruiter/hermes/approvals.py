@@ -9,7 +9,8 @@ How a confirmation reaches hh in Hermes:
 3. the person answers; Hermes fires `post_approval_response` with `pattern_key = "plugin_rule:<key>"`, the
    choice and the `tool_call_id` of the call being approved; an approving choice for the same call marks the
    ask approved, any other answer closes it;
-4. the tool handler runs and consumes the approved ask of its draft (same session, same digest, and the
+4. the tool handler runs and consumes the approved ask of its draft (same session, same digest of the draft
+   and of the preview it would show now — `plugin.seen` —, and the
    `tool_call_id` Hermes bound for this very call), once. With no call id, nothing is consumed.
 
 The handler never acts without step 3. Hermes skips the person and the hook when YOLO is on, approvals are

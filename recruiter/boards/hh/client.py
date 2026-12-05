@@ -276,12 +276,19 @@ class HHClient:
     async def current_account(self) -> tuple[str, str]:
         """(employer id, manager id) of the account signed in right now, from /me every time. Two managers of one
         employer share the employer id, and hh shows the candidate who wrote, so writes compare both."""
+        account = await self.account()
+        return account["employer"], account["manager"]
+
+    async def account(self) -> dict:
+        """The account signed in right now, from /me: employer and manager ids, and their names for a preview."""
         me = await self.me()
         emp = self._employer_of(me)
         manager = str((me.get("employer") or {}).get("manager_id") or (me.get("manager") or {}).get("id") or "")
         if not manager:
             raise HHAuthError("hh did not say which manager of the employer is signed in; sign in again.")
-        return emp, manager
+        person = " ".join(str(x) for x in (me.get("last_name"), me.get("first_name")) if x)
+        return {"employer": emp, "manager": manager, "employer_name": str((me.get("employer") or {}).get("name") or ""),
+                "manager_name": person}
 
     def _employer_of(self, me: dict) -> str:
         emp = str((me.get("employer") or {}).get("id") or "")
@@ -359,17 +366,26 @@ class HHClient:
     async def send_chat_message(self, negotiation_id: str, text: str, idempotency_key: str) -> dict:
         """A message to the candidate in the chat of their response. The old negotiation messages
         (`/negotiations/{nid}/messages`) are deprecated by hh; chats are the supported way."""
-        negotiation = await self.negotiation(negotiation_id)
-        chat_id = negotiation.get("chat_id")
-        if chat_id in (None, ""):
-            raise NoChatError(f"Response {negotiation_id} has no chat on hh, so the candidate cannot be messaged.")
-        body = {"text": text, "idempotency_key": idempotency_key}
+        chat_id = await self.chat_of(negotiation_id)
         try:
-            return await self._request_json("POST", f"/common/chats/{chat_id}/messages", json=body)
+            return (await self.post_chat_message(chat_id, text, idempotency_key))[1]
         except HHError as exc:
             if exc.status == 409:       # this key was already used: the message is there from an earlier attempt
                 return {"id": None, "already_sent": True}
             raise
+
+    async def chat_of(self, negotiation_id: str):
+        """The chat of a response; NoChatError when it has none."""
+        chat_id = (await self.negotiation(negotiation_id)).get("chat_id")
+        if chat_id in (None, ""):
+            raise NoChatError(f"Response {negotiation_id} has no chat on hh, so the candidate cannot be messaged.")
+        return chat_id
+
+    async def post_chat_message(self, chat_id, text: str, idempotency_key: str) -> tuple[int, dict]:
+        """One POST of a message to a chat: (status, body), HHError for 3xx and above (409 included: hh has seen the
+        key). hh documents 201 for a message it took."""
+        body = {"text": text, "idempotency_key": idempotency_key}
+        return await self._request("POST", f"/common/chats/{seg(chat_id)}/messages", json=body)
 
     async def change_stage(self, negotiation_id: str, action_id: str, expected_state: str | None = None) -> dict:
         """Run one of the actions hh lists for this response (`actions[].url`), without arguments.

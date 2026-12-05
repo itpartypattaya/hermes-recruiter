@@ -5,8 +5,9 @@ api_version: 1
 label: "Recruiter for hh.ru"
 description: >
   Recruiter tools for hh.ru (employer side): read vacancies, responses and
-  resumes; a message to a candidate or a change of stage of a response happens
-  only after a person approves it in Hermes. Signs in to hh through Hermes
+  resumes; a message to a candidate (or one text to up to 20 of them) or a
+  change of stage of a response happens only after a person approves it in
+  Hermes. Signs in to hh through Hermes
   (hermes auth add hermes-recruiter:hh); the plugin never holds the token.
   Assesses candidates against a criteria card the person sets: the model of the
   plugin's auxiliary task writes the judgement, the plugin checks every quote
@@ -35,6 +36,8 @@ provides_tools:
   - hh_message_confirm
   - hh_stage_draft
   - hh_stage_confirm
+  - hh_message_batch_draft
+  - hh_message_batch_confirm
   - recruiter_doctor
   - recruiter_setup_guide
   - recruiter_card

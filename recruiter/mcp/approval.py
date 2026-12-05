@@ -94,6 +94,16 @@ async def ask(ctx: Context, enabled: frozenset[str], preview: Callable[[], Await
     return Elicit(await preview() + FORM_HINT, Approval)
 
 
+def telegram_for(ctx: Context, enabled: frozenset[str], telegram: TelegramChannel | None) -> TelegramChannel | None:
+    """The Telegram channel when a confirmation from this client would be asked there; None otherwise (a form, or
+    no channel at all — then the confirmation itself explains)."""
+    try:
+        channel = pick_channel(ctx, enabled, telegram)
+    except ToolError:
+        return None
+    return channel if isinstance(channel, TelegramChannel) else None
+
+
 def telegram_of(outcome) -> TelegramChannel | None:
     """The Telegram channel the resolver picked, if it did (the SDK hands a plain resolver value over as accepted)."""
     if isinstance(outcome, AcceptedElicitation) and isinstance(outcome.data, TelegramChannel):

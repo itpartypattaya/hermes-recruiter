@@ -2,6 +2,45 @@
 
 ## Unreleased
 
+### Batch messages
+
+- `hh_message_batch_draft` → `hh_message_batch_confirm` (MCP and Hermes): one text to up to 20 responses under one
+  draft and one approval. The preview shows the hh account, the exact number of recipients, each candidate with the
+  vacancy and the response id (grouped by vacancy, numbered in the order of sending) and the text once; each response
+  keeps its stage in the draft for a later batch stage change.
+- A journal in SQLite (schema 6, `batch_items`): one row per response of a batch, `pending` → `sent` | `unknown`.
+  The batch's id (`operation`) outlives its drafts and gives each message its idempotency key. A response is reserved
+  before its request to hh (atomically, also against another batch with the same text); without a clear answer — a
+  timeout, 5xx, a lost connection, a cancelled call — or with a 409 it stays `unknown`: the message may be there, a
+  person checks the chat, and no batch sends that text to it again. A 429 or another refusal leaves it `pending`.
+- The batch stops at the first response hh does not take (429, `in_a_row_limit`, no chat) or when another hh account
+  signs in, and says which response and why. The rest goes by confirming the same draft again while it is fresh,
+  or by a new draft with the batch's `operation` after it expired; what was sent or waits for a check is left out
+  before the rest is checked. Only the manager who started a batch can go on with it.
+- A list whose preview would not be shown whole where the human approves — a Telegram message in MCP (4096 UTF-16
+  units with the frame), Hermes's approval in Telegram (500 after HTML escaping), Discord or Slack — is refused with
+  how many of its responses fit; the room for the line a confirmation after a stop adds is kept. Hermes on the
+  computer does not take batches: its panel holds about one recipient and may cut the text in a short window.
+- The approval holds only for the preview the human was shown (the MCP form's answer and Hermes's approval are
+  tied to its text): if the list changed before sending — another confirmation gave a response back — nothing is
+  sent and the human is asked again.
+- The guard against the same text twice covers one data folder (the MCP server and the Hermes plugin keep their
+  own) and 180 days, the time the journal keeps a batch.
+- `HHClient.chat_of()` and `HHClient.post_chat_message()` (`send_chat_message` is built on them): a batch reads the
+  chat before it reserves the response, so a failed read leaves it pending, and only hh's 201 counts as sent.
+  `HHClient.account()` gives the employer and manager with their names.
+- After Codex's code review: the approval tied to the shown list; a batch drafted before another one sent the text
+  to a response leaves that response out and ends instead of asking to confirm it forever; a failed read before the
+  message is no longer «unknown»; a journal that fails mid-batch returns what was sent and how to go on; a retry
+  after the last message was cut off names the response to check; the preview counts those waiting for a check
+  instead of listing them, so it cannot outgrow the approval screen; a `messaging_status` not shaped like an hh code
+  is not repeated.
+- After Codex's recheck: in MCP a yes holds only when every form shown for the draft since the last yes showed the
+  list being sent (several forms of one draft at once could pair a yes with a newer list); a draft stays open while
+  another batch is still sending one of its responses, so it goes once that one gives it back; a redirect after the
+  POST is an unclear answer, not a refusal; a new draft of a batch with only unclear responses left names them; a
+  chat id of an unexpected shape from hh is not repeated in the result.
+
 ### TenChat (TenHunter) by hand
 
 - Skill `recruiter-tenhunter`: a vacancy text for TenChat with a referral bonus, searches and filter sets, personal
