@@ -19,6 +19,16 @@
   Telegram message that stays are listed among the transfers, deletion is lazy, documents of any chat of a Hermes
   profile can be read by the resume-file tools, `RECRUITER_HH_VACANCY_WRITES` also gates saving a vacancy draft.
 
+### The MCP registry and the hh app warning
+
+- `server.json` for the official MCP registry (`io.github.itpartypattaya/hermes-recruiter`, PyPI package
+  `hermes-recruiter`, stdio, started with `mcp`; the 13 settings the server reads, the four secrets marked as secret);
+  checked against the registry's schema 2025-12-11. README.md carries `<!-- mcp-name: … -->`, which the registry looks
+  for in the PyPI description. Not published: the package is not on PyPI yet. `tests/test_server_json.py` keeps the
+  name, the version and the settings in step with the README, pyproject and the code.
+- README EN/RU open with a warning: each user needs an own hh.ru app, hh reviews it for up to 15 working days, what
+  works until then, and the three steps. The SuperJob row says SuperJob's employer API is paid.
+
 ### Stage batches and checks by hand (v0.3.1)
 
 - `hh_stage_batch_draft` → `hh_stage_batch_confirm` (MCP and Hermes): one stage change (an hh action without

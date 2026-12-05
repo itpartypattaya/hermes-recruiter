@@ -1,0 +1,101 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.itpartypattaya/hermes-recruiter",
+  "title": "Recruiter for hh.ru",
+  "description": "hh.ru recruiter tools: responses, resumes, scores; each write to hh waits for a person's approval",
+  "version": "0.1.0a1",
+  "websiteUrl": "https://github.com/itpartypattaya/hermes-recruiter",
+  "repository": {
+    "url": "https://github.com/itpartypattaya/hermes-recruiter",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "pypi",
+      "registryBaseUrl": "https://pypi.org",
+      "identifier": "hermes-recruiter",
+      "version": "0.1.0a1",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "HH_CLIENT_ID",
+          "description": "Client ID of your own hh.ru app (dev.hh.ru); needed for every hh.ru tool.",
+          "isRequired": false
+        },
+        {
+          "name": "HH_CLIENT_SECRET",
+          "description": "Client Secret of your hh.ru app; used to refresh the sign-in. Never paste it into a chat.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "HH_USER_AGENT",
+          "description": "Your app's name and a contact e-mail, e.g. \"MyAgencyBot/1.0 (hr@example.com)\"; hh.ru requires it.",
+          "isRequired": false
+        },
+        {
+          "name": "HH_EMPLOYER_ID",
+          "description": "Optional: the hh.ru employer id this server must be signed in as; another employer is refused.",
+          "isRequired": false
+        },
+        {
+          "name": "RECRUITER_HOME",
+          "description": "Optional: the data folder (settings, sign-in, drafts, cache). Default ~/.recruiter.",
+          "isRequired": false
+        },
+        {
+          "name": "RECRUITER_MCP_CONFIRM_CLIENTS",
+          "description": "Optional: comma-separated names of MCP clients you checked; writing is off for any other client.",
+          "isRequired": false
+        },
+        {
+          "name": "RECRUITER_TELEGRAM_BOT_TOKEN",
+          "description": "Optional: token of your own Telegram bot, to confirm writes from any client.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "RECRUITER_TELEGRAM_CHAT_ID",
+          "description": "Optional: your private chat id with that bot; only presses from it count.",
+          "isRequired": false
+        },
+        {
+          "name": "RECRUITER_HH_VACANCY_WRITES",
+          "description": "Optional: 1 turns on saving vacancy drafts to hh.ru and their paid publication; off by default.",
+          "isRequired": false
+        },
+        {
+          "name": "RECRUITER_DADATA_KEY",
+          "description": "Optional: your DaData API key for checking a resume's employers in the Russian company register.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "RECRUITER_CV_DIRS",
+          "description": "Optional: more folders the resume-file tools may read, separated by the OS path separator.",
+          "isRequired": false
+        },
+        {
+          "name": "RECRUITER_SJ_CLIENT_ID",
+          "description": "Optional, experimental: ID of your SuperJob API app (employer API access is paid).",
+          "isRequired": false
+        },
+        {
+          "name": "RECRUITER_SJ_CLIENT_SECRET",
+          "description": "Optional, experimental: secret key of your SuperJob API app.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

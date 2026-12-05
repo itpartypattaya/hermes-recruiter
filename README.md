@@ -18,6 +18,29 @@ and want an agent to do the reading and the paperwork, not the deciding.
 One minute on invented data: the real server, the fake hh.ru of the tests, canned model answers. The MP4 and how
 it is built — [docs/demo](docs/demo/README.md).
 
+<!-- mcp-name: io.github.itpartypattaya/hermes-recruiter -->
+
+> [!WARNING]
+> **Before you start: you need your own hh.ru app, and hh takes up to 15 working days to approve it.** hh.ru gives
+> API access to an application, and an application has a secret that cannot be published in open source, so there
+> is no shared app: each user registers their own. Registration is free, but hh reviews every request for up to 15
+> working days and does not publish its criteria. Until your app is approved, the hh.ru tools do not work; client
+> versions of resume files (PDF, DOCX, TXT) do, and so does the company check by a list of employers (with a DaData
+> key), and the demo above runs on the fake hh.ru of the tests.
+>
+> 1. Sign in at [dev.hh.ru](https://dev.hh.ru) with the account you use for your company's vacancies and create an
+>    app: a name, an honest description (a template is in the guide below) and a redirect address — for Hermes
+>    exactly `http://127.0.0.1:18765/callback`, for the MCP server an address you control.
+> 2. When hh approves it, put the `Client ID` and `Client Secret` it shows, with `HH_USER_AGENT` (your app's name
+>    and a contact e-mail), into the Hermes profile's `.env` or, for the MCP server, `~/.recruiter/.env`. Do not
+>    paste the secret into a chat with a model.
+> 3. Sign in — `hermes auth add hermes-recruiter:hh` in Hermes; `hermes-recruiter auth url`, then
+>    `hermes-recruiter auth exchange <code>` for the MCP server — and check the setup with `recruiter_doctor` (or
+>    `hermes-recruiter doctor`) until it ends with `doctor: OK`.
+>
+> Step by step, in Russian: [docs/setup/hh.md](docs/setup/hh.md) (MCP server),
+> [docs/setup/hermes.md](docs/setup/hermes.md) (Hermes). Your agent can walk you through it: `recruiter_setup_guide`.
+
 ## One core, two shells
 
 The same Python core runs in two shells. Pick the one that matches where you already work:
@@ -115,7 +138,7 @@ response twice covers one data folder and 180 days.
 | `recruiter_market` | the market for a role: similar vacancies on hh.ru and «Работа России», pay ranges computed by the program, who hires most |
 | `recruiter_verify_companies` | the employers of a resume in the Russian company register (DaData, your key): a reference, not a verdict |
 | `recruiter_reference_consent`, `recruiter_reference_request`, `recruiter_reference_note`, `recruiter_references`, `recruiter_reference_delete` | references from people the candidate agreed to have asked: the consent recorded first, the letter sent by you |
-| `sj_vacancies`, `sj_responses`, `sj_resume` | SuperJob, **experimental and read-only**: built from SuperJob's API docs, not checked on a live account ([docs/setup/superjob.md](docs/setup/superjob.md)) |
+| `sj_vacancies`, `sj_responses`, `sj_resume` | SuperJob, **experimental and read-only**: built from SuperJob's API docs, not checked on a live account ([docs/setup/superjob.md](docs/setup/superjob.md)). **SuperJob's employer API is paid** (SuperJob's own docs; the price is in its price list, ask SuperJob): without paid access these tools cannot read your vacancies and responses |
 
 The table lists the MCP tools. The Hermes plugin has the same hh, market, company-check and reference tools and
 `recruiter_cv_clean`; there the assessment runs on Hermes's model under other names — `recruiter_card_draft`, `recruiter_fit`, `recruiter_compare`,
