@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.1.0a1 — 2026-12-05
+
+The first pre-release: a tag in the private repository, not published to PyPI. It holds the work from the plan's
+v0.1 (the core, hh.ru and the MCP server) up to the drafts and publication of vacancies (v0.4). A paid publication
+on a live hh account has not been tried yet.
+
 ### Vacancy drafts and publication (v0.4)
 
 - `hh_vacancy_check` (no network: recruiter.vacancy.check, now also whole salary bounds, a required before/after
@@ -327,9 +333,7 @@
   before the human is asked and again after the answer. State schema 3 (`drafts.manager`); drafts of schema 2 are
   refused, not sent.
 
-## 0.1.0 — unreleased
-
-First release: the core package, hh.ru and the MCP server.
+### The core package, hh.ru and the MCP server (v0.1)
 
 - Read tools: active vacancies, response collections, responses, one response with its allowed actions,
   resume, resume PDF, dictionaries.
