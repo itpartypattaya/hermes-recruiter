@@ -8,7 +8,9 @@ Requirements:
 - a criterion claimed as met without a quote found in the resume is insufficient and goes to a human;
 - a knock-out fires only on a contradiction or an absence shown by a quote; under half the weight covered there
   is no score;
-- garbage of any shape is refused with reasons, never crashes.
+- garbage of any shape is refused with reasons, never crashes;
+- a finding needs evidence for every source role, as the prompt asks: a fit has one role (the resume), so one quote
+  (or one absence) is enough, and a finding with no evidence is refused.
 The resume is the synthetic fixture tests/fixtures/assess/resume_messy.json.
 """
 
@@ -249,10 +251,22 @@ class FitTest(unittest.TestCase):
         bad_status = answer_for(self.prepared)
         bad_status["criteria"][0]["evidence_status"] = "insufficient_evidence"
         bad_finding = answer_for(self.prepared)
-        bad_finding["findings"][0]["evidence"] = bad_finding["findings"][0]["evidence"][:1]
+        bad_finding["findings"][0]["evidence"] = []
         for shape in shapes + [bad_quotes, too_many_quotes, bad_status, bad_finding]:
             with self.subTest(shape=str(shape)[:60]):
                 self.assertEqual(self.reasons(copy.deepcopy(shape)).code, "invalid_output")
+
+    def test_a_finding_with_one_quote_from_the_resume_is_what_the_prompt_asks_and_is_taken(self):
+        self.assertIn("каждой роли источника (resume)", self.prepared.prompt)
+        answer = answer_for(self.prepared)
+        answer["findings"][0]["evidence"] = answer["findings"][0]["evidence"][:1]
+        result = self.submit(answer)
+        self.assertEqual([e["quote"] for e in result.findings[0]["evidence"]], ["Отдел из 7 менеджеров."])
+        absent = answer_for(self.prepared)
+        absent["findings"][0]["evidence"] = [{"role": "resume", "document_id": "x", "version_id": "y", "quote": None,
+                                              "absence_reason": "Размер отдела в резюме не назван.", "start": None,
+                                              "end": None}]
+        self.assertEqual(len(self.submit(absent).findings), 1)
 
     def test_ungrounded_finding_quote_is_flagged(self):
         answer = answer_for(self.prepared)

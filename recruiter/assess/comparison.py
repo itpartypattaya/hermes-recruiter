@@ -412,8 +412,9 @@ def check_findings(findings, kind: str, sources: dict) -> tuple[list[str], list[
             if nonempty(v) and not KEY_RE.fullmatch(v):
                 warnings.append(f"bad_key:{prefix}.{key}")
         evidence_items = finding.get("evidence")
-        if not isinstance(evidence_items, list) or not 2 <= len(evidence_items) <= 8:
-            errors.append(f"{prefix}.evidence must list 2 to 8 items")
+        least = max(1, len(sources))       # one item per source role, as the prompts ask: a fit has one, a pair two
+        if not isinstance(evidence_items, list) or not least <= len(evidence_items) <= 8:
+            errors.append(f"{prefix}.evidence must list {least} to 8 items")
             continue
         seen_roles = set()
         for eindex, evidence in enumerate(evidence_items):
