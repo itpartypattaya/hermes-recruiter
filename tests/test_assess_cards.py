@@ -23,9 +23,9 @@ from recruiter.core import scorecard as S
 from recruiter.core.scorecard import CardError
 from recruiter.core.state import MIGRATIONS, SCHEMA_VERSION, State
 
-VACANCY = ("Менеджер по продажам кровельных материалов, Ростов-на-Дону.\n"
+VACANCY = ("Менеджер по продажам ПО для ресторанов, Новосибирск.\n"
            "Требования: опыт B2B-продаж от 3 лет, знание 1С, мужчина до 35 лет.\n"
-           "Будет плюсом: опыт в стройматериалах. Офис, без удалёнки.")
+           "Будет плюсом: опыт в ресторанном бизнесе. Офис, без удалёнки.")
 
 
 class StateTest(unittest.TestCase):
@@ -111,15 +111,15 @@ class StoreTest(unittest.TestCase):
 def draft_answer(task, **changes):
     answer = {
         "schema_version": "1.0", "kind": "card", "task_id": task.id,
-        "title": "Менеджер по продажам кровельных материалов",
-        "instructions": "Смотри на опыт в стройматериалах.",
+        "title": "Менеджер по продажам ПО для ресторанов",
+        "instructions": "Смотри на опыт в ресторанном бизнесе.",
         "criteria": [
-            {"id": "location", "label": "Работа в офисе в Ростове-на-Дону", "kind": "knockout", "weight": 10,
+            {"id": "location", "label": "Работа в офисе в Новосибирске", "kind": "knockout", "weight": 10,
              "hint": ""},
             {"id": "b2b_sales", "label": "Опыт B2B-продаж от 3 лет", "kind": "required", "weight": 40, "hint": ""},
             {"id": "one_c", "label": "Знание 1С", "kind": "required", "weight": 20, "hint": ""},
             {"id": "age_gender", "label": "Мужчина до 35 лет", "kind": "knockout", "hint": ""},
-            {"id": "building", "label": "Опыт в стройматериалах", "kind": "preferred", "weight": 15, "hint": ""},
+            {"id": "horeca", "label": "Опыт в ресторанном бизнесе", "kind": "preferred", "weight": 15, "hint": ""},
         ],
         "skipped": [{"text": "мужчина до 35 лет", "reason": "пол и возраст не критерии"}],
     }
@@ -147,7 +147,7 @@ class DraftTest(unittest.TestCase):
         prepared = cards.prepare_card(self.vacancy)
         answer = draft_answer(prepared.task, instructions="Предпочтение мужчинам.")
         draft = cards.submit_card(prepared.task, [self.vacancy], json.dumps(answer, ensure_ascii=False))
-        self.assertEqual(draft.card.ids, ["location", "b2b_sales", "one_c", "building"])
+        self.assertEqual(draft.card.ids, ["location", "b2b_sales", "one_c", "horeca"])
         self.assertEqual(draft.card.criterion("location").weight, 0)              # a gate has no weight
         self.assertEqual(draft.card.instructions, "")
         self.assertEqual(len(draft.dropped), 2)

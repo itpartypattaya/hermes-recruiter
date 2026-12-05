@@ -22,14 +22,14 @@ from unittest import mock
 from recruiter.assess import Rejected
 from recruiter.assess import comparison as C
 
-RESUME_TEXT = "Пять лет опыта продаж стройматериалов. Знает 1С и CRM."
+RESUME_TEXT = "Пять лет опыта продаж ПО для ресторанов. Знает 1С и CRM."
 VACANCY_TEXT = "Ищем менеджера по продажам. Обязательно: B2B-продажи от трёх лет, 1С."
 INTERVIEW_TEXT = ("Интервьюер: Расскажите про опыт продаж.\n"
-                  "Кандидат: Продаю кровлю шесть лет, работаю с застройщиками.\n"
+                  "Кандидат: Продаю кассовое ПО шесть лет, работаю с сетями ресторанов.\n"
                   "Интервьюер: С 1С работали?\n"
                   "Кандидат: Да, 1С каждый день, сам веду сделки.")
 CANDIDATE_A_TEXT = "Менеджер по продажам. B2B — шесть лет. Руководил группой из пяти человек."
-CANDIDATE_B_TEXT = "Менеджер по продажам. B2B — четыре года. Вёл 40 ключевых клиентов-застройщиков."
+CANDIDATE_B_TEXT = "Менеджер по продажам. B2B — четыре года. Вёл 40 ключевых клиентов из сетей общепита."
 
 
 def src(text, doc="d", ver="1", dtype=None):
@@ -65,7 +65,7 @@ def rv_summary(sources, kind="resume_vacancy", score=60):
             "finding_id": "finding_1", "fact_key": "b2b_years", "category": "requirement_gap",
             "severity": "medium", "confidence": 0.8, "title": "Опыт B2B", "explanation": "Требование трёх лет",
             "recommended_question": "Сколько лет из пяти — продажи компаниям?",
-            "evidence": [evidence(sources, "resume", "Пять лет опыта продаж стройматериалов."),
+            "evidence": [evidence(sources, "resume", "Пять лет опыта продаж ПО для ресторанов."),
                          evidence(sources, right, "B2B-продажи от трёх лет")],
         }],
         "insufficient_evidence": [],
@@ -92,8 +92,8 @@ def iv_summary(sources, score=86, crit_score=90, evidence_status="supported"):
         "findings": [{
             "finding_id": "finding_1", "fact_key": "b2b_years", "category": "clarification", "severity": "low",
             "confidence": 0.7, "title": "Формат опыта", "explanation": "Уточнить долю B2B",
-            "recommended_question": "Какая часть продаж — застройщикам?",
-            "evidence": [evidence(sources, "interview", "Продаю кровлю шесть лет"),
+            "recommended_question": "Какая часть продаж — сетям ресторанов?",
+            "evidence": [evidence(sources, "interview", "Продаю кассовое ПО шесть лет"),
                          evidence(sources, "vacancy", "B2B-продажи от трёх лет")],
         }],
         "insufficient_evidence": [],
@@ -302,7 +302,7 @@ class GroundTest(unittest.TestCase):
         s["findings"][0]["evidence"][0]["document_id"] = "f" * 16          # the model mixed it up
         self.assertEqual(C.ground_summary(s, sources), [])
         ev = s["findings"][0]["evidence"][0]
-        quote = "Пять лет опыта продаж стройматериалов."
+        quote = "Пять лет опыта продаж ПО для ресторанов."
         self.assertEqual(ev["start"], RESUME_TEXT.find(quote))
         self.assertEqual(ev["end"], ev["start"] + len(quote))
         self.assertEqual(ev["document_id"], sources["resume"]["document_id"])
@@ -319,17 +319,17 @@ class GroundTest(unittest.TestCase):
     def test_tolerates_pdf_formatting(self):
         """A quote tidied up by the model grounds into offsets of the original text."""
         sources = rv_sources()
-        sources["resume"]["text"] = "Пять лет  опыта\nпродаж стройматериалов. Знает 1С."
+        sources["resume"]["text"] = "Пять лет  опыта\nпродаж ПО для ресторанов. Знает 1С."
         s = rv_summary(sources)
-        s["findings"][0]["evidence"][0]["quote"] = "Пять лет опыта продаж стройматериалов."
+        s["findings"][0]["evidence"][0]["quote"] = "Пять лет опыта продаж ПО для ресторанов."
         self.assertEqual(C.ground_summary(s, sources), [])
         ev = s["findings"][0]["evidence"][0]
         self.assertEqual(ev["start"], 0)
-        self.assertTrue(sources["resume"]["text"][ev["start"]:ev["end"]].endswith("стройматериалов."))
+        self.assertTrue(sources["resume"]["text"][ev["start"]:ev["end"]].endswith("ресторанов."))
 
     def test_still_rejects_invented_quote_after_normalisation(self):
         sources = rv_sources()
-        sources["resume"]["text"] = "Пять лет  опыта\nпродаж стройматериалов."
+        sources["resume"]["text"] = "Пять лет  опыта\nпродаж ПО для ресторанов."
         s = rv_summary(sources)
         s["findings"][0]["evidence"][0]["quote"] = "Десять лет опыта продаж металлопроката."
         self.assertEqual(C.ground_summary(s, sources), ["ungrounded_quote:finding_1"])
@@ -471,7 +471,7 @@ class InterviewVacancyTest(unittest.TestCase):
         self.assertFalse(any(w.startswith("interviewer_quote:") for w in C.ground_summary(iv_summary(sources), sources)))
 
     def test_quote_from_interviewer_without_labels_is_silent(self):
-        text = "Сплошной текст без меток ролей. Продаю кровлю шесть лет."
+        text = "Сплошной текст без меток ролей. Продаю кассовое ПО шесть лет."
         self.assertFalse(C.quote_from_interviewer(text, text.find("Продаю")))
 
     def test_report_score_null_wording(self):

@@ -12,9 +12,9 @@
   "age": 39,
   "alternate_url": "https://hh.ru/resume/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a001",
   "area": {
-    "id": "76",
-    "name": "Ростов-на-Дону",
-    "url": "https://api.hh.ru/areas/76"
+    "id": "4",
+    "name": "Новосибирск",
+    "url": "https://api.hh.ru/areas/4"
   },
   "birth_date": "1987-11-02",
   "business_trip_readiness": {
@@ -110,11 +110,11 @@
   "experience": [
     {
       "area": {
-        "id": "76",
-        "name": "Ростов-на-Дону",
-        "url": "https://api.hh.ru/areas/76"
+        "id": "4",
+        "name": "Новосибирск",
+        "url": "https://api.hh.ru/areas/4"
       },
-      "company": "  ООО \"Кровля-Демо\"  ",
+      "company": "  ООО \"Меню-Демо\"  ",
       "company_id": null,
       "company_url": null,
       "description": "Отдел из 7 менеджеров.\nРост выручки на 30 % за 2023 год.\n\n\nВнедрила CRM и регламент обработки заявок.",
@@ -128,14 +128,14 @@
     },
     {
       "area": {
-        "id": "76",
-        "name": "Ростов-на-Дону",
-        "url": "https://api.hh.ru/areas/76"
+        "id": "4",
+        "name": "Новосибирск",
+        "url": "https://api.hh.ru/areas/4"
       },
-      "company": "ООО «Альфа-Стройснаб»",
+      "company": "ООО «Альфа-Рестотех»",
       "company_id": null,
       "company_url": null,
-      "description": "Продажи кровли и фасадов застройщикам. Выполнение плана 112 %, 15 новых клиентов-застройщиков.",
+      "description": "Продажи кассового ПО сетям ресторанов. Выполнение плана 112 %, 15 новых сетей-клиентов.",
       "employer": null,
       "end": "2022-02-01",
       "id": "2",
@@ -160,9 +160,9 @@
     },
     {
       "area": {
-        "id": "76",
-        "name": "Ростов-на-Дону",
-        "url": "https://api.hh.ru/areas/76"
+        "id": "4",
+        "name": "Новосибирск",
+        "url": "https://api.hh.ru/areas/4"
       },
       "company": "ООО «Торговый дом Пример»",
       "company_id": null,

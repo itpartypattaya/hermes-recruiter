@@ -352,7 +352,7 @@ class Run(Base):
 
     def test_the_card_fixed_by_the_sample_is_used_even_if_the_recruiter_saves_another_meanwhile(self):
         async def edit_card():
-            await self.a.card_save(VACANCY, edits=[{"op": "update", "id": "materials", "set": {"weight": 50}}])
+            await self.a.card_save(VACANCY, edits=[{"op": "update", "id": "horeca", "set": {"weight": 50}}])
         self.model.on_first = edit_card                                 # version 2 saved during the first answer
         self.run_etalon()
         self.assertEqual(self.wait(self.a.card(VACANCY))["version"], 2)

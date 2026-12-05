@@ -72,7 +72,7 @@ rabota.ru, а для позиций за рубежом LinkedIn и Indeed от�
 
 Дальше попросите агента посмотреть рынок «ещё и на Авито» (или rabota.ru, или LinkedIn и Indeed для позиции за
 рубежом). Агент назовёт площадки и примерный расход до запуска. Параметры тула: `boards` — список площадок,
-`avito_city` — город как в адресе Авито (`moskva`, `rostov-na-donu`; по умолчанию вся Россия), `rabota_region_id` —
+`avito_city` — город как в адресе Авито (`moskva`, `novosibirsk`; по умолчанию вся Россия), `rabota_region_id` —
 номер региона rabota.ru, `abroad_location` и `indeed_country` — место и страна для LinkedIn и Indeed.
 
 ## Что проверено

@@ -163,7 +163,7 @@ def _word_stem(word: str) -> str:
 
 
 def core_name(company: str) -> str:
-    """«ООО «Стройторг-Пример»» → «Стройторг-Пример»: the part that names the employer."""
+    """«ООО «Рестософт-Пример»» → «Рестософт-Пример»: the part that names the employer."""
     name = re.sub(r"(?i)^\s*(ооо|оао|зао|пао|ао|ип|нко|ано|фгуп|муп|гуп|llc|ltd|inc|gmbh)\b\.?\s*", "", company)
     return name.strip(" «»\"'“”„")
 
@@ -435,7 +435,7 @@ def employer_in(text: str, company: str) -> bool:
     stems = [w[:-1] if len(w) > 5 else w for w in words] if len(words) == 1 else [_word_stem(w) for w in words]
 
     def pattern(parts: list[str]) -> str:
-        if len(parts) == 1:                                      # «Стройторг-Приме» → «…-Примера»
+        if len(parts) == 1:                                      # «Рестософт-Приме» → «…-Примера»
             return re.escape(parts[0]) + ENDING
         return r"\s+".join(re.escape(p) + r"[A-Za-zА-Яа-я]{0,4}" for p in parts) + r"(?![0-9A-Za-zА-Яа-я])"
     body = text.replace("ё", "е").replace("Ё", "Е")

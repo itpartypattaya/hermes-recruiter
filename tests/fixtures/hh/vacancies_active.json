@@ -7,9 +7,9 @@
    "apply_alternate_url": "https://hh.ru/applicant/vacancy_response?vacancyId=900000101",
    "archived": false,
    "area": {
-    "id": "76",
-    "name": "Ростов-на-Дону",
-    "url": "https://api.hh.ru/areas/76"
+    "id": "4",
+    "name": "Новосибирск",
+    "url": "https://api.hh.ru/areas/4"
    },
    "auction": {
     "campaign_creation_status": "CAMPAIGN_CREATED",
@@ -53,7 +53,7 @@
     "last_name": "Тестова",
     "middle_name": null
    },
-   "name": "Менеджер по продажам стройматериалов",
+   "name": "Менеджер по продажам ПО для ресторанов",
    "negotiations_state": null,
    "premium": false,
    "published_at": "2013-07-08T16:17:21+0400",
@@ -101,9 +101,9 @@
    "apply_alternate_url": "https://hh.ru/applicant/vacancy_response?vacancyId=900000102",
    "archived": false,
    "area": {
-    "id": "76",
-    "name": "Ростов-на-Дону",
-    "url": "https://api.hh.ru/areas/76"
+    "id": "4",
+    "name": "Новосибирск",
+    "url": "https://api.hh.ru/areas/4"
    },
    "auction": {
     "campaign_creation_status": "CAMPAIGN_CREATED",

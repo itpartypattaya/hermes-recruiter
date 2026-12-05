@@ -51,7 +51,7 @@ VAC, RES = str(48_000_001), str(47_000_001)
 USER = {"id": 46_000_001, "firstname": "Мария", "lastname": "Пример", "name": "Пример и партнёры", "hr": True}
 SEEKER = {"id": 46_000_001, "name": "Пётр Примеров", "email": "seeker@example.com", "hr": False}
 RESUME = {"id": 47_000_001, "firstname": "Алексей", "lastname": "Примеров", "profession": "Менеджер по продажам",
-          "town": {"title": "Ростов-на-Дону"}, "phone1": "+7 (000) 000-00-41", "email": "candidate@example.com",
+          "town": {"title": "Новосибирск"}, "phone1": "+7 (000) 000-00-41", "email": "candidate@example.com",
           "photo": "https://example.com/p.jpg", "contacts": "Telegram: @candidate", "experience": {"id": 3},
           "contacts_bought": True,
           "work_history": [{"name": "ООО «Пример»", "profession": "Менеджер", "yearbeg": 2019, "monthbeg": 2}]}

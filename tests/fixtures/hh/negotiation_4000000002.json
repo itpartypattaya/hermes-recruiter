@@ -262,9 +262,9 @@
   "age": null,
   "alternate_url": "https://hh.ru/resume/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a002?t=4000000002&vacancyId=900000101",
   "area": {
-   "id": "76",
-   "name": "Ростов-на-Дону",
-   "url": "https://api.hh.ru/areas/76"
+   "id": "4",
+   "name": "Новосибирск",
+   "url": "https://api.hh.ru/areas/4"
   },
   "can_view_full_info": true,
   "certificate": [],
@@ -299,11 +299,11 @@
   "experience": [
    {
     "area": {
-     "id": "76",
-     "name": "Ростов-на-Дону",
-     "url": "https://api.hh.ru/areas/76"
+     "id": "4",
+     "name": "Новосибирск",
+     "url": "https://api.hh.ru/areas/4"
     },
-    "company": "ООО «Стройторг-Пример»",
+    "company": "ООО «Рестософт-Пример»",
     "company_id": null,
     "company_url": null,
     "employer": null,
@@ -312,7 +312,7 @@
     "industry": null,
     "position": "Менеджер по продажам",
     "start": "2019-02-01",
-    "description": "Входящие заявки, B2B-продажи стройматериалов, план 4 млн ₽ в месяц."
+    "description": "Входящие заявки, B2B-продажи ПО для ресторанов, план 4 млн ₽ в месяц."
    }
   ],
   "favorited": false,
@@ -382,9 +382,9 @@
   "apply_alternate_url": "https://hh.ru/applicant/vacancy_response?vacancyId=900000101",
   "archived": false,
   "area": {
-   "id": "76",
-   "name": "Ростов-на-Дону",
-   "url": "https://api.hh.ru/areas/76"
+   "id": "4",
+   "name": "Новосибирск",
+   "url": "https://api.hh.ru/areas/4"
   },
   "closed_for_applicants": false,
   "created_at": "2024-02-20T10:24:43+0300",
@@ -402,7 +402,7 @@
   "has_test": false,
   "id": "900000101",
   "insider_interview": null,
-  "name": "Менеджер по продажам стройматериалов",
+  "name": "Менеджер по продажам ПО для ресторанов",
   "premium": false,
   "professional_roles": [
    {

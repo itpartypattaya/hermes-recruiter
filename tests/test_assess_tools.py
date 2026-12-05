@@ -35,12 +35,12 @@ from tests._fakehh import R1, R3, FakeHH, fixture, install
 SETTINGS = {"HH_CLIENT_ID": "cid", "HH_CLIENT_SECRET": "csecret", "HH_USER_AGENT": "test-agent/1.0 (dev@example.com)"}
 VACANCY = "900000101"
 CARD = {
-    "title": "Менеджер по продажам стройматериалов",
+    "title": "Менеджер по продажам ПО для ресторанов",
     "instructions": "Смотри на продажи компаниям.",
     "criteria": [
-        {"id": "location", "label": "Работа в Ростове-на-Дону", "kind": "knockout", "basis": "location"},
+        {"id": "location", "label": "Работа в Новосибирске", "kind": "knockout", "basis": "location"},
         {"id": "b2b", "label": "Продажи B2B", "kind": "required", "weight": 60, "hint": "Продажи компаниям."},
-        {"id": "materials", "label": "Знание стройматериалов", "kind": "preferred", "weight": 40},
+        {"id": "horeca", "label": "Знание ресторанного бизнеса", "kind": "preferred", "weight": 40},
     ],
 }
 PERSONAL = ("Алексей", "Примеров", "+7 (000) 000-00-01", "candidate@example.com", "1992-03-14")
@@ -52,19 +52,19 @@ def task_of(prompt: str) -> str:
 
 
 def fit_answer(task_id, **judged):
-    criteria = {"location": ("supported", ["Город: Ростов-на-Дону"]),
-                "b2b": ("supported", ["B2B-продажи стройматериалов"]),
-                "materials": ("partial", ["Продаю стройматериалы застройщикам и подрядчикам."])}
+    criteria = {"location": ("supported", ["Город: Новосибирск"]),
+                "b2b": ("supported", ["B2B-продажи ПО для ресторанов"]),
+                "horeca": ("partial", ["Продаю кассовое ПО ресторанам и сетям кафе."])}
     criteria.update(judged)
     return {"schema_version": "1.0", "kind": "fit", "task_id": task_id, "score": 100, "score_is_advisory": True,
             "criteria": [{"criterion_id": cid, "evidence_status": status, "explanation": "Кратко.", "quotes": quotes}
                          for cid, (status, quotes) in criteria.items()],
-            "verdict": "Продаёт стройматериалы компаниям.", "findings": [], "insufficient_evidence": [],
+            "verdict": "Продаёт ПО ресторанам.", "findings": [], "insufficient_evidence": [],
             "warnings": []}
 
 
 def card_answer(task_id):
-    return {"schema_version": "1.0", "kind": "card", "task_id": task_id, "title": "Менеджер по продажам стройматериалов",
+    return {"schema_version": "1.0", "kind": "card", "task_id": task_id, "title": "Менеджер по продажам ПО для ресторанов",
             "instructions": "",
             "criteria": [{"id": "b2b", "label": "Опыт продаж B2B от 2 лет", "kind": "required", "weight": 70,
                           "hint": "Продажи компаниям.", "basis": ""},
@@ -85,9 +85,9 @@ def pair_answer(task_id):
             "score_is_advisory": True,
             "criteria": [{"criterion_id": "b2b", "label": "B2B-продажи", "weight": 100, "score": None,
                           "evidence_status": "supported",
-                          "explanation": "Кандидат А и кандидат Б: B2B-продажи стройматериалов."}],
+                          "explanation": "Кандидат А и кандидат Б: B2B-продажи ПО для ресторанов."}],
             "sections": [{"section_id": "comparison", "label": "Сравнение", "value": None, "note": "Сопоставимы."}],
-            "verdict": "Оба продают стройматериалы компаниям; у кандидата Б в резюме указана руководящая должность.",
+            "verdict": "Оба продают ПО ресторанам; у кандидата Б в резюме указана руководящая должность.",
             "findings": [{"finding_id": "finding_1", "fact_key": "management", "category": "clarification",
                           "severity": "low", "confidence": 0.7, "title": "Руководство",
                           "explanation": "Кандидат Б называет себя руководителем отдела продаж.",
@@ -99,10 +99,10 @@ def pair_answer(task_id):
 
 def summary_answer(task_id):
     return {"schema_version": "1.0", "kind": "summary", "task_id": task_id,
-            "profile": [{"text": "Менеджер по продажам в ООО «Стройторг-Пример» с 2019 года", "element": "e2",
-                         "organization": "ООО «Стройторг-Пример»", "period": "2019-02 — по настоящее время",
+            "profile": [{"text": "Менеджер по продажам в ООО «Рестософт-Пример» с 2019 года", "element": "e2",
+                         "organization": "ООО «Рестософт-Пример»", "period": "2019-02 — по настоящее время",
                          "position": "Менеджер по продажам",
-                         "quotes": ["B2B-продажи стройматериалов, план 4 млн ₽ в месяц."]}],
+                         "quotes": ["B2B-продажи ПО для ресторанов, план 4 млн ₽ в месяц."]}],
             "strengths": [], "risks": [], "questions": [], "insufficient_evidence": [], "warnings": []}
 
 
@@ -111,8 +111,8 @@ class VacancySource(unittest.TestCase):
         source = from_hh_vacancy(fixture(f"vacancy_{VACANCY}.json"))
         self.assertEqual((source.role, source.kind, source.ref), ("vacancy", "vacancy", f"hh-vacancy:{VACANCY}"))
         text = source.text
-        for line in ("Должность: Менеджер по продажам стройматериалов", "Опыт: От 1 года до 3 лет",
-                     "- Опыт продаж B2B от 2 лет;", "ООО «Пример Логистик» — поставщик кровли и фасадов.",
+        for line in ("Должность: Менеджер по продажам ПО для ресторанов", "Опыт: От 1 года до 3 лет",
+                     "- Опыт продаж B2B от 2 лет;", "Сервис «Пример Касса» — учёт и онлайн-касса для ресторанов и кафе.",
                      "- Оклад 80 000 ₽ + процент от продаж;", "Продажи B2B, Работа с CRM, Холодные звонки"):
             self.assertIn(line, text)
         for markup in ("<", ">", "&nbsp;", "&laquo;", "&mdash;"):
@@ -162,8 +162,8 @@ class McpCards(McpBase):
         empty, saved, edited, shown, old = self.calls(
             ("recruiter_card", {"vacancy_id": VACANCY}),
             ("recruiter_card_save", {"vacancy_id": VACANCY, "card": CARD, "note": "со слов рекрутера"}),
-            ("recruiter_card_save", {"vacancy_id": VACANCY, "note": "стройматериалы важнее",
-                                     "edits": [{"op": "update", "id": "materials", "set": {"weight": 50}}]}),
+            ("recruiter_card_save", {"vacancy_id": VACANCY, "note": "опыт с ресторанами важнее",
+                                     "edits": [{"op": "update", "id": "horeca", "set": {"weight": 50}}]}),
             ("recruiter_card", {"vacancy_id": VACANCY}),
             ("recruiter_card", {"vacancy_id": VACANCY, "version": 1}))
         empty = self.data(empty)
@@ -173,8 +173,8 @@ class McpCards(McpBase):
         self.assertEqual(self.data(edited)["version"], 2)
         shown = self.data(shown)
         self.assertEqual([h["version"] for h in shown["history"]], [1, 2])
-        self.assertEqual({c["id"]: c["weight"] for c in shown["card"]["criteria"]}["materials"], 50)
-        self.assertEqual({c["id"]: c["weight"] for c in self.data(old)["card"]["criteria"]}["materials"], 40)
+        self.assertEqual({c["id"]: c["weight"] for c in shown["card"]["criteria"]}["horeca"], 50)
+        self.assertEqual({c["id"]: c["weight"] for c in self.data(old)["card"]["criteria"]}["horeca"], 40)
 
     def test_an_age_criterion_is_refused_and_nothing_is_saved(self):
         bad = copy.deepcopy(CARD)
@@ -218,7 +218,7 @@ class McpFit(McpBase):
         task_id, prompt = self.prepare()
         for hidden in PERSONAL:
             self.assertNotIn(hidden, prompt)
-        self.assertIn("B2B-продажи стройматериалов", prompt)
+        self.assertIn("B2B-продажи ПО для ресторанов", prompt)
         out = self.data(self.submit(task_id, fit_answer(task_id)))
         self.assertEqual(out["score"], 80)                    # 60 supported + 40 × 0.5 partial; the model said 100
         self.assertEqual((out["outcome"], out["card_version"], out["resume_id"]), ("scored", 1, R1))
@@ -237,7 +237,7 @@ class McpFit(McpBase):
         result = self.submit(task_id, answer)
         self.assertTrue(result.is_error)
         self.assertIn("invalid_output", text(result))
-        self.assertIn("materials", text(result))
+        self.assertIn("horeca", text(result))
         self.assertIn("submit the whole corrected answer again", text(result))
 
     def test_a_task_nobody_prepared_or_of_another_account_is_refused(self):
@@ -254,7 +254,7 @@ class McpFit(McpBase):
 
     def test_a_resume_changed_on_hh_after_the_task_makes_it_stale(self):
         task_id, _ = self.prepare()
-        self.hh.resumes[R1]["skills"] = "Продаю стройматериалы и кровлю застройщикам."
+        self.hh.resumes[R1]["skills"] = "Продаю кассовое ПО и терминалы ресторанам."
         result = self.submit(task_id, fit_answer(task_id))
         self.assertTrue(result.is_error)
         self.assertIn("stale_task", text(result))
@@ -281,7 +281,7 @@ class McpPairAndSummary(McpBase):
         self.assertIn("Руководство", out["report"])
         out = self.data(done_summary)
         self.assertEqual(out["kind"], "summary")
-        self.assertIn("Стройторг-Пример", out["report"])
+        self.assertIn("Рестософт-Пример", out["report"])
         self.assertTrue(wrong.is_error)                                   # a comparison is no answer to a summary
         self.assertIn("invalid_output", text(wrong))
 
@@ -327,16 +327,16 @@ class HermesAssessment(HermesBase):
             self.assertNotIn(hidden, call["messages"][0]["content"])
 
     def test_a_refused_answer_goes_back_once_with_the_reasons(self):
-        def without_materials(task_id):
+        def without_horeca(task_id):
             answer = fit_answer(task_id)
             answer["criteria"] = answer["criteria"][:2]
             return json.dumps(answer, ensure_ascii=False)
-        self.answers(without_materials, as_json(fit_answer))
+        self.answers(without_horeca, as_json(fit_answer))
         out = self.hermes.call("recruiter_fit", {"vacancy_id": VACANCY, "resume_id": R1})
         self.assertEqual((out.get("score"), out.get("attempts")), (80, 2), out)
         retry = self.hermes.llm_calls[1]["messages"]
         self.assertEqual([m["role"] for m in retry], ["user", "assistant", "user"])
-        self.assertIn("materials", retry[2]["content"])
+        self.assertIn("horeca", retry[2]["content"])
 
     def test_two_refused_answers_end_with_the_reasons_and_no_third_call(self):
         self.answers("Кандидат хороший, беру.", "{}")
@@ -362,7 +362,7 @@ class HermesAssessment(HermesBase):
         pair = self.hermes.call("recruiter_compare", {"resume_a_id": R1, "resume_b_id": R3})
         self.assertEqual(pair.get("kind"), "pair", pair)
         summary = self.hermes.call("recruiter_summary", {"resume_id": R1, "vacancy_id": VACANCY})
-        self.assertIn("Стройторг-Пример", summary.get("report", ""), summary)
+        self.assertIn("Рестософт-Пример", summary.get("report", ""), summary)
         self.assertEqual([c["purpose"] for c in self.hermes.llm_calls],
                          ["hermes-recruiter.card", "hermes-recruiter.pair", "hermes-recruiter.summary"])
 

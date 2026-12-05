@@ -18,7 +18,7 @@ script for it, and never ask for their TenChat password or cookies.
    line («Бонус за рекомендацию: … ₽ после испытательного срока»). No age, gender or other discriminatory
    requirements. The user pastes it into TenChat and publishes it there.
 2. **Search for «Гермес».** «Гермес» is TenChat's plain-text search. Write 3–5 queries in plain Russian, from
-   narrow to broad («руководитель отдела продаж, стройматериалы, Ростов-на-Дону, B2B»), and a filter set for the
+   narrow to broad («руководитель отдела продаж, ПО для ресторанов, Новосибирск, B2B»), and a filter set for the
    20+ filters (position, city, industry, experience). The user runs them.
 3. **First messages.** For candidates the user picked, write short personal first messages: why this person
    (from what the user tells you or pastes from the profile), the role in one line, one clear question. Keep to the

@@ -94,7 +94,7 @@ class Companies(unittest.TestCase):
 
     def test_namesakes_are_a_list_and_branches_are_one_entity(self):
         namesakes = [party("ООО «Ромашка»", inn(n), f"10277000000{n:02d}", region=r)
-                     for n, r in enumerate(("г Москва", "Ростовская обл", "Респ Татарстан", "Пермский край",
+                     for n, r in enumerate(("г Москва", "Новосибирская обл", "Респ Татарстан", "Пермский край",
                                             "Омская обл", "Тульская обл", "г Санкт-Петербург"), 10)]
         branches = [party("ООО «Вектор»", inn(20), "1027700000020"),
                     party("ООО «Вектор»", inn(20), "1027700000020", region="Тульская обл", branch=True)]
@@ -131,8 +131,8 @@ class Companies(unittest.TestCase):
         (home / "hh_tokens.json").write_text(json.dumps({"access_token": "A1", "refresh_token": "R1"}), encoding="utf-8")
         service = RecruiterService(HHConfig.from_settings(SETTINGS, home))
         resume = fixture("resume_full.json")
-        d = FakeDadata(by_name={"ООО «Стройторг-Пример»": [party("ООО «Стройторг-Пример»", inn(1, 61),
-                                                                "1026100000001", reg=(2015, 1), city="Ростов-на-Дону")]})
+        d = FakeDadata(by_name={"ООО «Рестософт-Пример»": [party("ООО «Рестософт-Пример»", inn(1, 54),
+                                                                "1025400000001", reg=(2015, 1), city="Новосибирск")]})
         out = run(V.verify(service.client, "key", resume_id=R1, ask=d))
         self.assertEqual(out["jobs"][0]["status"], "compatible")
         sent = json.dumps(d.asked, ensure_ascii=False)
@@ -223,7 +223,7 @@ class ReviewFindings(unittest.TestCase):
 
     def test_one_match_in_another_region_is_not_found(self):
         d = FakeDadata(by_name={"ООО «Пример»": [party("ООО «Пример»", inn(1), "1027700000001")]})
-        [row] = self.check([job("ООО «Пример»", area="Ростов-на-Дону")], d)
+        [row] = self.check([job("ООО «Пример»", area="Новосибирск")], d)
         self.assertEqual(row["status"], "elsewhere")
 
     def test_a_card_by_id_must_carry_that_id(self):
@@ -264,8 +264,8 @@ class Recheck(unittest.TestCase):
         d = FakeDadata()
         [row] = self.check([job("ООО «Пример» — кандидат Иван Примеров")], d)
         self.assertEqual((row["status"], d.asked), ("needs_id", []))
-        self.check([job("ООО Стройторг Сервис"), job("ООО «Петров Групп»")], d)   # a quoted name is the company's own
-        self.assertEqual([a[1]["query"] for a in d.asked], ["ООО Стройторг Сервис", "ООО «Петров Групп»"])
+        self.check([job("ООО Рестософт Сервис"), job("ООО «Петров Групп»")], d)   # a quoted name is the company's own
+        self.assertEqual([a[1]["query"] for a in d.asked], ["ООО Рестософт Сервис", "ООО «Петров Групп»"])
 
     def test_a_card_without_a_place_does_not_contradict_and_kirov_is_not_kirovsk(self):
         d = FakeDadata(by_name={
@@ -286,7 +286,7 @@ class Recheck(unittest.TestCase):
         self.assertEqual(hh_job.end, "2023-04-30")
 
     def test_a_place_of_work_listed_by_hand_keeps_its_city(self):
-        [listed] = V.jobs_from_list([{"company": "ООО «Пример»", "period": "2020 — 2022", "city": "Ростов-на-Дону"}])
+        [listed] = V.jobs_from_list([{"company": "ООО «Пример»", "period": "2020 — 2022", "city": "Новосибирск"}])
         d = FakeDadata(by_name={"ООО «Пример»": [party("ООО «Пример»", inn(1), "1027700000001")]})
         self.assertEqual(self.check([listed], d)[0]["status"], "elsewhere")
 

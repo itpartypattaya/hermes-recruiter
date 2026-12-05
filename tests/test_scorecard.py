@@ -127,16 +127,16 @@ class EditTest(unittest.TestCase):
         new = S.apply_edits(self.card, [
             {"op": "update", "id": "crm", "set": {"weight": 10, "label": "Работа с amoCRM"}},
             {"op": "remove", "id": "b2b_sales"},
-            {"op": "add", "criterion": {"id": "construction", "label": "Стройматериалы", "kind": "preferred",
+            {"op": "add", "criterion": {"id": "horeca", "label": "Ресторанный бизнес", "kind": "preferred",
                                         "weight": 20}},
             {"op": "update", "id": "people_management", "set": {"kind": "required", "weight": 15}},
             {"op": "instructions", "text": "Смотри на результаты отдела."},
-            {"op": "title", "text": "РОП (кровля)"},
+            {"op": "title", "text": "РОП (ПО для ресторанов)"},
         ])
-        self.assertEqual(new.ids, ["people_management", "sales_management", "crm", "construction"])
+        self.assertEqual(new.ids, ["people_management", "sales_management", "crm", "horeca"])
         self.assertEqual(new.criterion("crm").weight, 10)
         self.assertEqual(new.criterion("people_management").kind, "required")
-        self.assertEqual((new.title, new.instructions), ("РОП (кровля)", "Смотри на результаты отдела."))
+        self.assertEqual((new.title, new.instructions), ("РОП (ПО для ресторанов)", "Смотри на результаты отдела."))
         self.assertEqual(self.card.ids, ["people_management", "sales_management", "b2b_sales", "crm"])  # unchanged
 
     def test_bad_edits_are_refused(self):
@@ -293,7 +293,7 @@ class ScoreTest(unittest.TestCase):
     def test_quotes_related_to_the_criterion(self):
         location = card({"id": "location", "label": "Готов работать в Москве", "kind": "knockout",
                          "basis": "location", "hint": "Город проживания или готовность к переезду."}).criteria[0]
-        self.assertTrue(S.related(location, ["Город: Ростов-на-Дону", "Переезд: не готов к переезду"]))
+        self.assertTrue(S.related(location, ["Город: Новосибирск", "Переезд: не готов к переезду"]))
         self.assertFalse(S.related(location, ["Должность: Руководитель отдела продаж"]))
         self.assertFalse(S.related(location, ["Опыт работы: ООО «Альфа»"]))       # words every resume carries
 

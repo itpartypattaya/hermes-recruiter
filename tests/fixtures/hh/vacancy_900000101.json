@@ -7,14 +7,14 @@
   "address": {
     "building": "1",
     "can_edit": true,
-    "city": "Ростов-на-Дону",
+    "city": "Новосибирск",
     "description": null,
     "id": "301",
-    "lat": 47.2,
-    "lng": 39.7,
+    "lat": 55.0,
+    "lng": 82.9,
     "metro": null,
     "metro_stations": [],
-    "raw": "Ростов-на-Дону, Тестовая улица, 1",
+    "raw": "Новосибирск, Тестовая улица, 1",
     "street": "Тестовая улица"
   },
   "age_restriction": {
@@ -27,9 +27,9 @@
   "approved": false,
   "archived": false,
   "area": {
-    "id": "76",
-    "name": "Ростов-на-Дону",
-    "url": "https://api.hh.ru/areas/76"
+    "id": "4",
+    "name": "Новосибирск",
+    "url": "https://api.hh.ru/areas/4"
   },
   "auto_response": {
     "accept_auto_response": false
@@ -57,7 +57,7 @@
   },
   "created_at": "2012-10-11T13:27:16+0400",
   "department": null,
-  "description": "<p><strong>ООО&nbsp;&laquo;Пример Логистик&raquo;</strong> &mdash; поставщик кровли и фасадов.</p><p><strong>Обязанности:</strong></p><ul><li>Продажи кровельных и фасадных материалов застройщикам и подрядчикам (B2B);</li><li>ведение клиентской базы в CRM<br />и отчётность по воронке;</li><li>выезды на объекты по <em>Ростову-на-Дону</em> и области.</li></ul><p><strong>Требования:</strong></p><ul><li>Опыт продаж B2B от 2 лет;</li><li>знание стройматериалов &mdash; плюс;</li><li>водительские права категории B.</li></ul><p><strong>Условия:</strong></p><ul><li>Оклад 80&nbsp;000 ₽ + процент от продаж;</li><li>график 5/2, офис у метро.</li></ul>",
+  "description": "<p><strong>Сервис&nbsp;&laquo;Пример Касса&raquo;</strong> &mdash; учёт и онлайн-касса для ресторанов и кафе.</p><p><strong>Обязанности:</strong></p><ul><li>Продажи подписки на сервис ресторанам, кафе и сетям общепита (B2B);</li><li>ведение клиентской базы в CRM<br />и отчётность по воронке;</li><li>выезды к клиентам по <em>Новосибирску</em> и области.</li></ul><p><strong>Требования:</strong></p><ul><li>Опыт продаж B2B от 2 лет;</li><li>знание ресторанного бизнеса &mdash; плюс;</li><li>водительские права категории B.</li></ul><p><strong>Условия:</strong></p><ul><li>Оклад 80&nbsp;000 ₽ + процент от продаж;</li><li>график 5/2, офис у метро.</li></ul>",
   "driver_license_types": [
     {
       "id": "B"
@@ -108,7 +108,7 @@
   "manager": {
     "id": "800001"
   },
-  "name": "Менеджер по продажам стройматериалов",
+  "name": "Менеджер по продажам ПО для ресторанов",
   "night_shifts": true,
   "premium": true,
   "previous_id": null,

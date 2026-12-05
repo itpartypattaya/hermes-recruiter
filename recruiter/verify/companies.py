@@ -79,7 +79,7 @@ def core(name: str) -> str:
 def query(company: str) -> str | None:
     """What may be sent to DaData as a company name, or None when it may hold a person's name: two capitalised
     words in a row, one with a surname's ending («Иван Примеров»), anywhere outside quotes — after a company's name
-    too. An unquoted company name that reads like that («ООО Ростов Строй») needs the INN: a safe miss."""
+    too. An unquoted company name that reads like that («ООО Саратов Трейд») needs the INN: a safe miss."""
     name = re.sub(r"\([^)]*\)", " ", company or "")
     name = " ".join(name.split())[:MAX_QUERY]
     if not name or PERSONAL.match(name) or PERSON_WORDS.search(company or ""):

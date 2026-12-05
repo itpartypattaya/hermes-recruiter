@@ -8,8 +8,8 @@ description: Look at the market for a role before writing or pricing a vacancy �
 ## Steps
 
 1. Ask what role and where, if the request does not say. Turn it into a short search phrase of the role as job
-   boards name it («менеджер по продажам стройматериалов», not a whole job description).
-2. Call `recruiter_market` with `text`, and `area_id` (hh area: 1 Москва, 2 Санкт-Петербург, 76 Ростов-на-Дону — or
+   boards name it («менеджер по продажам ПО для ресторанов», not a whole job description).
+2. Call `recruiter_market` with `text`, and `area_id` (hh area: 1 Москва, 2 Санкт-Петербург, 4 Новосибирск — or
    look it up with `hh_dictionaries`) and `trudvsem_region` if the user named a region.
 3. Show the table as it is. The program computed the medians and quartiles; do not recompute, round or average
    them yourself.
@@ -26,7 +26,7 @@ the user's own Apify account (`APIFY_TOKEN`, setup in `docs/setup/apify.md`).
 1. Before the call, say which boards and roughly what it costs: Авито and rabota.ru about $3 per 1 000 listings,
    LinkedIn $0.40, Indeed $0.10; 50 listings per board by default (`apify_limit`, at most 200). Apify's Free plan
    gives $5 a month; when it runs out, Apify stops until next month — nothing is charged.
-2. Pass `boards` and the place: `avito_city` as in an Avito address (`moskva`, `rostov-na-donu`), `rabota_region_id`,
+2. Pass `boards` and the place: `avito_city` as in an Avito address (`moskva`, `novosibirsk`), `rabota_region_id`,
    `abroad_location` and `indeed_country` for roles abroad.
 3. Show the table as it is, and each run's estimate from `apify`. The Avito actor is not confirmed on live listings
    yet (two runs on 06.12 returned none): if Avito comes back empty, say so rather than «no vacancies on Avito». A board in `failed` (no token, no credit left, the

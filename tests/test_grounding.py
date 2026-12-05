@@ -12,11 +12,11 @@ import unittest
 
 from recruiter.core.grounding import locate, locate_within, normalize
 
-RESUME = ("ООО «Стройторг-Пример», Ростов-на-Дону\n"
+RESUME = ("ООО «Рестософт-Пример», Новосибирск\n"
           "Менеджер  по продажам,  2019 — 2022\n"
           "План 4 млн ₽ в месяц, выполнение 112 %.\n"
           "\n"
-          "АО «Кровля-Демо»\n"
+          "АО «Меню-Демо»\n"
           "Ведущий менеджер, 2022 — по наст. время\n"
           "Рост выручки на 30 %, 15 новых клиентов.")
 
@@ -30,7 +30,7 @@ class LocateTest(unittest.TestCase):
     def test_formatting_differences_are_tolerated_and_offsets_are_original(self):
         cases = [
             ("Менеджер по продажам, 2019 - 2022", "Менеджер  по продажам,  2019 — 2022"),  # spaces and dash
-            ('ООО "Стройторг-Пример"', "ООО «Стройторг-Пример»"),                       # quote marks
+            ('ООО "Рестософт-Пример"', "ООО «Рестософт-Пример»"),                       # quote marks
             ("2022 — 2022", None),                                                        # not in the text
         ]
         for quote, original in cases:
@@ -82,7 +82,7 @@ class LocateTest(unittest.TestCase):
 
 class LocateWithinTest(unittest.TestCase):
     def setUp(self):
-        self.first = (0, RESUME.index("АО «Кровля-Демо»"))
+        self.first = (0, RESUME.index("АО «Меню-Демо»"))
         self.second = (self.first[1], len(RESUME))
 
     def test_quote_in_its_own_span_is_found_with_whole_text_offsets(self):

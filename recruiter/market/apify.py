@@ -49,7 +49,7 @@ class ApifyError(RuntimeError):
 
 @dataclass(frozen=True)
 class Where:
-    """Where to look, per board: an Avito city as in its address (moskva, rostov-na-donu; all — the whole country),
+    """Where to look, per board: an Avito city as in its address (moskva, novosibirsk; all — the whole country),
     a rabota.ru region id, a place abroad for LinkedIn and Indeed, Indeed's two-letter country, an hh area id."""
     avito_city: str = "all"
     rabota_region: int | None = None
@@ -261,7 +261,7 @@ def check_boards(boards) -> list[str]:
 def check_where(where: Where) -> Where:
     """The places as the model gave them, checked once here: they go into URLs and actors' inputs."""
     if not re.fullmatch(r"[a-z0-9_-]{1,40}", where.avito_city):
-        raise ApifyError("avito_city is the city as in an Avito address, like moskva or rostov-na-donu (all — the "
+        raise ApifyError("avito_city is the city as in an Avito address, like moskva or novosibirsk (all — the "
                          "whole country)")
     if not re.fullmatch(r"[a-z]{2}", where.indeed_country):
         raise ApifyError("indeed_country is a two-letter country code, like de or gb")

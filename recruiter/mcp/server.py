@@ -538,7 +538,7 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         (only for a user with no hh sign-in: hh's terms forbid collecting from the site). They run on the user's own
         Apify account (APIFY_TOKEN), each a pinned actor, up to apify_limit listings (default 50, max 200) and a
         money cap per run; each run costs Apify credit — tell the human before. avito_city: as in an Avito address
-        (moskva, rostov-na-donu; default all); rabota_region_id: a rabota.ru region number; abroad_location: «Berlin,
+        (moskva, novosibirsk; default all); rabota_region_id: a rabota.ru region number; abroad_location: «Berlin,
         Germany»; indeed_country: two letters (default us)."""
         try:
             account = apify_from_settings(load_settings(service.cfg.home).get)

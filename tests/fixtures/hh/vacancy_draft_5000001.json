@@ -8,7 +8,7 @@
  "age_restriction": null,
  "allow_messages": true,
  "areas": [
-  {"id": "76", "name": "Ростов-на-Дону", "url": "https://api.hh.ru/areas/76"}
+  {"id": "4", "name": "Новосибирск", "url": "https://api.hh.ru/areas/4"}
  ],
  "assigned_manager": {"full_name": "Тестова Вера", "id": "800001"},
  "auto_response": {"accept_auto_response": false},

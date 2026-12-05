@@ -122,7 +122,7 @@ class ServerTools(unittest.TestCase):
 
         server = build_server(self.service, confirm_clients=frozenset({"test-client"}))
         fields = {"name": "Кладовщик на склад", "description": "Приём и выдача товара на складе, учёт в 1С. " * 6,
-                  "area_id": "76", "professional_role_id": "70",
+                  "area_id": "4", "professional_role_id": "70",
                   "salary": {"from": 60000, "to": 80000, "currency": "RUR", "gross": False}}
 
         async def flow():

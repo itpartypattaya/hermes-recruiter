@@ -40,7 +40,7 @@ it is hiding data, not anonymisation under Russian law 152-FZ.
 - For a file, write each position, company and period exactly as the file does; a period needs its years.
 - A number goes only with its own unit and only from the same place of work: «12 человек» is not «12 %».
 - No contacts, links or salary; at L2/L3 no name or age; at L3 no employer names — `generalized` describes each
-  employer by words of that job's text only («дистрибьютор стройматериалов»; not «крупный», not «федеральный»
+  employer by words of that job's text only («дистрибьютор кухонного оборудования»; not «крупный», not «федеральный»
   unless the text says so).
 - A refusal lists what to fix: fix exactly that and submit the whole JSON again.
 

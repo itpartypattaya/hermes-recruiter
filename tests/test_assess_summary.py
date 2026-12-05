@@ -39,8 +39,8 @@ def fact(text, element, organization=None, period=None, position=None, quotes=()
             "position": position, "quotes": list(quotes), **extra}
 
 
-GOOD = fact("Руководитель отдела продаж в ООО «Кровля-Демо» с 2022 года, отдел из 7 менеджеров", "e2",
-            organization='ООО "Кровля-Демо"', period="2022-03 — по настоящее время",
+GOOD = fact("Руководитель отдела продаж в ООО «Меню-Демо» с 2022 года, отдел из 7 менеджеров", "e2",
+            organization='ООО "Меню-Демо"', period="2022-03 — по настоящее время",
             position="Руководитель отдела продаж", quotes=["Отдел из 7 менеджеров."])
 
 
@@ -78,16 +78,16 @@ class SummaryTest(unittest.TestCase):
     def test_facts_glued_from_two_jobs_are_removed(self):
         glued = [
             # the company of e2 with the plan figure of e3, quoted from e3
-            fact("В ООО «Кровля-Демо» выполнение плана 112 %", "e2", organization='ООО "Кровля-Демо"',
+            fact("В ООО «Меню-Демо» выполнение плана 112 %", "e2", organization='ООО "Меню-Демо"',
                  quotes=["Выполнение плана 112 %"]),
             # the same, attached to e3 instead: now the company is foreign
-            fact("В ООО «Кровля-Демо» выполнение плана 112 %", "e3", organization='ООО "Кровля-Демо"',
+            fact("В ООО «Меню-Демо» выполнение плана 112 %", "e3", organization='ООО "Меню-Демо"',
                  quotes=["Выполнение плана 112 %"]),
             # the revenue growth of e2 told about the company of e3, quote of e3 is honest
-            fact("Рост выручки на 30 % в ООО «Альфа-Стройснаб»", "e3", organization="ООО «Альфа-Стройснаб»",
-                 quotes=["Продажи кровли и фасадов застройщикам."]),
+            fact("Рост выручки на 30 % в ООО «Альфа-Рестотех»", "e3", organization="ООО «Альфа-Рестотех»",
+                 quotes=["Продажи кассового ПО сетям ресторанов."]),
             # the period of e2 given to the job of e3
-            fact("Ведущий менеджер в ООО «Альфа-Стройснаб»", "e3", organization="ООО «Альфа-Стройснаб»",
+            fact("Ведущий менеджер в ООО «Альфа-Рестотех»", "e3", organization="ООО «Альфа-Рестотех»",
                  period="2022-03 — по настоящее время"),
         ]
         for item in glued:
@@ -99,8 +99,8 @@ class SummaryTest(unittest.TestCase):
     def test_numbers_and_names_must_stand_in_the_element(self):
         bad = [
             fact("Университет примеров, выпуск 2011 года", "e6", organization="Университет примеров"),
-            fact("Ведущий менеджер в ООО «Альфа-Стройснаб» 3 года", "e3", organization="ООО «Альфа-Стройснаб»"),
-            fact("Работал с сетью «Гамма-Строй»", "e3", organization="ООО «Альфа-Стройснаб»"),
+            fact("Ведущий менеджер в ООО «Альфа-Рестотех» 3 года", "e3", organization="ООО «Альфа-Рестотех»"),
+            fact("Работал с сетью «Гамма-Кафе»", "e3", organization="ООО «Альфа-Рестотех»"),
             fact("План 4 млн в ИП Примерный", "e4", organization="ИП Примерный"),
         ]
         for item in bad:
@@ -112,7 +112,7 @@ class SummaryTest(unittest.TestCase):
         self.assertEqual(len(self.submit(self.answer(profile=[ok])).profile), 1)
 
     def test_unknown_element_or_no_anchor_is_removed(self):
-        for item in (fact("Опыт в «Кровля-Демо»", "e42", organization='ООО "Кровля-Демо"'),
+        for item in (fact("Опыт в «Меню-Демо»", "e42", organization='ООО "Меню-Демо"'),
                      fact("Коммуникабельна и целеустремлённа", "e10")):
             with self.subTest(text=item["text"]):
                 result = self.submit(self.answer(profile=[GOOD], strengths=[item]))
@@ -127,7 +127,7 @@ class SummaryTest(unittest.TestCase):
                          ([GOOD["text"]], [item["text"]]))
 
     def test_reworded_position_is_kept_with_a_warning(self):
-        item = fact("Руководит продажами в ООО «Кровля-Демо»", "e2", organization='ООО "Кровля-Демо"',
+        item = fact("Руководит продажами в ООО «Меню-Демо»", "e2", organization='ООО "Меню-Демо"',
                     position="Директор по продажам")
         result = self.submit(self.answer(profile=[GOOD, item]))
         self.assertEqual(len(result.profile), 2)
@@ -138,8 +138,8 @@ class SummaryTest(unittest.TestCase):
         # a risk now needs a quote found in the resume (Codex review 3, finding 10)
         risk = fact("Короткий срок в ИП Примерный", "e4", organization="ИП Примерный", period="2018-09 — 2019-05",
                     quotes=["Период: 2018-09 — 2019-05"], question="Почему ушли из ИП Примерный через 3 месяца?")
-        questions = ["Как вы строили отдел в «Кровля-Демо»?", "Почему ушли из «Гамма-Строй»?",
-                     "Какой был план в 2020 году?", "Как устроена работа с застройщиками?"]
+        questions = ["Как вы строили отдел в «Меню-Демо»?", "Почему ушли из «Гамма-Кафе»?",
+                     "Какой был план в 2020 году?", "Как устроена работа с сетями ресторанов?"]
         result = self.submit(self.answer(risks=[risk], questions=questions))
         self.assertEqual(len(result.risks), 1)
         self.assertIsNone(result.risks[0].question)
@@ -172,7 +172,7 @@ class SummaryTest(unittest.TestCase):
         prepared_other = prepare_fit(stored, other)
         other_answer = answer_for(prepared_other, people_management=("insufficient", []),
                                   sales_management=("insufficient", []), crm=("insufficient", []),
-                                  english=("insufficient", []), b2b_sales=("supported", ["B2B-продажи стройматериалов"]))
+                                  english=("insufficient", []), b2b_sales=("supported", ["B2B-продажи ПО для ресторанов"]))
         other_answer["findings"] = []
         other_fit = submit_fit(prepared_other.task, stored, [other], other_answer)
         with self.assertRaises(ValueError):
@@ -210,7 +210,7 @@ class ReviewThreeTest(unittest.TestCase):
     def test_risk_without_a_found_quote_is_not_confirmed(self):
         prepared = prepare_summary(self.resume)
         invented = fact("Получала дисциплинарные взыскания", "e3", position="Старший менеджер", question=None)
-        org_only = fact("Конфликты с руководством", "e3", organization="ООО «Альфа-Стройснаб»", question=None)
+        org_only = fact("Конфликты с руководством", "e3", organization="ООО «Альфа-Рестотех»", question=None)
         quoted = fact("Короткий срок в ИП Примерный", "e4", organization="ИП Примерный",
                       quotes=["Период: 2018-09 — 2019-05"], question="Почему ушли из ИП Примерный?")
         result = submit_summary(prepared.task, [self.resume], self.answer(prepared, risks=[invented, org_only, quoted]))

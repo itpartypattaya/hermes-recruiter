@@ -88,7 +88,7 @@ class MessageConfirmation(Base):
         d = self.draft()
         self.assertEqual(self.hh.writes, [])
         self.assertEqual((d["negotiation_id"], d["text"], d["candidate"]), ("4000000001", TEXT, "Примеров Алексей"))
-        self.assertEqual(d["vacancy"], "Менеджер по продажам стройматериалов")
+        self.assertEqual(d["vacancy"], "Менеджер по продажам ПО для ресторанов")
 
     def test_confirmed_draft_reaches_the_candidate_once(self):
         d = self.draft()

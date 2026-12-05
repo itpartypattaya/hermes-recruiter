@@ -56,11 +56,11 @@ class Story(unittest.TestCase):
 
     def test_the_invented_quote_is_not_counted_and_goes_to_a_human(self):
         fit = self.fits[self.demo.N2]
-        materials = next(c for c in fit["criteria"] if c["label"] == "Знание стройматериалов")
-        self.assertEqual(materials["quotes"], [{"text": self.demo.INVENTED, "found": False}])
-        self.assertTrue(materials["status"].startswith("мало данных"), materials["status"])
-        self.assertEqual((fit["outcome"], fit["review"]), ("review", ["materials"]))
-        self.assertEqual(fit["score"], 50)        # B2B partial is half of its weight; materials is not counted
+        horeca = next(c for c in fit["criteria"] if c["label"] == "Знание ресторанного бизнеса")
+        self.assertEqual(horeca["quotes"], [{"text": self.demo.INVENTED, "found": False}])
+        self.assertTrue(horeca["status"].startswith("мало данных"), horeca["status"])
+        self.assertEqual((fit["outcome"], fit["review"]), ("review", ["horeca"]))
+        self.assertEqual(fit["score"], 50)        # B2B partial is half of its weight; horeca is not counted
 
     def test_another_city_without_relocation_is_a_knock_out_left_out_of_the_shortlist(self):
         fit = self.fits[self.demo.N3]

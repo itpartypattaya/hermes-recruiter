@@ -48,11 +48,11 @@ def resume() -> dict:
     r = copy.deepcopy(fixture("resume_full.json"))
     r["id"] = RID
     first = r["experience"][0]
-    first["description"] = ("Входящие заявки, B2B-продажи стройматериалов, план 4 млн ₽ в месяц. "
+    first["description"] = ("Входящие заявки, B2B-продажи ПО для ресторанов, план 4 млн ₽ в месяц. "
                             "Команда 12 человек. Для связи: +7 (000) 000-00-55.")
     second = copy.deepcopy(first)
-    second.update(id="2", company="АО «Кровля-Пример»", position="Специалист по продажам", start="2015-03-01",
-                  end="2019-01-01", description="Розничная сеть кровельных материалов, рост продаж на 30%.",
+    second.update(id="2", company="АО «Кухня-Пример»", position="Специалист по продажам", start="2015-03-01",
+                  end="2019-01-01", description="Розничная сеть кухонного оборудования, рост продаж на 30%.",
                   industries=[{"id": "1", "name": "Розничная торговля"}])
     r["experience"] = [first, second]
     return r
@@ -60,11 +60,11 @@ def resume() -> dict:
 
 def hh_answer(task_id, **over):
     answer = {"task_id": task_id,
-              "profile": "Менеджер по продажам стройматериалов: входящие заявки и B2B, план 4 млн ₽ в месяц.",
+              "profile": "Менеджер по продажам ПО для ресторанов: входящие заявки и B2B, план 4 млн ₽ в месяц.",
               "competencies": ["B2B-продажи", "1С", "Холодные звонки"],
-              "jobs": [{"job": "j1", "duties": ["Обработка входящих заявок от застройщиков."],
+              "jobs": [{"job": "j1", "duties": ["Обработка входящих заявок от ресторанов."],
                         "results": ["Выполнение плана 4 млн ₽ в месяц, команда 12 человек."]},
-                       {"job": "j2", "duties": ["Продажи кровельных материалов в рознице."],
+                       {"job": "j2", "duties": ["Продажи кухонного оборудования в рознице."],
                         "results": ["Рост продаж на 30%."]}]}
     answer.update(over)
     return json.dumps(answer, ensure_ascii=False)
@@ -151,8 +151,8 @@ class FromHh(Base):
         task = self.prepare()
         out = self.submit(task, hh_answer(task["task_id"]))
         text = self.seen(out)
-        for fact in ("Алексей Примеров", "Менеджер по продажам", "Ростов-на-Дону", "34 года", "ООО «Стройторг-Пример»",
-                     "Февраль 2019 — по настоящее время", "АО «Кровля-Пример»", "Март 2015 — Январь 2019",
+        for fact in ("Алексей Примеров", "Менеджер по продажам", "Новосибирск", "34 года", "ООО «Рестософт-Пример»",
+                     "Февраль 2019 — по настоящее время", "АО «Кухня-Пример»", "Март 2015 — Январь 2019",
                      "Рост продаж на 30%."):
             self.assertIn(fact, text)
         for secret in ("000-00-55", "000-00-01", "candidate@example.com", "90000", "90 000"):
@@ -164,7 +164,7 @@ class FromHh(Base):
         task = self.prepare()
         out = self.submit(task, hh_answer(task["task_id"]), "docx")
         self.assertTrue(out["file"].endswith(".docx"))
-        self.assertIn("АО «Кровля-Пример»", self.seen(out))
+        self.assertIn("АО «Кухня-Пример»", self.seen(out))
 
     def test_a_number_of_another_job_or_with_another_unit_is_refused(self):
         task = self.prepare()
@@ -213,20 +213,20 @@ class FromHh(Base):
     def test_l3_generalises_the_employers_by_facts_of_the_job(self):
         task = self.prepare(level="L3")
         jobs = json.loads(hh_answer(task["task_id"]))["jobs"]
-        jobs[0]["generalized"] = "Продавец стройматериалов"
-        jobs[1]["generalized"] = "Розничная сеть кровельных материалов"
+        jobs[0]["generalized"] = "Продавец ПО для ресторанов"
+        jobs[1]["generalized"] = "Розничная сеть кухонного оборудования"
         out = self.submit(task, hh_answer(task["task_id"], jobs=jobs))
         text = self.seen(out)
-        self.assertIn("Розничная сеть кровельных материалов", text)
-        for hidden in ("Стройторг-Пример", "Кровля-Пример"):
+        self.assertIn("Розничная сеть кухонного оборудования", text)
+        for hidden in ("Рестософт-Пример", "Кухня-Пример"):
             self.assertNotIn(hidden, text)
         jobs[1]["generalized"] = "Федеральная розничная сеть"           # «федеральная» is not in the job's text
         self.assertTrue(any("федер" in r for r in self.refused(task, hh_answer(task["task_id"], jobs=jobs))))
-        jobs[1]["generalized"] = "Кровля-Пример, розница"
+        jobs[1]["generalized"] = "Кухня-Пример, розница"
         self.assertTrue(any("names the employer" in r for r in self.refused(task, hh_answer(task["task_id"], jobs=jobs))))
-        jobs[1]["generalized"] = "Розничная сеть кровельных материалов"
-        jobs[0]["duties"] = ["Заявки клиентов Стройторг-Пример."]      # the name of an employer in a bullet
-        self.assertTrue(any("Стройторг-Пример" in r for r in self.refused(task, hh_answer(task["task_id"], jobs=jobs))))
+        jobs[1]["generalized"] = "Розничная сеть кухонного оборудования"
+        jobs[0]["duties"] = ["Заявки клиентов Рестософт-Пример."]      # the name of an employer in a bullet
+        self.assertTrue(any("Рестософт-Пример" in r for r in self.refused(task, hh_answer(task["task_id"], jobs=jobs))))
         jobs[0]["duties"] = ["Обработка входящих заявок."]
         del jobs[1]["generalized"]
         self.assertTrue(any("generalized" in r for r in self.refused(task, hh_answer(task["task_id"], jobs=jobs))))
@@ -272,15 +272,15 @@ class FromHh(Base):
 
     def test_l3_drops_a_course_named_after_an_employer_from_hh(self):
         self.hh.resumes[RID]["education"]["additional"] = [
-            {"name": "Курсы Стройторг-Примера", "organization": "", "result": "", "year": 2020},
+            {"name": "Курсы Рестософт-Примера", "organization": "", "result": "", "year": 2020},
             {"name": "Курсы продаж", "organization": "Пример-школа", "result": "", "year": 2021}]
         task = self.prepare(level="L3")
         jobs = json.loads(hh_answer(task["task_id"]))["jobs"]
-        jobs[0]["generalized"] = "Продавец стройматериалов"
-        jobs[1]["generalized"] = "Розничная сеть кровельных материалов"
+        jobs[0]["generalized"] = "Продавец ПО для ресторанов"
+        jobs[1]["generalized"] = "Розничная сеть кухонного оборудования"
         out = self.submit(task, hh_answer(task["task_id"], jobs=jobs))
         text = self.seen(out)
-        self.assertNotIn("Стройторг", text)
+        self.assertNotIn("Рестософт", text)
         self.assertIn("Курсы продаж", text)
         self.assertTrue(any("course" in w for w in out["warnings"]), out["warnings"])
 
@@ -288,7 +288,7 @@ class FromHh(Base):
         self.hh.resumes[RID]["experience"][1]["description"] += " Компания не федеральная."
         task = self.prepare(level="L3")
         jobs = json.loads(hh_answer(task["task_id"]))["jobs"]
-        jobs[0]["generalized"] = "Продавец стройматериалов"
+        jobs[0]["generalized"] = "Продавец ПО для ресторанов"
         jobs[1]["generalized"] = "Федеральная компания"
         self.assertTrue(any("denies" in r for r in self.refused(task, hh_answer(task["task_id"], jobs=jobs))))
 

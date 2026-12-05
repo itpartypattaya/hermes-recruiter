@@ -519,7 +519,7 @@ class Vacancies(Base):
         self.assertIn("approval panel", out.get("error", ""), out)
         self.assertEqual(self.hermes.asked, [])
 
-    FIELDS = {"name": "Кладовщик на склад", "area_id": "76", "professional_role_id": "70",
+    FIELDS = {"name": "Кладовщик на склад", "area_id": "4", "professional_role_id": "70",
               "description": "Приём и выдача товара на складе, учёт остатков в 1С, сборка заказов по листам подбора. " * 4,
               "salary": {"from": 60000, "to": 80000, "currency": "RUR", "gross": False}}
 

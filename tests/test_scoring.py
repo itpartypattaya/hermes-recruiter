@@ -53,9 +53,9 @@ def answer_for(judged_by_resume: dict):
     return make
 
 
-WEAK = {"materials": ("missing", ["Чувашский — A1 — Начальный"])}            # 60 of 100: no building materials
-STRONG = {"materials": ("supported", ["Продаю стройматериалы застройщикам и подрядчикам."])}        # 100
-KNOCKED = {"location": ("conflicting", ["Город: Ростов-на-Дону"])}                  # a knock-out with a quote
+WEAK = {"horeca": ("missing", ["Чувашский — A1 — Начальный"])}            # 60 of 100: no restaurant experience
+STRONG = {"horeca": ("supported", ["Продаю кассовое ПО ресторанам и сетям кафе."])}        # 100
+KNOCKED = {"location": ("conflicting", ["Город: Новосибирск"])}                  # a knock-out with a quote
 
 
 class ServiceBase(unittest.TestCase):
@@ -116,7 +116,7 @@ class Passes(ServiceBase):
 
     def test_after_the_card_changes_every_response_waits_again(self):
         self.score_all(limit=5)
-        self.wait(self.a.card_save(VACANCY, edits=[{"op": "update", "id": "materials", "set": {"weight": 50}}]))
+        self.wait(self.a.card_save(VACANCY, edits=[{"op": "update", "id": "horeca", "set": {"weight": 50}}]))
         queue = self.wait(self.a.score_queue(VACANCY))
         self.assertEqual((queue["card_version"], queue["waiting"]), (2, 3))
         matrix = self.wait(self.a.matrix(VACANCY))
@@ -228,10 +228,10 @@ class Binding(ServiceBase):
         [row] = self.state.scores(self.hh.me["employer"]["id"], VACANCY, 0)
         self.assertEqual((row["negotiation"], row["resume"], row["score"], row["status"]), (N1, R1, 80, "scored"))
         stored = json.dumps(row, ensure_ascii=False)
-        for quote in ("B2B-продажи стройматериалов", "Продаю стройматериалы", "Город: Ростов-на-Дону"):
+        for quote in ("B2B-продажи ПО для ресторанов", "Продаю кассовое ПО", "Город: Новосибирск"):
             self.assertNotIn(quote, stored)                              # statuses and explanations, no resume text
         self.assertEqual({c["id"]: c["status"] for c in row["body"]["criteria"]},
-                         {"location": "supported", "b2b": "supported", "materials": "partial"})
+                         {"location": "supported", "b2b": "supported", "horeca": "partial"})
 
     def test_a_resume_or_vacancy_other_than_the_responses_is_refused(self):
         with self.assertRaises(Rejected) as wrong_resume:
@@ -260,7 +260,7 @@ class Binding(ServiceBase):
 
 def row(nid, score, outcome="scored", version=1, age=None, months=None, date="2026-12-01T10:00:00+0300",
         statuses=None, status="scored", name=None, questions=(), knocked=()):
-    statuses = statuses or {"location": "supported", "b2b": "supported", "materials": "partial"}
+    statuses = statuses or {"location": "supported", "b2b": "supported", "horeca": "partial"}
     body = ({"error": "resume_unavailable", "reasons": []} if status == "failed" else
             {"task": "t", "verdict": f"Вывод о {nid}.", "questions": list(questions), "knocked_out": list(knocked),
              "review": [], "flags": [],
@@ -283,7 +283,7 @@ class Matrix(unittest.TestCase):
         self.assertEqual([r["negotiation_id"] for r in out["rows"]], ["4", "1", "5", "2", "3"])
         self.assertEqual([r["rank"] for r in out["rows"]], [1, 2, 3, 4, 5])
         self.assertEqual(out["rows"][0]["statuses"], {"location": "supported", "b2b": "supported",
-                                                     "materials": "partial"})
+                                                     "horeca": "partial"})
         table = out["table"]
         self.assertIn("| К1 | К2 | К3 |", table)
         self.assertIn("К2 — Продажи B2B (обязательный, 60 %)", table)
@@ -338,7 +338,7 @@ class Shortlist(unittest.TestCase):
         rows = [row("1", 70), row("3", 95, "knockout", knocked=["location"]), row("4", 90)]
         out = S.shortlist(VACANCY, 1, CARD_V1, rows, "2026-12-05", picks=["3", "1"])
         self.assertEqual(out["negotiation_ids"], ["3", "1"])
-        self.assertIn("Knock-out: «Работа в Ростове-на-Дону»", out["document"])
+        self.assertIn("Knock-out: «Работа в Новосибирске»", out["document"])
         with self.assertRaisesRegex(S.ScoreError, "9"):
             S.shortlist(VACANCY, 1, CARD_V1, rows, "2026-12-05", picks=["1", "9"])
 
@@ -375,7 +375,7 @@ class McpScoring(McpBase):
         matrix = self.data(matrix)
         self.assertEqual([(r["negotiation_id"], r["score"]) for r in matrix["rows"]], [(N1, 80)])
         self.assertIn("| 1 | Примеров Алексей | 80 |", matrix["table"])
-        self.assertIn("# Шортлист: Менеджер по продажам стройматериалов", self.data(short)["document"])
+        self.assertIn("# Шортлист: Менеджер по продажам ПО для ресторанов", self.data(short)["document"])
 
     def test_the_shortlist_as_a_file_in_the_brand(self):
         from recruiter.cv.extract import everything
@@ -386,7 +386,7 @@ class McpScoring(McpBase):
                                ("recruiter_shortlist", {"vacancy_id": VACANCY, "format": "docx"}))
         for result in (pdf, docx):
             seen = " ".join(everything(self.data(result)["file"]).split())
-            self.assertIn("Шортлист: Менеджер по продажам стройматериалов", seen)
+            self.assertIn("Шортлист: Менеджер по продажам ПО для ресторанов", seen)
             self.assertIn("Шортлист кандидатов", seen)               # the file's title property
             self.assertNotIn("Резюме кандидата", seen)
             self.assertIn("Примеров Алексей", seen)

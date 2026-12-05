@@ -12,9 +12,9 @@
  "age": 41,
  "alternate_url": "https://hh.ru/resume/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a003",
  "area": {
-  "id": "76",
-  "name": "Ростов-на-Дону",
-  "url": "https://api.hh.ru/areas/76"
+  "id": "4",
+  "name": "Новосибирск",
+  "url": "https://api.hh.ru/areas/4"
  },
  "birth_date": null,
  "business_trip_readiness": {
@@ -106,14 +106,14 @@
  "experience": [
   {
    "area": {
-    "id": "76",
-    "name": "Ростов-на-Дону",
-    "url": "https://api.hh.ru/areas/76"
+    "id": "4",
+    "name": "Новосибирск",
+    "url": "https://api.hh.ru/areas/4"
    },
-   "company": "ООО «Стройторг-Пример»",
+   "company": "ООО «Рестософт-Пример»",
    "company_id": null,
    "company_url": null,
-   "description": "Входящие заявки, B2B-продажи стройматериалов, план 4 млн ₽ в месяц.",
+   "description": "Входящие заявки, B2B-продажи ПО для ресторанов, план 4 млн ₽ в месяц.",
    "employer": null,
    "end": null,
    "id": "1",
@@ -230,7 +230,7 @@
   "1С",
   "Холодные звонки"
  ],
- "skills": "Продаю стройматериалы застройщикам и подрядчикам.",
+ "skills": "Продаю кассовое ПО ресторанам и сетям кафе.",
  "title": "Руководитель отдела продаж",
  "total_experience": {
   "months": 180

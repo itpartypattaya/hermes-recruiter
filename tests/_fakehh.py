@@ -71,7 +71,7 @@ class FakeHH:
         self.keep_published_drafts = True                 # what hh does with a published draft is not documented
         self.next_draft_id = 5000002
         self.next_vacancy_id = 9000301
-        self.areas = {"76": fixture("area_76.json")}      # GET /areas/{id}; another id is a bad argument
+        self.areas = {"4": fixture("area_4.json")}      # GET /areas/{id}; another id is a bad argument
         self.professional_roles = fixture("professional_roles.json")
         self.now = None                                   # () → epoch for created_at of a published vacancy
 

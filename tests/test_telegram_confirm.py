@@ -101,7 +101,7 @@ class OwnerAnswers(Base):
         self.assertEqual(len(sent), 1)
         self.assertEqual(sent[0]["chat_id"], OWNER)
         self.assertNotIn("parse_mode", sent[0])          # the text is shown as is, markup and links included
-        for part in (TEXT, "Примеров Алексей", "Менеджер по продажам стройматериалов", "test-client 1.0"):
+        for part in (TEXT, "Примеров Алексей", "Менеджер по продажам ПО для ресторанов", "test-client 1.0"):
             self.assertIn(part, sent[0]["text"])
         self.assertEqual(self.draft_status(d), "done")
         self.assertIn("Подтверждено", self.bot.edits[-1][1])

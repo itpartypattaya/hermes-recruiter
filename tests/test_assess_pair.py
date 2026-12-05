@@ -42,7 +42,7 @@ class PairTest(unittest.TestCase):
             "score": None, "score_is_advisory": True,
             "criteria": [{"criterion_id": "b2b", "label": "B2B-продажи", "weight": 60, "score": None,
                           "evidence_status": "supported",
-                          "explanation": "Кандидат А: стройматериалы застройщикам; Кандидат Б: кровля и фасады."},
+                          "explanation": "Кандидат А: ПО для ресторанов; Кандидат Б: кассы для сетей кафе."},
                          {"criterion_id": "management", "label": "Руководство", "weight": 40, "score": None,
                           "evidence_status": "partial",
                           "explanation": "Кандидат А: сведений нет; Кандидат Б: отдел из 7 менеджеров."}],
@@ -114,7 +114,7 @@ class PairTest(unittest.TestCase):
     def test_neutral_wording_is_not_mistaken_for_ranking(self):
         for text in ("Лучше уточнить у кандидата Б масштаб сделок.", "Стоит уточнить у кандидата А состав отдела.",
                      "Кандидат А: шесть лет; Кандидат Б: четыре года.",
-                     "Победитель конкурса «Лучший менеджер года» в резюме Б.", "Б сильнее в кровле, А — в 1С."):
+                     "Победитель конкурса «Лучший менеджер года» в резюме Б.", "Б сильнее в ресторанном ПО, А — в 1С."):
             with self.subTest(text=text):
                 self.assertEqual(ranking_wording({"verdict": text}), [])
 

@@ -49,7 +49,7 @@ SETTINGS = {"HH_CLIENT_ID": "cid", "HH_CLIENT_SECRET": "csecret", "HH_USER_AGENT
 TEXT = "Добрый день! Спасибо за отклик. К сожалению, сейчас мы выбрали другого кандидата. Удачи в поиске!"
 NIDS = [str(5000 + i) for i in range(1, 21)]          # short synthetic response ids: 5001 … 5020
 CHAT = {nid: 8000 + i for i, nid in enumerate(NIDS, 1)}
-VACANCY = "Менеджер по продажам стройматериалов"
+VACANCY = "Менеджер по продажам ПО для ресторанов"
 TOO_MANY = (429, {"request_id": "req-429", "errors": [{"type": "too_many_requests"}]})
 
 

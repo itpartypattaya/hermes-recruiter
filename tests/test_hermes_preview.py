@@ -107,7 +107,7 @@ class PostedPreview(HBase):
 
     def test_a_save_of_a_vacancy_follows_the_same_rule(self):
         self.hermes.secrets["RECRUITER_HH_VACANCY_WRITES"] = "1"
-        fields = {"name": "Кладовщик на склад", "area_id": "76", "professional_role_id": "70",
+        fields = {"name": "Кладовщик на склад", "area_id": "4", "professional_role_id": "70",
                   "description": "Приём и выдача товара на складе, учёт остатков в 1С, сборка заказов. " * 4,
                   "salary": {"from": 60000, "to": 80000, "currency": "RUR", "gross": False}}
         d = self.hermes.call("hh_vacancy_save_draft", {"fields": fields})

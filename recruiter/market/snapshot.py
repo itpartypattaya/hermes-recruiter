@@ -230,7 +230,7 @@ async def snapshot(client, text: str, area: str | None = None, region: str | Non
     from recruiter.market import apify as A
     text = " ".join(str(text or "").split())[:200]
     if not text:
-        raise MarketError("name the role to look for, like «менеджер по продажам стройматериалов»")
+        raise MarketError("name the role to look for, like «менеджер по продажам ПО для ресторанов»")
     try:
         boards = A.check_boards(boards)
         where = A.check_where(where or A.Where(hh_area=area))

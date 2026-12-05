@@ -34,7 +34,7 @@ EMPLOYER = "900001"
 VACANCY_ID = "900000101"
 
 CARD = {
-    "title": "Руководитель отдела продаж (кровля)",
+    "title": "Руководитель отдела продаж (ПО для ресторанов)",
     "instructions": "Смотри на результаты отдела.",
     "criteria": [
         {"id": "people_management", "label": "Есть опыт руководства людьми", "kind": "knockout",
@@ -57,7 +57,7 @@ def answer_for(prepared, **criteria):
     judged = {
         "people_management": ("supported", ["Отдел из 7 менеджеров."]),
         "sales_management": ("supported", ["Должность: Руководитель отдела продаж"]),
-        "b2b_sales": ("supported", ["Продажи кровли и фасадов застройщикам."]),
+        "b2b_sales": ("supported", ["Продажи кассового ПО сетям ресторанов."]),
         "crm": ("supported", ["Внедрила CRM и регламент обработки заявок."]),
         "english": ("partial", ["Английский — B1 — Средний"]),
         "short_tenure": ("missing", []),
@@ -114,7 +114,7 @@ class FitTest(unittest.TestCase):
         self.assertNotIn("{{", prompt)
         self.assertNotIn("<<<ИСТОЧНИК vacancy", prompt)
         self.assertNotIn('"weight"', prompt)                        # the model judges, the code weighs
-        vacancy = from_text("vacancy", f"hh-vacancy:{VACANCY_ID}", "Ищем РОП в Ростов-на-Дону.", "vacancy")
+        vacancy = from_text("vacancy", f"hh-vacancy:{VACANCY_ID}", "Ищем РОП в Новосибирске.", "vacancy")
         with_vacancy = prepare_fit(self.stored, self.resume, vacancy)
         self.assertIn("<<<ИСТОЧНИК vacancy", with_vacancy.prompt)
         self.assertIn("(resume, vacancy)", with_vacancy.prompt)
@@ -313,16 +313,16 @@ class ReviewThreeTest(unittest.TestCase):
 
     def location_answer(self, prepared, status, quotes):
         return self.answer(prepared, [("location", status, quotes),
-                                      ("b2b_sales", "supported", ["Продажи кровли и фасадов застройщикам."]),
+                                      ("b2b_sales", "supported", ["Продажи кассового ПО сетям ресторанов."]),
                                       ("crm", "supported", ["Внедрила CRM и регламент обработки заявок."])])
 
     def test_knockout_needs_explicit_evidence_in_one_place(self):
         stored, prepared = self.prepare(LOCATION_CARD)
         cases = {
             "one real unrelated quote and one that is not there": [
-                "Продажи кровли и фасадов застройщикам.", "Отказалась от переезда в Москву."],
+                "Продажи кассового ПО сетям ресторанов.", "Отказалась от переезда в Москву."],
             "two real quotes from two different places": ["Переезд: не готов к переезду", "Период: 2019-06 — 2022-02"],
-            "one real quote that says nothing about the reason": ["Продажи кровли и фасадов застройщикам."],
+            "one real quote that says nothing about the reason": ["Продажи кассового ПО сетям ресторанов."],
         }
         for name, quotes in cases.items():
             for status in ("conflicting", "missing"):
@@ -332,7 +332,7 @@ class ReviewThreeTest(unittest.TestCase):
                     self.assertEqual(result.scorecard.knocked_out, [])
                     self.assertIn("location", result.scorecard.review)
         proper = submit_fit(prepared.task, stored, [self.resume], self.location_answer(
-            prepared, "conflicting", ["Город: Ростов-на-Дону", "Переезд: не готов к переезду"]))
+            prepared, "conflicting", ["Город: Новосибирск", "Переезд: не готов к переезду"]))
         self.assertEqual(proper.scorecard.knocked_out, ["location"])
 
     def test_silence_is_not_a_zero(self):

@@ -51,12 +51,12 @@ class HHResumeTest(unittest.TestCase):
         self.assertEqual(s.elements[-1].end, len(s.text))
         for a, b in zip(s.elements, s.elements[1:], strict=False):
             self.assertEqual(s.text[a.end:b.start], "\n\n")
-        self.assertEqual(s.element("e3").label, "Опыт работы: ООО «Альфа-Стройснаб», Ростов-на-Дону")
+        self.assertEqual(s.element("e3").label, "Опыт работы: ООО «Альфа-Рестотех», Новосибирск")
         self.assertIsNone(s.element("e99"))
 
     def test_dirty_input(self):
         s = self.source
-        self.assertIn('[e2] Опыт работы: ООО "Кровля-Демо", Ростов-на-Дону', s.text)   # spaces trimmed
+        self.assertIn('[e2] Опыт работы: ООО "Меню-Демо", Новосибирск', s.text)   # spaces trimmed
         self.assertIn("[e4] Опыт работы: ИП Примерный\nПериод: 2018-09 — 2019-05", s.text)  # no town, no text
         self.assertIn("Период: 2016-9 — 2018-08", s.text)                                  # odd date kept
         self.assertIn("Период: 2022-03 — по настоящее время", s.text)

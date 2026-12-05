@@ -89,7 +89,7 @@ class HumanAnswers(Base):
         self.assertFalse(result.is_error, text_of(result))
         self.assertEqual([m["text"] for m in self.hh.chats[7001]], [TEXT])
         self.assertEqual(len(self.asked), 1)
-        for part in (TEXT, "Примеров Алексей", "Менеджер по продажам стройматериалов"):
+        for part in (TEXT, "Примеров Алексей", "Менеджер по продажам ПО для ресторанов"):
             self.assertIn(part, self.asked[0])
 
     def test_accepted_without_the_box_is_not_sent(self):

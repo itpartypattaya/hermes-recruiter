@@ -48,11 +48,11 @@ MAIL = "hr@example.com"
 
 
 def avito(n, salary_text, seller_type="Компания", seller="ООО «Пример-Сервис»", title=None):
-    return {"id": 3000 + n, "url": f"https://www.avito.ru//rostov-na-donu/vakansii/menedzher_{3000 + n}",
+    return {"id": 3000 + n, "url": f"https://www.avito.ru//novosibirsk/vakansii/menedzher_{3000 + n}",
             "title": title or f"Менеджер по продажам {n}", "description": f"Звоните {PHONE}",
             "category": "Вакансии", "salary_value": 60000, "salary_text": salary_text,
-            "published_timestamp": 1796000000000, "location": "Ростов-на-Дону", "address": "ул. Примерная, 1",
-            "latitude": "47.2", "longitude": "39.7", "seller_name": seller, "seller_type": seller_type,
+            "published_timestamp": 1796000000000, "location": "Новосибирск", "address": "ул. Примерная, 1",
+            "latitude": "55.0", "longitude": "82.9", "seller_name": seller, "seller_type": seller_type,
             "seller_url": "https://www.avito.ru/user/0a0a0a0a/profile", "has_phone_contact": True,
             "images": ["https://img.example.com/1.jpg"]}
 
@@ -138,14 +138,14 @@ class Base(unittest.TestCase):
 class AllowListAndCaps(Base):
     def test_a_run_names_the_pinned_build_and_both_caps(self):
         fake = FakeApify([avito(1, "от 60 000 ₽ на руки")])
-        self.snap(fake, ["avito"], where=A.Where(avito_city="rostov-na-donu"), limit=20)
+        self.snap(fake, ["avito"], where=A.Where(avito_city="novosibirsk"), limit=20)
         [(_, path, params, body)] = fake.started()
         self.assertEqual(path, "/acts/stealth_mode~avito-jobs-search-scraper/runs")
         self.assertEqual(params["build"], "0.0.6")
         self.assertEqual(params["maxItems"], 20)
         self.assertEqual(body["max_items_per_url"], 20)                    # the actor's own cap: priced per event
         self.assertEqual(params["maxTotalChargeUsd"], "0.14")              # 2 × (2 starts × 0.005 + 20 × 0.003)
-        self.assertEqual(body["urls"], ["https://www.avito.ru/rostov-na-donu/vakansii?q=%D0%BC%D0%B5%D0%BD%D0%B5"
+        self.assertEqual(body["urls"], ["https://www.avito.ru/novosibirsk/vakansii?q=%D0%BC%D0%B5%D0%BD%D0%B5"
                                         "%D0%B4%D0%B6%D0%B5%D1%80+%D0%BF%D0%BE+%D0%BF%D1%80%D0%BE%D0%B4%D0%B0"
                                         "%D0%B6%D0%B0%D0%BC"])
 
@@ -257,7 +257,7 @@ class NoContacts(Base):
                 self.assertNotIn(secret, dump, (board, secret))
         avito_rows = A.read_avito(avito(1, "от 60 000 ₽")), A.read_avito(avito(2, "от 60 000 ₽", "Частное лицо"))
         self.assertEqual([r["employer"] for r in avito_rows], ["ООО «Пример-Сервис»", ""])
-        self.assertEqual(avito_rows[0]["url"], "https://www.avito.ru/rostov-na-donu/vakansii/menedzher_3001")
+        self.assertEqual(avito_rows[0]["url"], "https://www.avito.ru/novosibirsk/vakansii/menedzher_3001")
         self.assertEqual(avito_rows[0]["published"], "2026-11-30")            # 1796000000000 ms, UTC
 
 
@@ -320,10 +320,10 @@ class HHThroughApify(Base):
 
     def test_without_a_sign_in_it_runs_with_the_warning_about_hhs_terms(self):
         fake = FakeApify([hh_apify(1, 90_000, 120_000), hh_apify(2, 100_000, None, gross=True)])
-        out = self.snap(fake, ["hh"], client=self.no_sign_in(), area="76")
+        out = self.snap(fake, ["hh"], client=self.no_sign_in(), area="4")
         [(_, path, params, body)] = fake.started()
         self.assertEqual((path, params["build"]), ("/acts/memo23~hh-ru-scraper/runs", "0.0.86"))
-        self.assertEqual(body["area"], "76")
+        self.assertEqual(body["area"], "4")
         self.assertIs(body["enrichEmails"], False)
         self.assertEqual(out["sources"]["apify_hh_net"]["from"]["median"], 90_000)
         self.assertEqual(out["sources"]["apify_hh_gross"]["listings"], 1)
@@ -408,7 +408,7 @@ class McpApify(McpBase):
                 mock.patch.object(A, "_http", lambda token: tokens.append(token) or fake), \
                 mock.patch.object(M, "_fetch", tv_fetch([])):
             [out] = self.calls(("recruiter_market", {"text": "менеджер по продажам", "boards": ["avito"],
-                                                     "avito_city": "rostov-na-donu", "apify_limit": 10}))
+                                                     "avito_city": "novosibirsk", "apify_limit": 10}))
         data = self.data(out)
         self.assertEqual(tokens, [TOKEN])
         self.assertEqual(data["sources"]["avito_net"]["listings"], 1)

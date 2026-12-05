@@ -374,13 +374,13 @@ RECRUITER_MARKET = _tool(
     "employers that post most. Listings, not wages: show the table as it is. Other boards (boards) only when the "
     "human asks: they run on the user's own Apify account (APIFY_TOKEN), cost Apify credit — say so before — and hh "
     "through Apify runs only without an hh sign-in.",
-    {"text": {"type": "string", "description": "The role, like «менеджер по продажам стройматериалов»."},
+    {"text": {"type": "string", "description": "The role, like «менеджер по продажам ПО для ресторанов»."},
      "area_id": {"type": "string", "description": "An hh area id (1 Москва, 2 Санкт-Петербург, …); optional."},
      "trudvsem_region": {"type": "string", "description": "A 13-digit region code of «Работа России»; optional."},
      "boards": {"type": "array", "items": {"type": "string", "enum": ["avito", "rabota", "linkedin", "indeed", "hh"]},
                 "description": "Boards to read through Apify: avito, rabota (rabota.ru), linkedin and indeed (roles "
                                "abroad), hh (only for a user with no hh sign-in). Optional."},
-     "avito_city": {"type": "string", "description": "The city as in an Avito address: moskva, rostov-na-donu "
+     "avito_city": {"type": "string", "description": "The city as in an Avito address: moskva, novosibirsk "
                                                      "(default all — the whole country)."},
      "rabota_region_id": {"type": "integer", "description": "A rabota.ru region number; optional."},
      "abroad_location": {"type": "string", "description": "A place abroad for linkedin and indeed, like «Berlin, "

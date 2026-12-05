@@ -64,7 +64,7 @@ DRAFT = "5000001"
 DESCRIPTION = ("Ищем менеджера по продажам логистических услуг для работы с действующими клиентами и поиска новых.\n\n"
                "Задачи: звонки и встречи с клиентами, расчёт стоимости перевозок, ведение сделок в CRM. "
                "Условия: оформление по ТК, оклад и процент от сделок, обучение за счёт компании.")
-FIELDS = {"name": "Менеджер по продажам логистических услуг", "description": DESCRIPTION, "area_id": "76",
+FIELDS = {"name": "Менеджер по продажам логистических услуг", "description": DESCRIPTION, "area_id": "4",
           "professional_role_id": "70", "salary": {"from": 90000, "to": 140000, "currency": "RUR", "gross": True},
           "key_skills": ["Активные продажи", "Работа с CRM"]}
 
@@ -190,10 +190,10 @@ class SaveDraft(Base):
         self.assertEqual(self.hh.writes, [])
         preview = d["preview"]
         for part in ("кандидаты его не видят", "ООО «Пример Логистик»", "Тестова Вера", "Новый черновик",
-                     f"«{FIELDS['name']}»", "Ростов-на-Дону", "Менеджер по продажам, менеджер по работе с клиентами",
+                     f"«{FIELDS['name']}»", "Новосибирск", "Менеджер по продажам, менеджер по работе с клиентами",
                      "Зарплата: 90 000–140 000 RUR за месяц, до вычета", "Активные продажи, Работа с CRM"):
             self.assertIn(part, preview)
-        self.assertNotIn("регион 76", preview)          # the human checks names, not hh's numbers
+        self.assertNotIn("регион 4", preview)          # the human checks names, not hh's numbers
         for paragraph in DESCRIPTION.split("\n\n"):
             self.assertIn(paragraph, preview)
 
@@ -205,7 +205,7 @@ class SaveDraft(Base):
         self.assertEqual(self.human.previews, [])
 
     def test_hh_failing_to_name_the_region_is_not_called_an_unknown_region(self):
-        self.hh.fail_next[("GET", r"/areas/76")] = (503, {"request_id": "req-503", "errors": [{"type": "unavailable"}]})
+        self.hh.fail_next[("GET", r"/areas/4")] = (503, {"request_id": "req-503", "errors": [{"type": "unavailable"}]})
         with self.assertRaises(C.HHError) as cm:
             run(self.vac.save_draft(FIELDS))
         self.assertEqual(cm.exception.status, 503)
@@ -242,7 +242,7 @@ class SaveDraft(Base):
         self.assertEqual([(m, p) for m, p, _ in posts], [("POST", "/vacancies/drafts")])
         body = posts[0][2]
         self.assertEqual(body["name"], FIELDS["name"])
-        self.assertEqual(body["areas"], [{"id": "76"}])
+        self.assertEqual(body["areas"], [{"id": "4"}])
         self.assertEqual(body["professional_roles"], [{"id": "70"}])
         self.assertEqual({k: body["salary_range"][k] for k in ("from", "to", "currency", "gross")},
                          {"from": 90000, "to": 140000, "currency": "RUR", "gross": True})
@@ -321,7 +321,7 @@ class SaveDraft(Base):
         body = self.draft_writes()[0][2]
         self.assertEqual(body["employer_service_id"], "6000001")
         self.assertEqual(body["vacancy_properties"], {"properties": [{"property_type": "HH_STANDARD"}]})
-        self.assertEqual(self.hh.available_asked[0], {"area_id": "76", "professional_role_id": "70"})
+        self.assertEqual(self.hh.available_asked[0], {"area_id": "4", "professional_role_id": "70"})
         self.assertNotIn("warnings", out)
         for package in ("6000002", "6009999"):        # invalid for this region and role; not listed at all
             with self.subTest(package=package):
@@ -455,7 +455,7 @@ class Publish(Base):
         self.assertEqual(self.hh.writes, [])
         preview = d["preview"]
         for part in ("платно", "ООО «Пример Логистик»", "Тестова Вера", "«Менеджер по продажам логистических услуг»",
-                     "Ростов-на-Дону", "Зарплата: 90 000–140 000 RUR за месяц, до вычета",
+                     "Новосибирск", "Зарплата: 90 000–140 000 RUR за месяц, до вычета",
                      "«Стандарт» (доступно: 9); спишется 1 из пакета 6000001 (в нём 7, до 2027-03-22)",
                      f"Черновик hh {DRAFT}, дублей нет"):
             self.assertIn(part, preview)
@@ -465,7 +465,7 @@ class Publish(Base):
         self.assertIsNone(display.unfit(preview, ""))            # Hermes on the computer: 10 lines
         self.assertIn("ведение сделок в CRM", d["description"])  # for the model to show: no room in the approval
         self.assertEqual(d["salary"], "90 000–140 000 RUR за месяц, до вычета")
-        self.assertEqual(self.hh.available_asked[-1], {"area_id": "76", "professional_role_id": "70"})
+        self.assertEqual(self.hh.available_asked[-1], {"area_id": "4", "professional_role_id": "70"})
 
     def test_duplicates_and_another_assigned_manager_are_shown(self):
         self.hh.duplicates[DRAFT] = {"found": 2, "has_duplicates": True, "items": [900000101, 900000102]}
