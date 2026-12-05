@@ -13,6 +13,11 @@ and want an agent to do the reading and the paperwork, not the deciding.
 > Hermes plugin have been tested against the fake only. SuperJob support is experimental and read-only.
 > Русская версия — [README.ru.md](README.ru.md).
 
+![A one-minute demo: the responses to a vacancy, scoring with quotes, the shortlist, a draft reply and the approval](docs/demo/demo.gif)
+
+One minute on invented data: the real server, the fake hh.ru of the tests, canned model answers. The MP4 and how
+it is built — [docs/demo](docs/demo/README.md).
+
 ## One core, two shells
 
 The same Python core runs in two shells. Pick the one that matches where you already work:
