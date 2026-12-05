@@ -381,7 +381,7 @@ class RecruiterService:
     async def responses(self, vacancy_id: str, collection: str = "response", page: int = 0,
                         per_page: int = 20) -> dict:
         data = await self.client.negotiations(vacancy_id, collection=collection, page=page,
-                                              per_page=max(1, min(int(per_page), 100)))
+                                              per_page=max(1, min(int(per_page), hh.NEGOTIATIONS_PAGE)))
         return {"found": data.get("found"), "page": data.get("page"), "pages": data.get("pages"),
                 "items": [response_view(i) for i in data.get("items") or []]}
 

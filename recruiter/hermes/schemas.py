@@ -29,7 +29,7 @@ HH_RESPONSES = _tool(
     {"vacancy_id": _ID,
      "collection": {"type": "string", "description": "Collection id from hh_response_collections (default: response)."},
      "page": {"type": "integer", "description": "Page, from 0."},
-     "per_page": {"type": "integer", "description": "1–100, default 20."}},
+     "per_page": {"type": "integer", "description": "1–50, default 20."}},
     ("vacancy_id",))
 
 HH_RESPONSE = _tool(

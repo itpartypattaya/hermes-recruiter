@@ -56,6 +56,12 @@ class ServerTools(unittest.TestCase):
         self.service = RecruiterService(HHConfig.from_settings(SETTINGS, home), state=state)
         self.server = build_server(self.service)
 
+    def test_a_page_of_responses_larger_than_hh_lists_gets_hhs_largest_page(self):
+        base = self.hh.response_list["items"][0]
+        self.hh.response_list["items"] = [{**base, "id": str(4000000001 + n)} for n in range(60)]
+        out = asyncio.run(self.service.responses("900000101", per_page=100))   # hh refuses 100: 400 per_page
+        self.assertEqual((len(out["items"]), out["pages"]), (50, 2))
+
     def test_only_confirm_tools_write_and_they_are_destructive(self):
         tools = {t.name: t for t in asyncio.run(self.server.list_tools())}
         self.assertEqual(set(tools), READS | WRITES | LOCAL_WRITES)

@@ -182,7 +182,7 @@ class Passes(ServiceBase):
         queue = self.wait(self.a.score_queue(VACANCY, limit=100))
         self.assertEqual((queue["waiting"], len(queue["items"])), (150, 100))
         pages = [p for m, p in self.hh.calls if p == "/negotiations/response"]
-        self.assertEqual(len(pages), 2)
+        self.assertEqual(len(pages), 3)                         # hh lists at most 50 a page
 
     def test_a_response_listed_on_two_pages_waits_once(self):
         items = self.hh.response_list["items"]

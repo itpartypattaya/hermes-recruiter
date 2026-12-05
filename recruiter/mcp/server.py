@@ -195,7 +195,8 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
 
     @server.tool(annotations=READ)
     async def hh_responses(vacancy_id: str, collection: str = "response", page: int = 0, per_page: int = 20) -> dict:
-        """Responses of a vacancy in one collection: candidate, resume id, age if given, experience, chat, actions."""
+        """Responses of a vacancy in one collection: candidate, resume id, age if given, experience, chat, actions.
+        per_page: 1–50 (hh's largest page), default 20."""
         return await explained(service.responses(vacancy_id, collection, page, per_page))
 
     @server.tool(annotations=READ)

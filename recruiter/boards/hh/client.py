@@ -36,6 +36,7 @@ VACANCY_DRAFT_PATH = "/vacancies/drafts"
 EXPIRED_CODES = {"token-expired", "token_expired"}
 REQUEST_TIMEOUT_S = 60
 TOKEN_TIMEOUT_S = 30      # the token POST runs under the inter-process lock: keep it short
+NEGOTIATIONS_PAGE = 50    # hh lists responses at most 50 a page: per_page 51 is a 400 bad_argument (live, 06.12.2026)
 _ID = re.compile(r"^[0-9A-Za-z_]{1,64}$")
 
 

@@ -37,8 +37,8 @@ KINDS = ("card", "fit", "pair", "summary")
 REF = re.compile(r"(hh-resume|hh-vacancy):(\S+)")
 RETRIES = 1
 UNAVAILABLE = (403, 404)     # hh: the resume is closed to this employer or gone (a view limit is 429: not this)
-PAGE = 100                   # responses per hh list page
-MAX_PAGES = 20               # hh lists at most 2000 items
+PAGE = hh.NEGOTIATIONS_PAGE  # responses per hh list page: hh's largest
+MAX_PAGES = 2000 // PAGE     # hh lists at most 2000 items
 QUEUE_LIMIT, MAX_QUEUE = 20, 100
 PASS_LIMIT, MAX_PASS = 3, 5
 # No new candidate in a pass after this many seconds: Hermes's gateway ends a turn after 30 minutes without

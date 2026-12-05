@@ -26,6 +26,8 @@ CHAT_FIELDS = {"text", "idempotency_key", "is_automated", "reply_to_message_id"}
 R1, R2, R3 = ("d0d0d0d0d0d0d0d0d0d0d0d0d0d0a001", "d0d0d0d0d0d0d0d0d0d0d0d0d0d0a002",
               "d0d0d0d0d0d0d0d0d0d0d0d0d0d0a003")
 EMPLOYER_ID = "900001"
+# hh lists responses at most 50 a page: per_page 51 or 100 is a 400 bad_argument (live check, 06.12.2026)
+NEGOTIATIONS_PER_PAGE = 50
 
 
 def fixture(name: str):
@@ -116,13 +118,13 @@ class FakeHH:
         if method == "GET" and path == "/negotiations":
             return 200, copy.deepcopy(self.collection_index)
         if method == "GET" and path == "/negotiations/response":
-            return 200, self.response_page(params)
+            return self.negotiation_page(self.response_list, params)
         if method == "GET" and path == "/vacancies":
             self.searches.append(dict(params))
             return 200, self.page_of({"items": self.search_items}, params)
         m = re.fullmatch(r"/negotiations/([a-z_]+)", path)
         if method == "GET" and m and m.group(1) in self.collection_ids():     # an empty collection lists nothing
-            return 200, self.page_of(self.collection_lists.get(m.group(1), {"items": []}), params)
+            return self.negotiation_page(self.collection_lists.get(m.group(1), {"items": []}), params)
         m = re.fullmatch(r"/resumes/(\w+)/negotiations_history", path)
         if method == "GET" and m:
             if not self.history_paid:
@@ -161,6 +163,11 @@ class FakeHH:
 
     def response_page(self, params: dict) -> dict:
         return self.page_of(self.response_list, params)
+
+    def negotiation_page(self, listing: dict, params: dict) -> tuple[int, dict]:
+        if int(params.get("per_page", 20)) > NEGOTIATIONS_PER_PAGE:
+            return 400, {"request_id": "req-400", "errors": [{"type": "bad_argument", "value": "per_page"}]}
+        return 200, self.page_of(listing, params)
 
     @staticmethod
     def page_of(listing: dict, params: dict) -> dict:

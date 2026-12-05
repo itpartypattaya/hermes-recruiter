@@ -44,7 +44,8 @@ from recruiter.core.scorecard import SCORED, CardError
 
 MANIFEST, RESULTS = "manifest.json", "results.jsonl"
 API_KEY_ENV = "RECRUITER_ETALON_API_KEY"
-PAGE, MAX_PAGES = 100, 20            # hh lists at most 2000 items
+PAGE = hh.NEGOTIATIONS_PAGE         # hh's largest page of responses
+MAX_PAGES = 2000 // PAGE             # hh lists at most 2000 items
 KEEP_SECONDS = 180 * 86400
 
 
