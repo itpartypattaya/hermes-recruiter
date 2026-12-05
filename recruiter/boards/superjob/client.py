@@ -14,6 +14,7 @@ URL is ever put into an error or a log.
 from __future__ import annotations
 
 import json
+import re
 import time
 import urllib.parse
 from dataclasses import dataclass
@@ -21,15 +22,16 @@ from pathlib import Path
 
 from recruiter.core.home import load_settings, recruiter_home, write_private
 from recruiter.core.locking import FileLock
+from recruiter.cv import contacts as C
 
 API = "https://api.superjob.ru/2.0"
 AUTHORIZE = "https://www.superjob.ru/authorize/"
 TIMEOUT_S = 30
 REFRESH_MARGIN_S = 300
 PER_PAGE = 50
-CONTACT_FIELDS = ("phone1", "phone2", "phone", "phones", "email", "contacts", "contact", "skype", "icq", "photo",
-                  "photo_sizes", "address", "messengers", "social_links")
-NAME_FIELDS = ("firstname", "lastname", "middlename")
+# a field whose name says it holds a contact or a photo, under any spelling: phone1, email, other_contacts,
+# socialProfiles, photo_sizes, messengers…
+CONTACT_FIELD = re.compile(r"(?i)phone|mail|contact|skype|icq|photo|address|messenger|social|telegram|whatsapp|viber")
 
 
 class SJError(RuntimeError):
@@ -80,8 +82,13 @@ def read_tokens(path: Path) -> dict | None:
 
 
 def save_tokens(path: Path, answer: dict, now: float) -> dict:
+    """A lifetime that is not a positive number leaves the pair without an expiry: renewed on a 401 only."""
+    lifetime = answer.get("expires_in")
+    if isinstance(lifetime, str) and lifetime.strip().isdigit():
+        lifetime = int(lifetime)
+    usable = isinstance(lifetime, (int, float)) and not isinstance(lifetime, bool) and lifetime > 0
     pair = {"access_token": str(answer["access_token"]), "refresh_token": str(answer.get("refresh_token") or ""),
-            "expires_at": now + float(answer.get("expires_in") or 0)}
+            "expires_at": now + lifetime if usable else None}
     write_private(Path(path), json.dumps(pair))
     return pair
 
@@ -199,17 +206,29 @@ class SJClient:
 
 def listing(body: dict, shape) -> dict:
     objects = body.get("objects")
-    if not isinstance(objects, list):
-        raise SJError("SuperJob's list has no «objects»: the format is not the one this adapter knows")
+    if not isinstance(objects, list) or not all(isinstance(o, dict) for o in objects):
+        raise SJError("SuperJob's list has no «objects» or something else in it: the format is not the one this "
+                      "adapter knows")
     more = body.get("more")
-    return {"items": [shape(o) for o in objects if isinstance(o, dict)], "total": body.get("total"),
+    return {"items": [shape(o) for o in objects], "total": body.get("total"),
             "more": more if isinstance(more, bool) else None,
             "complete": None if not isinstance(more, bool) else not more}
 
 
+def _without_contacts(value):
+    """Fields named for a contact or a photo dropped at any depth; a contact inside a text cut out."""
+    if isinstance(value, str):
+        return C.redact(value)[0]
+    if isinstance(value, list):
+        return [_without_contacts(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _without_contacts(v) for k, v in value.items() if not CONTACT_FIELD.search(str(k))}
+    return value
+
+
 def resume(r: dict) -> dict:
     """A resume without its contacts and photo; the name stays (the recruiter sees it on SuperJob too)."""
-    return {k: v for k, v in r.items() if k not in CONTACT_FIELDS}
+    return _without_contacts(r)
 
 
 def response(o: dict) -> dict:
@@ -218,6 +237,7 @@ def response(o: dict) -> dict:
     letter = o.get("cover_letter")
     if isinstance(letter, list):
         letter = "\n".join(str(x) for x in letter if x)
+    letter = C.redact(letter)[0] if isinstance(letter, str) else None
     nested = o.get("resume") if isinstance(o.get("resume"), dict) else {}
     when = first.get("date_event")
     return {"resume_id": nested.get("id"), "candidate": " ".join(str(nested.get(k)) for k in ("lastname", "firstname")

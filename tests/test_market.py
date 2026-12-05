@@ -138,6 +138,22 @@ class ReviewFindings(Snapshot):
         self.assertEqual(list(out["sources"]), ["hh_net"])
         self.assertIn("500", out["failed"][0])
 
+    def test_a_success_without_a_list_is_a_note_unless_it_says_there_are_none(self):
+        """Codex's recheck: «Работа России» answering 200 without results.vacancies is not «no vacancies» — unless
+        its meta says the total is 0."""
+        self.hh.search_items = [hh_item(1, 100_000, 150_000)]
+
+        async def no_list(url):
+            return {"status": "200", "meta": {"total": 12}, "results": {}}
+        out = self.run_snapshot(no_list)
+        self.assertEqual(list(out["sources"]), ["hh_net"])
+        self.assertIn("format", out["failed"][0])
+
+        async def none_found(url):
+            return {"status": "200", "meta": {"total": 0}, "results": {}}
+        out = self.run_snapshot(none_found)
+        self.assertEqual((out["failed"], out["sources"]["trudvsem"]["listings"]), ([], 0))
+
     def test_odd_fields_and_a_phone_in_a_title(self):
         listing = M.from_trudvsem({"vacancy": {"job-name": "Менеджер, звоните +7 (000) 000-00-31",
                                                "company": "АО Пример", "region": "Тула", "salary_min": 50_000}})

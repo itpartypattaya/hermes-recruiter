@@ -16,6 +16,10 @@
   swapped by POST), tokens with their expiry in `sj_tokens.json` (0600), renewal under the inter-process lock; errors
   show the status and SuperJob's code only. A list without «objects» is a format error. Built on SuperJob's API docs
   2.20 and an 1C integration; not checked on a live account. `docs/setup/superjob.md`.
+- After Codex's code review: a field named for a contact under any spelling («other_contacts», «socialProfiles»)
+  is dropped at any depth, and a phone, e-mail, link or handle inside the resume's text or a cover letter is cut
+  out; a list with something other than objects in it is a format error; a token answer without a usable lifetime
+  is kept without an expiry (renewed on a 401) instead of failing or renewing before every request.
 
 ### Facts and references
 
@@ -26,6 +30,11 @@
   the purpose of the consent only, and a new consent for another purpose or company drops the old answer. The market
   keeps «до вычета» and «на руки» in separate rows, counts a listing seen on two pages once, notes a failing source
   instead of failing or reading it as zero, and drops a phone from a listing's title.
+- After Codex's recheck: a person's name anywhere outside quotes («ООО «Пример» — кандидат Иван Примеров») keeps
+  the line at home; a register card without a place does not make «в другом регионе», and «Киров» is not «Кировск»
+  (whole words for the city, the region named after it still matches); a month ends on its own last day; a place of
+  work listed by hand may carry its city; «Работа России» answering without a list is a note unless it says there
+  are none.
 - `recruiter_verify_companies`: the employers of an hh resume, or the places of work the human confirmed for a
   file, in the Russian register (DaData with the user's `RECRUITER_DADATA_KEY`; only company names and INN/OGRN go
   out). It claims only what it checked: «даты совместимы», «частично», «сверьте ИНН» for one match by name that did

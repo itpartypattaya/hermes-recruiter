@@ -246,7 +246,7 @@ RECRUITER_VERIFY_COMPANIES = _tool(
     "INN go out. A reference, not a verdict: «расхождение» only for an INN/OGRN the human gave.",
     {"resume_id": {"type": "string", "description": "An hh resume id."},
      "jobs": {"type": "array", "items": {"type": "object"},
-              "description": "For a file: [{company, period like «03.2018 — 05.2024», inn?}] the human confirmed."}},
+              "description": "For a file: [{company, period like «03.2018 — 05.2024», inn?, city?}] the human confirmed."}},
     ())
 
 RECRUITER_REFERENCE_CONSENT = _tool(

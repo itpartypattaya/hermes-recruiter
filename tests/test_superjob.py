@@ -9,8 +9,12 @@ Requirements:
 - Errors show the status and SuperJob's error code only — never a token, the secret or a URL.
 - Read only: the vacancies of the signed-in user (all but archived), the responses to a vacancy and a resume —
   without contacts and photo (in the nested resume of a response too); paid contact opening is never called.
-- A list without «objects» is a format error, an empty «objects» is «no responses»; «more» says whether the list is
-  complete; a cover letter comes as a string or as a list.
+  No contact gets out under a field name this adapter does not know («other_contacts», «socialProfiles») or inside
+  a text: a phone or a handle in the resume's text or in a cover letter is cut out (Codex's review).
+- A list without «objects», or with something other than objects in it, is a format error; an empty «objects» is
+  «no responses»; «more» says whether the list is complete; a cover letter comes as a string or as a list.
+- A token answer without a usable lifetime is kept without an expiry (renewed on a 401), not a crash and not a
+  renewal before every request.
 - MCP offers sj_vacancies, sj_responses, sj_resume; doctor says whether SuperJob is set up.
 """
 import asyncio
@@ -113,6 +117,16 @@ class SignIn(Base):
         self.assertEqual((kept["access_token"], kept["expires_at"]), ("AT1", self.now + 86400))
         self.assertIn("www.superjob.ru/authorize/?client_id=cid", S.authorize_url(self.cfg))
 
+    def test_a_token_without_a_usable_lifetime_is_kept_without_an_expiry(self):
+        for lifetime in ("сутки", None):
+            with self.subTest(lifetime=lifetime):
+                self.sj.calls.clear()
+                self.sj.token = {"access_token": "AT1", "refresh_token": "RT1", "expires_in": lifetime}
+                self.run_client("exchange", "the-code")
+                self.assertIsNone(S.read_tokens(self.cfg.tokens_file)["expires_at"])
+                self.run_client("me")
+                self.assertEqual([c["path"] for c in self.sj.calls], ["oauth2/access_token/", "user/current/"])
+
     def test_every_request_carries_the_app_key_and_the_token(self):
         self.sign_in()
         self.run_client("me")
@@ -188,8 +202,28 @@ class Reading(Base):
         with self.assertRaises(S.SJError) as ctx:
             self.run_client("responses", VAC)
         self.assertIn("format", str(ctx.exception))
+        self.sj.answers[f"resumes/received/{VAC}/"] = (200, {"objects": [None], "total": 1, "more": False})
+        with self.assertRaises(S.SJError) as ctx:
+            self.run_client("responses", VAC)
+        self.assertIn("format", str(ctx.exception))
         self.sj.answers[f"resumes/received/{VAC}/"] = (200, {"objects": [], "total": 0, "more": False})
         self.assertEqual(self.run_client("responses", VAC)["items"], [])
+
+    def test_no_contact_under_an_unknown_field_or_inside_a_text(self):
+        card = dict(RESUME, other_contacts="WhatsApp +7 (000) 000-00-43",
+                    socialProfiles=[{"type": "vk", "url": "https://vk.com/candidate"}],
+                    achievements="Выручка 1 500 000 руб. Звоните: +7 (000) 000-00-44",
+                    work_history=[dict(RESUME["work_history"][0], description="Пишите: candidate@example.com")])
+        self.sj.answers[f"resumes/{RES}/"] = (200, card)
+        self.sj.answers[f"resumes/received/{VAC}/"] = (200, {"objects": [
+            {"resume": card, "events": [], "cover_letter": "Мой телефон +7 (000) 000-00-45, Telegram @candidate"}],
+            "more": False})
+        out = json.dumps([self.run_client("resume", RES), self.run_client("responses", VAC)], ensure_ascii=False)
+        for secret in ("000-00-43", "000-00-44", "000-00-45", "vk.com/candidate", "candidate@example.com",
+                       "@candidate", "other_contacts", "socialProfiles"):
+            self.assertNotIn(secret, out)
+        for kept in ("Выручка 1 500 000 руб.", "Мой телефон", "ООО «Пример»", "Алексей"):
+            self.assertIn(kept, out)
 
     def test_a_resume_without_contacts_and_nothing_paid_or_written(self):
         self.sj.answers[f"resumes/{RES}/"] = (200, RESUME)

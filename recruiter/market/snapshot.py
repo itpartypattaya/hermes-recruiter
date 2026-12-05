@@ -167,7 +167,13 @@ async def trudvsem_listings(text: str, region: str | None = None, pages: int = T
         if not isinstance(data, dict) or str(data.get("status")) != "200":
             raise MarketError(f"«Работа России» answered {str((data or {}).get('status'))[:10] if isinstance(data, dict) else 'not JSON'}")
         results = data.get("results") if isinstance(data.get("results"), dict) else {}
-        found = results.get("vacancies") if isinstance(results.get("vacancies"), list) else []
+        found = results.get("vacancies")
+        if not isinstance(found, list):
+            meta = data.get("meta") if isinstance(data.get("meta"), dict) else {}
+            if page == 0 and str(meta.get("total")) != "0":      # «none found» only when the answer says so
+                raise MarketError("«Работа России» answered without a list of vacancies: the format is not the one "
+                                  "this adapter knows")
+            found = []
         items += [from_trudvsem(i) for i in found if isinstance(i, dict)]
         if len(found) < TV_LIMIT:
             break

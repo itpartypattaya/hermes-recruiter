@@ -329,7 +329,7 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
     async def recruiter_verify_companies(resume_id: str | None = None, jobs: list[dict] | None = None) -> dict:
         """Check the employers of a resume in the Russian register of companies (DaData, the user's
         RECRUITER_DADATA_KEY): an hh resume (resume_id), or the places of work the human confirmed for a file (jobs:
-        [{"company", "period": "03.2018 — 05.2024", "inn"?}]). Only company names and INN go out. A reference, not a
+        [{"company", "period": "03.2018 — 05.2024", "inn"?, "city"?}]). Only company names and INN go out. A reference, not a
         verdict: «расхождение» only for an INN/OGRN the human gave."""
         key = load_settings(service.cfg.home).get("RECRUITER_DADATA_KEY", "")
         return await explained(verify(service.client, key, resume_id, jobs))

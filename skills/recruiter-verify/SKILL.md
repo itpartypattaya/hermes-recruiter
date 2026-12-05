@@ -8,7 +8,7 @@ description: Check the facts of a candidate's resume and gather references with 
 ## Employers in the register
 
 1. hh resume: `recruiter_verify_companies` with `resume_id`. A file: first agree with the user on the list of
-   places of work — company as written, period, INN if they know it — and pass it as `jobs`.
+   places of work — company as written, period, INN and city if they know them — and pass it as `jobs`.
 2. Show the report as it is. Read the statuses literally:
    - «даты совместимы» / «частично» — a legal entity of that name existed then; it does not prove the person worked there;
    - «сверьте ИНН» — one company by that name, which did not exist then: ask the user for the INN before anyone

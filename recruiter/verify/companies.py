@@ -17,6 +17,7 @@ source of truth (egrul.nalog.ru).
 """
 from __future__ import annotations
 
+import calendar
 import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -76,17 +77,18 @@ def core(name: str) -> str:
 
 
 def query(company: str) -> str | None:
-    """What may be sent to DaData as a company name, or None when it may be a person's name."""
+    """What may be sent to DaData as a company name, or None when it may hold a person's name: two capitalised
+    words in a row, one with a surname's ending («Иван Примеров»), anywhere outside quotes — after a company's name
+    too. An unquoted company name that reads like that («ООО Ростов Строй») needs the INN: a safe miss."""
     name = re.sub(r"\([^)]*\)", " ", company or "")
     name = " ".join(name.split())[:MAX_QUERY]
     if not name or PERSONAL.match(name) or PERSON_WORDS.search(company or ""):
         return None
-    if LEGAL.match(name) or re.search(r"[«»\"“”„]", name):
-        return name                                       # a legal form or a quoted name: a company
-    words = name.split()
-    looks_personal = 2 <= len(words) <= 3 and all(w[:1].isupper() and w[1:].islower() and w.isalpha()
-                                                   for w in words) and any(SURNAME.search(w.lower()) for w in words)
-    return None if looks_personal else name
+    words = re.findall(r"[^\W\d_]+", re.sub(r"«[^»]*»|\"[^\"]*\"|[“„][^”“]*[”“]", " ", name))
+    for pair in zip(words, words[1:]):
+        if all(w[:1].isupper() and w[1:].islower() for w in pair) and any(SURNAME.search(w.lower()) for w in pair):
+            return None
+    return name
 
 
 def _day(ms) -> str:
@@ -136,12 +138,14 @@ def overlap(e: dict, start: str, end: str) -> str:
 
 
 def _same_place(e: dict, area: str) -> bool:
-    area = area.lower().replace("ё", "е").strip()
-    if not area:
+    """The job's city is the entity's city or a whole word of its region, or the region is named after it
+    («Киров» — «Кировская обл»); «Кировск» is another city. A card without a place does not contradict."""
+    area, city, region = (" ".join(s.lower().replace("ё", "е").split()) for s in (area, e["city"], e["region"]))
+    if not area or not (city or region):
         return True
-    place = f"{e['city']} {e['region']}".lower().replace("ё", "е")
-    stem = area[:max(4, len(area) - 3)]
-    return area in place or stem in place
+    whole = re.compile(rf"(?<!\w){re.escape(area)}(?!\w)")
+    named_after = re.compile(rf"(?<!\w){re.escape(area[:max(4, len(area) - 3)])}")
+    return bool(whole.search(city) or whole.search(region) or named_after.search(region))
 
 
 def judge(job: Job, found: list[dict], by_id: str = "") -> dict:
@@ -249,7 +253,7 @@ def jobs_from_hh(resume: dict) -> list[Job]:
             continue
         employer = job.get("employer") if isinstance(job.get("employer"), dict) else {}
         start, end = str(job.get("start") or "")[:7], str(job.get("end") or "")[:7]   # hh: a month, not a day
-        out.append(Job(str(job["company"]), f"{start}-01" if start else "", f"{end}-31" if end else "",
+        out.append(Job(str(job["company"]), f"{start}-01" if start else "", _month_end(end) if end else "",
                        str((job.get("area") or {}).get("name") or ""), "", str(employer.get("alternate_url") or "")))
     return out
 
@@ -285,14 +289,20 @@ def _bounds(text: str, item: str) -> tuple[str, str]:
         year = int(year)
         if not 1950 <= year <= 2100 or (month is not None and not 1 <= int(month) <= 12):
             raise VerifyError(f"the period of «{item}» has a date that does not exist: {m.group(0)}")
-        out.append((f"{year}-{int(month):02d}-01", f"{year}-{int(month):02d}-31") if month else
+        out.append((f"{year}-{int(month):02d}-01", _month_end(f"{year}-{int(month):02d}")) if month else
                    (f"{year}-01-01", f"{year}-12-31"))
     return out
 
 
+def _month_end(month: str) -> str:
+    """«2024-02» → «2024-02-29»: the last day of the month."""
+    year, m = (int(x) for x in month.split("-"))
+    return f"{month}-{calendar.monthrange(year, m)[1]:02d}"
+
+
 def jobs_from_list(items: list) -> list[Job]:
     """Places of work the human confirmed: [{"company", "period": "03.2018 — 05.2024" | "2024-06 — 2024-08" |
-    "2019 — по н.в." | "2024", "inn"?}]."""
+    "2019 — по н.в." | "2024", "inn"?, "city"?}]; the city is checked against the register as an hh area is."""
     if not isinstance(items, list) or not items:
         raise VerifyError("jobs: a list of {company, period, inn?} the human confirmed")
     out = []
@@ -307,5 +317,6 @@ def jobs_from_list(items: list) -> list[Job]:
         end = dates[1][1] if len(dates) == 2 else ("" if NOW.search(period) else dates[0][1])
         if end and end < start:
             raise VerifyError(f"the period of «{company}» goes backwards")
-        out.append(Job(company, start, end, "", str(item.get("inn") or item.get("ogrn") or "")))
+        out.append(Job(company, start, end, str(item.get("city") or "").strip(),
+                       str(item.get("inn") or item.get("ogrn") or "")))
     return out

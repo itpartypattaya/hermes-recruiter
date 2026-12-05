@@ -254,6 +254,43 @@ class ReviewFindings(unittest.TestCase):
                 V.jobs_from_list([{"company": "ООО «А»", "period": bad}])
 
 
+class Recheck(unittest.TestCase):
+    """Codex's recheck of the review fixes: what it found still partial or new."""
+
+    def check(self, jobs, dadata):
+        return run(V.check(jobs, dadata))
+
+    def test_a_persons_name_after_a_company_name_stays_home(self):
+        d = FakeDadata()
+        [row] = self.check([job("ООО «Пример» — кандидат Иван Примеров")], d)
+        self.assertEqual((row["status"], d.asked), ("needs_id", []))
+        self.check([job("ООО Стройторг Сервис"), job("ООО «Петров Групп»")], d)   # a quoted name is the company's own
+        self.assertEqual([a[1]["query"] for a in d.asked], ["ООО Стройторг Сервис", "ООО «Петров Групп»"])
+
+    def test_a_card_without_a_place_does_not_contradict_and_kirov_is_not_kirovsk(self):
+        d = FakeDadata(by_name={
+            "ООО «Без адреса»": [party("ООО «Без адреса»", inn(10), "1027700000010", region="", city="")],
+            "ООО «Северный»": [party("ООО «Северный»", inn(11), "1027700000011", region="Мурманская обл",
+                                     city="Кировск")],
+            "ООО «Вятский»": [party("ООО «Вятский»", inn(12), "1027700000012", region="Кировская обл", city="Киров")],
+            "ООО «Областной»": [party("ООО «Областной»", inn(13), "1027700000013", region="Кировская обл",
+                                      city="Слободской")]})
+        rows = self.check([job(name, area="Киров") for name in ("ООО «Без адреса»", "ООО «Северный»", "ООО «Вятский»",
+                                                                "ООО «Областной»")], d)
+        self.assertEqual([r["status"] for r in rows], ["compatible", "elsewhere", "compatible", "compatible"])
+
+    def test_a_month_ends_on_its_own_last_day(self):
+        [feb] = V.jobs_from_list([{"company": "ООО «А»", "period": "2024-02 — 2024-02"}])
+        self.assertEqual((feb.start, feb.end), ("2024-02-01", "2024-02-29"))
+        [hh_job] = V.jobs_from_hh({"experience": [{"company": "ООО «А»", "start": "2023-04-01", "end": "2023-04-01"}]})
+        self.assertEqual(hh_job.end, "2023-04-30")
+
+    def test_a_place_of_work_listed_by_hand_keeps_its_city(self):
+        [listed] = V.jobs_from_list([{"company": "ООО «Пример»", "period": "2020 — 2022", "city": "Ростов-на-Дону"}])
+        d = FakeDadata(by_name={"ООО «Пример»": [party("ООО «Пример»", inn(1), "1027700000001")]})
+        self.assertEqual(self.check([listed], d)[0]["status"], "elsewhere")
+
+
 class ReferencesReview(RefBase):
     def test_another_purpose_or_company_drops_the_old_answer(self):
         run(self.r.consent("Мария Пример", "вакансия РОП", "в чате", resume_id=R1, organization="ООО «А»"))
