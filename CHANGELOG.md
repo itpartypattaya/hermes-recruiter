@@ -97,6 +97,19 @@
   is shown with the attempt it will be («повторно после сверки (попытка 2)»), so a yes given to one repeat does not
   cover a later one (the MCP form compares the text).
 
+### Housekeeping
+
+- Drafts with a known outcome (never sent, declined, refused by hh, or done) are deleted 30 days after they were
+  made — as long as the downloaded resumes are kept; a draft whose outcome is unknown, or that is stuck confirming, is
+  kept whatever its age.
+- `doctor` removes `hh_tokens.json.<pid>.tmp` (and SuperJob's) left by a process killed while saving a pair, when it
+  holds nothing new; one with a whole pair newer than the token file is kept and named — it may be the only valid one.
+- The etalon without hh's history: a run whose recall and knock-outs pass and whose cut does not is «not proven»
+  (`not_proven`), not failed — refusals after a call stay among the rejected and pull the measured cut down; the
+  report says so. A recall below its threshold still fails; with `--history` the verdicts are as before.
+- Tests: the bot-lock test on Windows killed the venv redirector instead of the interpreter holding the lock, and now
+  and then found the lock still taken; it now starts the real interpreter.
+
 ## 0.1.0a1 — 2026-12-05
 
 The first pre-release: a tag in the private repository, not published to PyPI. It holds the work from the plan's

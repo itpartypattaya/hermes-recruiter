@@ -16,6 +16,13 @@ count every response without a confident outcome against the plugin: an invited 
 scored as dropped (the matrix puts it after every score), a rejected one as kept. A verdict
 needs both views: the rates over the scored part may pass while the whole sample does not confirm them.
 
+Without hh's history (`history: not_used`, the usual case: hh gives it only with paid API access) the «rejected»
+also hold people the recruiter turned down after a call: their resume passed, and the plugin keeps them, as it
+should. Each of them pulls the measured cut down, never up, so the cut is a lower bound there, while the recall is
+measured on clean data (the invited). A run whose recall and knock-outs pass and whose cut does not is therefore
+«not proven», not «failed»; a recall below its threshold fails whatever the history (plan, decision of 06.12).
+With the history a refusal after an invitation counts as invited and the verdicts are as above.
+
 Rates come with a 95 % Wilson interval: 30 of 30 is a pass on the sample, and still only says «at least ~89 %»
 about other responses. The report holds counts and rates only: no names, no ids of candidates.
 """
@@ -46,6 +53,10 @@ VERDICTS = {
     "pass_on_scored": "◐ Пороги пройдены на оценённой части; по всей выборке (неоценённые — против плагина) "
                       "результат не подтверждён.",
     "fail": "❌ Незачёт: хотя бы один порог не пройден.",
+    "not_proven": "◌ Не доказано: полнота по «звать» и knock-out в норме, отсечение ниже порога. История откликов "
+                  "не читалась, поэтому в «отказах» есть и отказы после звонка: по резюме такие люди прошли, плагин "
+                  "их честно оставляет, и каждый тянет измеренное отсечение вниз — это нижняя граница, а не провал. "
+                  "Доказать можно выборкой с `--history` (платный доступ к API hh).",
     "incomplete": "⏳ Прогон не закончен: часть выборки ещё не оценена — запустите `run` ещё раз. Зачёта нет.",
     "insufficient": "— Нечего считать: нет оценённых позванных или отказанных.",
 }
@@ -136,8 +147,9 @@ def _counts(sample: list[dict], results: dict[str, dict], cut_score: int) -> dic
     return counts
 
 
-def measure(sample: list[dict], results: dict[str, dict], cut_score: int, thresholds: dict) -> dict:
-    """Counts, rates over the scored part and over the whole sample, and the verdict, at one cut score."""
+def measure(sample: list[dict], results: dict[str, dict], cut_score: int, thresholds: dict, history: str) -> dict:
+    """Counts, rates over the scored part and over the whole sample, and the verdict, at one cut score. history:
+    the manifest's `used` / `not_used` — without it a cut below its threshold alone is «not proven»."""
     c = _counts(sample, results, cut_score)
     inv, rej = c["invited"], c["rejected"]
     scored_inv = inv["cut"] + inv["kept"]
@@ -149,17 +161,19 @@ def measure(sample: list[dict], results: dict[str, dict], cut_score: int, thresh
     whole = {"recall": Rate(inv["kept"], inv["sample"]), "cut": Rate(rej["cut"], rej["sample"]),
              "knockout": Rate(inv["knockout"] + inv["failed"] + inv["pending"], inv["sample"])}
 
-    def passes(r: dict) -> bool:
+    def invited_pass(r: dict) -> bool:
         return (r["recall"].value is not None and r["recall"].value >= thresholds["recall"]
-                and r["cut"].value is not None and r["cut"].value >= thresholds["cut"]
                 and r["knockout"].value is not None and r["knockout"].value <= thresholds["knockout"])
+
+    def passes(r: dict) -> bool:
+        return invited_pass(r) and r["cut"].value is not None and r["cut"].value >= thresholds["cut"]
 
     if inv["pending"] or rej["pending"]:
         verdict = "incomplete"
     elif not scored_inv or not (rej["cut"] + rej["kept"]):
         verdict = "insufficient"
     elif not passes(rates):
-        verdict = "fail"
+        verdict = "not_proven" if history != "used" and invited_pass(rates) else "fail"
     else:
         verdict = "pass" if passes(whole) else "pass_on_scored"
     return {"cut_score": cut_score, "counts": c, "rates": {k: v.to_dict() for k, v in rates.items()},
@@ -168,9 +182,9 @@ def measure(sample: list[dict], results: dict[str, dict], cut_score: int, thresh
 
 def evaluate(manifest: dict, results: dict[str, dict]) -> dict:
     """The verdict at the manifest's cut score and, for reference only, the same at the grid's cut scores."""
-    sample, thresholds = manifest["sample"], manifest["thresholds"]
-    main = measure(sample, results, manifest["cut_score"], thresholds)
-    grid = [measure(sample, results, s, thresholds) for s in manifest["grid"]]
+    sample, thresholds, history = manifest["sample"], manifest["thresholds"], manifest["history"]
+    main = measure(sample, results, manifest["cut_score"], thresholds, history)
+    grid = [measure(sample, results, s, thresholds, history) for s in manifest["grid"]]
     return {"main": main, "grid": [{"cut_score": g["cut_score"], "rates": g["rates"], "verdict": g["verdict"]}
                                    for g in grid]}
 

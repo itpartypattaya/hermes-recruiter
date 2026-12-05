@@ -19,6 +19,8 @@ Requirements (plan, section «Эталон для отбора» and the step «
   responses, the same rates over the whole sample count every response without an outcome against the plugin.
   A verdict needs all thresholds; passing only on the scored part is a separate verdict; an unfinished run has
   none. Rates carry a 95 % Wilson interval. Other cut scores are shown for reference and change no verdict.
+  Without hh's history (decision of 06.12) a cut below its threshold with recall and knock-outs passing is «not
+  proven», not failed, and the report says why; a recall or knock-outs past their thresholds fail all the same.
 - The report holds counts and rates only: no names, no response or resume ids.
 - A fit by resume gives the model the same text as a fit by response (only the task id differs).
 - Folders of samples fixed more than 180 days ago are deleted at the next sample.
@@ -405,14 +407,17 @@ class Run(Base):
             self.assertNotIn(name, stored)
         self.assertIn("Полнота по «звать»", text)
 
-    def test_strong_invited_and_weak_rejected_pass_at_cut_70_and_fail_at_50(self):
+    def test_strong_invited_and_weak_rejected_pass_at_cut_70_and_not_at_50(self):
         self.run_etalon()
         m = CLI.load_manifest(self.root / "run")
         results = self.results()
-        self.assertEqual(E.measure(m["sample"], results, 70, m["thresholds"])["verdict"], "pass")
-        self.assertEqual(E.measure(m["sample"], results, 50, m["thresholds"])["verdict"], "fail")  # 60 ≥ 50: kept
+        self.assertEqual(m["history"], "not_used")
+        self.assertEqual(E.measure(m["sample"], results, 70, m["thresholds"], "not_used")["verdict"], "pass")
+        # 60 ≥ 50: the rejected are kept, the invited too — without the history that is «not proven», with it a fail
+        self.assertEqual(E.measure(m["sample"], results, 50, m["thresholds"], "not_used")["verdict"], "not_proven")
+        self.assertEqual(E.measure(m["sample"], results, 50, m["thresholds"], "used")["verdict"], "fail")
         outcome = E.evaluate(m, results)
-        self.assertEqual(outcome["main"]["verdict"], "fail")            # the manifest's 50, whatever the grid says
+        self.assertEqual(outcome["main"]["verdict"], "not_proven")      # the manifest's 50, whatever the grid says
         self.assertEqual({g["cut_score"]: g["verdict"] for g in outcome["grid"]}[70], "pass")
 
 
@@ -452,7 +457,7 @@ class Measure(unittest.TestCase):
 
     def verdict(self, inv_rows, rej_rows, invited=20, rejected=10):
         results = {**self.rows("i", *inv_rows), **self.rows("r", *rej_rows)}
-        return E.measure(self.sample(invited, rejected), results, 50, self.T)
+        return E.measure(self.sample(invited, rejected), results, 50, self.T, "used")   # the rules with the history
 
     def test_the_thresholds_hold_at_their_boundaries(self):
         ok = self.verdict([(18, self.KEPT), (1, self.LOW), (1, self.KO)], [(4, self.LOW), (6, self.KEPT)])
@@ -526,6 +531,64 @@ class Measure(unittest.TestCase):
         self.assertIn("reasoning `medium`", line("medium"))
         self.assertNotIn("temperature 0", line("medium"))               # reasoning on: no temperature was sent
         self.assertTrue(line(None).endswith("temperature 0"))           # an old manifest: as before
+
+
+class WithoutHistory(unittest.TestCase):
+    """Plan, decision of 06.12: without hh's history the «rejected» hold refusals after a call too — the cut is a
+    lower bound there, the recall is clean. A run that keeps the invited and cuts too few of the rejected is «not
+    proven», not failed, and the report says why; a recall or knock-outs past their thresholds fail all the same; with
+    the history the verdicts stay as they were."""
+    T = dict(E.THRESHOLDS)
+    KEPT, LOW, KO = Measure.KEPT, Measure.LOW, Measure.KO
+
+    def manifest(self, history: str, inv_rows, rej_rows, invited=20, rejected=10):
+        sample = Measure.sample(invited, rejected)
+        results = {**Measure.rows("i", *inv_rows), **Measure.rows("r", *rej_rows)}
+        m = {"vacancy": VACANCY, "model": {"name": MODEL, "host": "llm.example.com"},
+             "card": {"version": 3, "digest": "abcdef0123456789"}, "per_class": 40, "seed": 1,
+             "population": {"invited": invited, "rejected": rejected, "truncated": False},
+             "classes": {"invited": ["phone_interview"], "rejected": ["discard_by_employer"]},
+             "history": history, "relabeled": 0, "cut_score": 50, "grid": [30, 70], "thresholds": self.T,
+             "sample": sample}
+        return m, E.evaluate(m, results)
+
+    LOW_CUT = ([(20, (KEPT))], [(3, LOW), (7, KEPT)])                   # recall 100 %, cut 30 %
+
+    def test_a_cut_below_its_threshold_alone_is_not_proven_without_the_history(self):
+        _, out = self.manifest("not_used", *self.LOW_CUT)
+        self.assertEqual(out["main"]["verdict"], "not_proven")
+        self.assertEqual(out["main"]["rates"]["cut"]["value"], 0.3)
+
+    def test_with_the_history_the_same_run_fails(self):
+        _, out = self.manifest("used", *self.LOW_CUT)
+        self.assertEqual(out["main"]["verdict"], "fail")
+
+    def test_a_recall_below_its_threshold_fails_without_the_history_too(self):
+        _, out = self.manifest("not_used", [(17, self.KEPT), (3, self.LOW)], [(3, self.LOW), (7, self.KEPT)])
+        self.assertEqual(out["main"]["verdict"], "fail")
+        _, out = self.manifest("not_used", [(17, self.KEPT), (3, self.LOW)], [(5, self.LOW), (5, self.KEPT)])
+        self.assertEqual(out["main"]["verdict"], "fail")                # the cut passes, the recall does not
+
+    def test_too_many_knock_outs_of_the_invited_fail_without_the_history_too(self):
+        _, out = self.manifest("not_used", [(18, self.KEPT), (2, self.KO)], [(3, self.LOW), (7, self.KEPT)])
+        self.assertEqual(out["main"]["verdict"], "fail")
+
+    def test_a_pass_stays_a_pass_without_the_history(self):
+        _, out = self.manifest("not_used", [(20, self.KEPT)], [(4, self.LOW), (6, self.KEPT)])
+        self.assertEqual(out["main"]["verdict"], "pass")
+
+    def test_the_grid_follows_the_same_rule(self):
+        _, out = self.manifest("not_used", *self.LOW_CUT)
+        self.assertEqual({g["cut_score"]: g["verdict"] for g in out["grid"]}, {30: "not_proven", 70: "not_proven"})
+
+    def test_the_report_says_why_it_is_not_proven(self):
+        m, out = self.manifest("not_used", *self.LOW_CUT)
+        text = E.report(m, out)
+        self.assertIn("Не доказано", text)
+        self.assertIn("отказы после звонка", text)
+        self.assertIn("нижняя граница", text)
+        self.assertIn("--history", text)
+        self.assertNotIn("Незачёт", text)
 
 
 class SameText(Base):
