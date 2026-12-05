@@ -581,15 +581,19 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
 
     @server.tool(annotations=READ)
     async def sj_vacancies(page: int = 0) -> dict:
-        """SuperJob (experimental, read only): the vacancies of the signed-in user, all but archived — a page of 50.
-        complete is false when more pages follow, null when SuperJob did not say."""
+        """SuperJob (experimental, read only): the vacancies of the signed-in user, all but archived — a page of 50,
+        with resumes_all / resumes_new (all and new responses). complete is false when more pages follow, null when
+        SuperJob did not say; SuperJob gives no more than 500 items of a list (warning says how many are cut)."""
         return await explained(superjob("vacancies", page))
 
     @server.tool(annotations=READ)
-    async def sj_responses(vacancy_id: str, page: int = 0) -> dict:
-        """SuperJob (experimental, read only): the responses to a vacancy — candidate, title, town, date, cover
-        letter; no contacts. A page of 50."""
-        return await explained(superjob("responses", vacancy_id, page))
+    async def sj_responses(vacancy_id: str, page: int = 0, since: str | None = None,
+                           until: str | None = None) -> dict:
+        """SuperJob (experimental, read only): the responses candidates sent to a vacancy — candidate, title, town,
+        date of the response, is_new, cover letter; no contacts. A page of 50. Only responses within a window of days
+        (YYYY-MM-DD, UTC, both included): the last 90 days unless since / until are given; the answer names it in
+        window. SuperJob gives no more than 500 items of a list: narrow the window to read past them."""
+        return await explained(superjob("responses", vacancy_id, page, since, until))
 
     @server.tool(annotations=READ)
     async def sj_resume(resume_id: str) -> dict:
