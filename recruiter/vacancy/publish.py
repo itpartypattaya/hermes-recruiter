@@ -315,7 +315,8 @@ def publish_text(payload: dict, preview: dict, digest: str) -> str:
 # ── an attempt with no clear answer ───────────────────────────────────────────
 
 def when(epoch: float) -> str:
-    return datetime.fromtimestamp(epoch, MSK).strftime("%d.%m.%Y %H:%M МСК")
+    # an ASCII format: before 3.12 Windows encodes it in the locale's code page, where «МСК» may not exist
+    return datetime.fromtimestamp(epoch, MSK).strftime("%d.%m.%Y %H:%M") + " МСК"
 
 
 def hh_time(value) -> float | None:

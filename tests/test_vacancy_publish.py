@@ -38,6 +38,7 @@ No network: the fake hh of tests/_fakehh.py.
 import asyncio
 import copy
 import json
+import locale
 import tempfile
 import unittest
 from pathlib import Path
@@ -434,6 +435,18 @@ class Publish(Base):
         self.denied("other_session", self.vac.publish_confirm(d["draft_id"], DRAFT, self.human))
         self.assertEqual(len(self.hh.publish_writes()), 1)
         self.assertEqual(self.journal(), "unknown")
+
+    def test_the_refusal_after_a_lost_answer_names_the_time_under_a_non_russian_locale(self):
+        """A Windows with an English locale (as on GitHub's runners) and Python 3.11: the time of the attempt in Moscow
+        time must not break the refusal that tells the human what happened."""
+        before = locale.setlocale(locale.LC_CTYPE)
+        self.addCleanup(locale.setlocale, locale.LC_CTYPE, before)
+        locale.setlocale(locale.LC_CTYPE, "C")
+        d = self.draft()
+        self.hh.lose.add(("POST", f"/vacancies/drafts/{DRAFT}/publish"))
+        with self.assertRaises(Refused):
+            self.confirm(d)
+        self.refused(self.vac.publish_draft(DRAFT), "unknown state: it was sent on", " МСК")
 
     def test_the_evidence_says_when_the_draft_is_gone_and_no_vacancy_showed_up(self):
         self.hh.keep_published_drafts = False
