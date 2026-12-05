@@ -1,7 +1,8 @@
 """Local state in SQLite: drafts waiting for a human and what was done with them; criteria cards, the
 assessment tasks given to a model and the scores of responses.
 
-No candidate database (hh.ru terms, 4.3): rows hold ids, statuses, the text the human approved, criteria
+No candidate database (hh.ru terms, 4.3): rows hold ids, statuses, the text the human approved (a draft with a
+known outcome is kept 30 days, core.confirm.KEEP_SECONDS; one whose outcome is unknown stays), criteria
 cards, digests of sources and scores of responses to the employer's own vacancies (kept 180 days), not resumes. Every row carries the hh employer it was made under: after a sign-in to another employer
 account the old rows are not used. The schema version lives in `PRAGMA user_version`; each migration runs in its own
 write transaction and re-reads the version inside it, so two processes opening a new file at once
@@ -249,6 +250,14 @@ class State:
             "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (draft_id, kind, session, employer, manager, json.dumps(payload, ensure_ascii=False, sort_keys=True),
              digest, created_at, json.dumps(preview or {}, ensure_ascii=False, sort_keys=True)))
+
+    def delete_old_drafts(self, keep_after: float) -> int:
+        """Delete the drafts made before keep_after whose outcome is known: pending (never sent, declined or refused
+        by hh) and done. An unknown draft — its action may have gone through — is kept whatever its age, and so is
+        a confirming one: a confirmation that died mid-request left its outcome as unknown. One statement, so an
+        interrupted cleanup deletes nothing and the next one does it all. Returns how many went."""
+        return self._db.execute("DELETE FROM drafts WHERE created_at < ? AND status IN ('pending', 'done')",
+                                (keep_after,)).rowcount
 
     def get_draft(self, draft_id: str) -> sqlite3.Row | None:
         return self._db.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone()

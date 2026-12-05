@@ -33,6 +33,10 @@ from dataclasses import dataclass
 from recruiter.core.state import State
 
 TTL_SECONDS = 600
+# Drafts hold the approved text and the names in the preview; one whose outcome is known is kept as long as the
+# downloaded resumes it was written about (30 days), then goes when a new draft is made. Far longer than any
+# confirmation can last (TTL_SECONDS and a request), so a draft that may still be retried is never deleted.
+KEEP_SECONDS = 30 * 86400
 OTHER_EMPLOYER = "This draft was made under another hh employer account than the one signed in now. Create a new draft."
 OTHER_MANAGER = ("This draft was made by another hh manager of this employer than the one signed in now. Create a new "
                  "draft under the account that will send it.")
@@ -86,9 +90,10 @@ class Gate:
     def draft(self, kind: str, payload: dict, preview: dict | None = None, employer: str = "",
               manager: str = "") -> Draft:
         """Store a draft. payload and preview are kept as they read back from JSON, so the sealed values are the
-        stored ones."""
+        stored ones. Old drafts with a known outcome go first (KEEP_SECONDS, State.delete_old_drafts)."""
         payload, preview = json.loads(canonical(payload)), json.loads(canonical(preview or {}))
         created_at = self.clock()
+        self.state.delete_old_drafts(created_at - KEEP_SECONDS)
         d = Draft(str(uuid.uuid4()), kind, self.session, payload,
                   seal(kind, payload, preview, self.session, employer, manager, created_at), created_at, preview,
                   employer, manager=manager)
