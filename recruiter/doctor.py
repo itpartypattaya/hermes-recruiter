@@ -1,14 +1,46 @@
-"""`hermes-recruiter doctor`: is this machine ready to work with hh.ru? Read-only: never refreshes or writes tokens."""
+"""`hermes-recruiter doctor`: is this machine ready to work with hh.ru? Never refreshes or writes tokens; the one thing
+it changes is the temporary token files of processes that no longer run, when they hold nothing new
+(clear_leftovers)."""
 from __future__ import annotations
 
 import os
 import stat
+from pathlib import Path
 
 from recruiter.boards.hh import oauth
-from recruiter.core.home import ensure_dir, load_settings
+from recruiter.core.home import ensure_dir, load_settings, pid_alive, temp_files
 from recruiter.core.state import NewerSchema, State
 
 OK, WARN, FAIL = "✅", "⚠️", "❌"
+
+
+def _mtime(path: Path) -> float | None:
+    try:
+        return path.stat().st_mtime
+    except FileNotFoundError:
+        return None
+
+
+def clear_leftovers(token_file: Path, read) -> tuple[list[Path], list[Path]]:
+    """The temporary files `<token file>.<pid>.tmp` of processes that no longer run (a process killed while saving
+    a pair, core.home.write_private): (removed, kept). One holding a whole pair newer than the token file is kept: a
+    save that failed after hh had burnt the old refresh token leaves the only valid pair there (boards.hh.client
+    tells the person to rename it). A half-written one, or one the token file was replaced since, is removed. A file
+    of a running process is never touched. `read` — the reader of that token file (None for no whole pair)."""
+    removed, kept = [], []
+    for tmp, pid in temp_files(token_file):
+        if pid_alive(pid):
+            continue
+        pair = read(tmp)
+        main, own = _mtime(token_file), _mtime(tmp)
+        if own is None:                       # removed meanwhile (another doctor)
+            continue
+        if pair is None or (main is not None and main > own) or pair == read(token_file):
+            tmp.unlink(missing_ok=True)
+            removed.append(tmp)
+        else:
+            kept.append(tmp)
+    return removed, kept
 
 
 def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None = None,
@@ -39,6 +71,21 @@ def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None
         add(FAIL, str(e))
     except Exception as e:  # noqa: BLE001 — any failure to open the database is the finding itself
         add(FAIL, f"база состояния не открывается ({type(e).__name__})")
+
+    from recruiter.boards.superjob.client import SJConfig
+    from recruiter.boards.superjob.client import read_tokens as read_sj_tokens
+    sj = SJConfig.load(cfg.home)
+    for token_file, read in ((cfg.tokens_file, oauth.read_tokens), (sj.tokens_file, read_sj_tokens)):
+        try:
+            removed, kept = clear_leftovers(token_file, read)
+        except OSError as e:
+            add(WARN, f"временные файлы токенов рядом с {token_file.name} не убрать ({type(e).__name__})")
+            continue
+        if removed:
+            add(OK, f"убраны временные файлы токенов от прерванных процессов: {', '.join(p.name for p in removed)}")
+        for tmp in kept:
+            add(WARN, f"{tmp.name}: сохранение токенов прервалось, и пара в этом файле новее {token_file.name}. Если "
+                      f"вход перестал работать — переименуйте {tmp.name} в {token_file.name} или войдите заново")
 
     missing = cfg.missing()
     if missing:
@@ -88,13 +135,11 @@ def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None
             add(WARN, "запись через MCP выключена: ни один клиент не включён в RECRUITER_MCP_CONFIRM_CLIENTS и "
                       "Telegram-бот не настроен (чтение работает; как включить — в README)")
 
-    from recruiter.boards.superjob.client import SJConfig, read_tokens
-    sj = SJConfig.load(cfg.home)
     if sj.client_id or sj.client_secret or sj.redirect_uri:
         if not sj.configured:
             add(WARN, "SuperJob (экспериментально): не хватает RECRUITER_SJ_CLIENT_ID / _CLIENT_SECRET / _REDIRECT_URI "
                       "(docs/setup/superjob.md)")
-        elif read_tokens(sj.tokens_file) is None:
+        elif read_sj_tokens(sj.tokens_file) is None:
             add(WARN, "SuperJob (экспериментально): вход не выполнен — `hermes-recruiter auth superjob url`")
         else:
             add(OK, "SuperJob (экспериментально): настройки и токены на месте; живой вход проверяет "

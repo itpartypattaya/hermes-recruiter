@@ -3,6 +3,8 @@
     .env                  settings and app secrets as KEY=VALUE lines (HH_CLIENT_ID, HH_CLIENT_SECRET, ...)
     hh_tokens.json        the hh.ru access/refresh pair, mode 0600, replaced atomically
     hh_tokens.json.lock   inter-process lock for token rotation (core/locking.py); never deleted
+    hh_tokens.json.<pid>.tmp  a save in progress; left by a killed process, `doctor` removes it unless it holds a
+                          pair newer than hh_tokens.json (then it names it)
     state.sqlite          drafts and what was sent (core/state.py)
     cache/                downloaded resumes (deleted after a TTL) and the token watch state
 
@@ -58,6 +60,49 @@ def load_settings(home: Path | None = None) -> dict[str, str]:
         if key.startswith(SETTING_PREFIXES) and value.strip():
             settings[key] = value.strip()
     return settings
+
+
+def temp_files(path: Path) -> list[tuple[Path, int]]:
+    """The temporary files write_private left next to `path`: (file, the id of the process that wrote it)."""
+    found = []
+    for tmp in path.parent.glob(f"{path.name}.*.tmp"):
+        pid = tmp.name[len(path.name) + 1:-len(".tmp")]
+        if pid.isdigit() and pid.isascii():
+            found.append((tmp, int(pid)))
+    return sorted(found)
+
+
+def pid_alive(pid: int) -> bool:
+    """Whether a process with this id runs now. When unsure — alive: the file of a live writer is never touched (a
+    number the OS gave to another process since reads as alive too). On Windows os.kill(pid, 0) would end the
+    process, so the OS is asked through OpenProcess/GetExitCodeProcess."""
+    if pid == os.getpid():
+        return True
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:          # it runs under another user
+            return True
+        return True
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel32.OpenProcess(0x1000, False, pid)        # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return ctypes.get_last_error() != 87                   # ERROR_INVALID_PARAMETER: no such process
+    try:
+        code = wintypes.DWORD()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return True
+        return code.value == 259                                # STILL_ACTIVE
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def write_private(path: Path, text: str) -> None:
