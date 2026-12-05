@@ -16,6 +16,9 @@ stage **only after a human confirms**, with the confirmation enforced inside the
 | `hh_message_draft` → `hh_message_confirm` | message to a candidate in the chat of their response |
 | `hh_stage_draft` → `hh_stage_confirm` | change the stage of a response (invite, consider, refuse…) |
 | `hh_message_batch_draft` → `hh_message_batch_confirm` | one message to up to 20 candidates — a refusal to those not chosen, say — under one confirmation |
+| `hh_vacancy_check`, `hh_vacancy_publications` | check a vacancy text before it goes to hh, without the network (a limit by age, sex and the like is refused, as hh refuses it); the publication types and packages left for a region and role |
+| `hh_vacancy_save_draft` → `hh_vacancy_save_confirm` | save the vacancy as a draft in your hh account (candidates do not see it) |
+| `hh_vacancy_publish_draft` → `hh_vacancy_publish_confirm` | publish an hh draft (paid): the preview shows the publication type, what is left of the quota and the duplicates hh found; **off unless `RECRUITER_HH_VACANCY_WRITES=1`** |
 | `recruiter_doctor`, `recruiter_setup_guide` | check the setup, walk the user through registering an hh app |
 | `recruiter_card`, `recruiter_card_save` | the criteria card of a vacancy, set by you and versioned (local, hh is not touched) |
 | `recruiter_card_prepare`, `recruiter_fit_prepare`, `recruiter_pair_prepare`, `recruiter_summary_prepare` → `recruiter_submit` | a task for your client's model (draft a card, fit to the card, two resumes side by side, a candidate summary); the server checks the answer, every quote against the resume, and computes the score itself |
@@ -26,7 +29,8 @@ stage **only after a human confirms**, with the confirmation enforced inside the
 | `sj_vacancies`, `sj_responses`, `sj_resume` | SuperJob, **experimental and read only**: vacancies, responses and resumes without contacts — built on SuperJob's API docs, not checked on a live account yet ([docs/setup/superjob.md](docs/setup/superjob.md), Russian) |
 | `recruiter_verify_companies`; `recruiter_reference_consent`, `recruiter_reference_request`, `recruiter_reference_note`, `recruiter_references`, `recruiter_reference_delete` | the employers of a resume in the Russian register (DaData, your key): a reference, not a verdict; references from people the candidate agreed to have asked — the consent recorded first, the letter sent by you, the answer shown apart in the candidate summary |
 
-Publishing vacancies is off in this version. In the Hermes plugin the same assessment runs on Hermes's own model
+Vacancy drafts and publication are off until you set `RECRUITER_HH_VACANCY_WRITES=1` (see "Publishing a vacancy"
+below). In the Hermes plugin the same assessment runs on Hermes's own model
 (`recruiter_card_draft`, `recruiter_fit`, `recruiter_compare`, `recruiter_summary`; `recruiter_score_responses`
 scores a few responses per call, `recruiter_matrix` and `recruiter_shortlist` as above; `recruiter_client_cv` and
 `recruiter_cv_clean` for client versions): see
@@ -79,6 +83,31 @@ Checked by hand (December 2026, a fake hh behind the real server):
 What this does not cover: a model that has a shell in a no-questions mode can read the token file and call
 hh directly, around the server. No local tool protects against that; do not combine such modes with write
 access.
+
+## Publishing a vacancy
+
+The model writes the text from your brief and checks it with `hh_vacancy_check` (no network). With
+`RECRUITER_HH_VACANCY_WRITES=1` it can save it as a draft in your hh account — you approve the account, the fields
+and the whole description — and then publish that draft. Publishing is paid, so its preview shows what hh says now:
+the publication type, how many publications of that type are left and how many the chosen package holds, how many
+hh says it will spend, the duplicates hh found, and who the vacancy will belong to. hh's API has no prices, so none
+are shown. A draft without a chosen package (hh would pick one itself), with a schedule or an automatic publication,
+not ready, or short of publications is not published from here. After your approval the draft, the quota and the
+duplicates are read again; if anything changed, nothing is published and you see a new preview.
+
+Each publication is kept in the data folder by employer and hh draft, and reserved before the request to hh. If hh
+gives no clear answer — a timeout, a server error, a cancelled call, a crash — the vacancy may be published already:
+nothing is published again from that draft, from any process using the folder, until you decide (while a request
+may still be running, not even then). The MCP server and the Hermes plugin keep separate folders, often on separate
+machines: between them only hh's own duplicates, shown in every preview, warn of a publication. The refusal shows
+what is known: whether the draft is still in hh and which vacancies with its name you got since the attempt (a new
+one may show up only after hh's moderation). If you checked hh and it was not published, a retry is a new draft
+made with `retry_unknown`, whose preview warns you first. A draft published from here returns its vacancy ids
+instead of being published again.
+
+In Hermes only the check and the publication are offered: the preview of a saved draft holds the whole description
+and never fits Hermes's approval screen, so make the draft in the hh account (or through the MCP server), with a
+package chosen, and publish it from Hermes.
 
 ## Install
 

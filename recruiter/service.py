@@ -28,6 +28,7 @@ from recruiter.boards.hh.oauth import _SAFE, HHConfig
 from recruiter.core.confirm import OTHER_EMPLOYER, OTHER_MANAGER, TTL_SECONDS, ConfirmError, Draft, Gate
 from recruiter.core.home import ensure_dir
 from recruiter.core.state import State
+from recruiter.vacancy import publish as vacancy
 
 MESSAGE = "hh_message"
 STAGE = "hh_stage"
@@ -49,6 +50,8 @@ Approve = Callable[[Draft, str], Awaitable[bool]]
 def preview_text(draft: Draft) -> str:
     """What the human approves (Russian: the people who approve are recruiters on hh.ru). The same for every
     channel; how to answer is added by the channel (a box in the client's form, buttons in Telegram)."""
+    if draft.kind in vacancy.KINDS:
+        return vacancy.text(draft)
     p, v = draft.payload, draft.preview
     who = f"{v.get('candidate', '?')}, вакансия «{v.get('vacancy') or '?'}», отклик {p['negotiation_id']}"
     tail = f"\n\nЧерновик {draft.digest[:8]}."
@@ -175,6 +178,7 @@ class RecruiterService:
         self._gate: Gate | None = None
         self.client = client or hh.HHClient(cfg)
         self._done_unlogged: set[str] = set()   # done on hh, but the local log could not be updated
+        self._vacancy = None
 
     @property
     def state(self) -> State:
@@ -188,6 +192,14 @@ class RecruiterService:
         if self._gate is None:
             self._gate = Gate(self.state, self._session, clock=self._clock)
         return self._gate
+
+    @property
+    def vacancy(self):
+        """The vacancy tools (recruiter.vacancy.service): drafts in the hh account and their publication."""
+        if self._vacancy is None:
+            from recruiter.vacancy.service import VacancyService    # it builds on this module
+            self._vacancy = VacancyService(self)
+        return self._vacancy
 
     # ── read ─────────────────────────────────────────────────────────────────
 
@@ -618,11 +630,12 @@ def _batch_next(report: dict, operation: str) -> str:
 
 def refused_by_hh(exc: BaseException) -> bool:
     """True when the write surely did not happen: hh answered with a refusal (4xx, 429 included), or the request
-    never left (lost sign-in, no chat, the stage moved, an unsafe URL). Anything else — no answer, 5xx, a
-    cancelled call — may have gone through."""
+    never left (lost sign-in, no chat, the stage moved, an unsafe URL, writes off, a refusal of ours made before the
+    write). Anything else — no answer, 5xx, a cancelled call — may have gone through."""
     if isinstance(exc, hh.HHError):
         return exc.status < 500
-    return isinstance(exc, (hh.HHAuthError, hh.NoChatError, hh.StageActionError, hh.UnsafeURL, hh.UnsafeId))
+    return isinstance(exc, (hh.HHAuthError, hh.NoChatError, hh.StageActionError, hh.UnsafeURL, hh.UnsafeId,
+                            hh.VacancyWritesDisabled, Refused))
 
 
 def setup_guide_text() -> str:

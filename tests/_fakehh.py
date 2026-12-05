@@ -12,7 +12,9 @@ import copy
 import json
 import re
 import sys
+import time
 import types
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -57,6 +59,17 @@ class FakeHH:
         self.expire_on_next_chat_post = False
         self.token_delay = 0.0                            # seconds before the /token answer arrives
         self.me = fixture("me_employer.json")             # who is signed in; a test may switch the account
+        # vacancy drafts and publication (spec: «Черновики вакансий», «Услуги работодателя»)
+        self.vacancy_drafts = {"5000001": fixture("vacancy_draft_5000001.json")}
+        self.duplicates: dict[str, dict] = {}             # draft → /duplicates answer; none found by default
+        self.available = fixture("available_publications.json")
+        self.available_asked: list[dict] = []
+        self.active_asked: list[dict] = []
+        self.new_vacancies: list[dict] = []               # published here: appear among the active vacancies
+        self.keep_published_drafts = True                 # what hh does with a published draft is not documented
+        self.next_draft_id = 5000002
+        self.next_vacancy_id = 9000301
+        self.now = None                                   # () → epoch for created_at of a published vacancy
 
     # ── dispatch ──────────────────────────────────────────────────────────────
 
@@ -84,7 +97,12 @@ class FakeHH:
         if method == "GET" and path == "/me":
             return 200, copy.deepcopy(self.me)
         if method == "GET" and path == f"/employers/{EMPLOYER_ID}/vacancies/active":
-            return 200, fixture("vacancies_active.json")
+            return 200, self.active(params)
+        if method == "GET" and path == f"/employers/{EMPLOYER_ID}/services/available_publications":
+            self.available_asked.append(dict(params))
+            return 200, copy.deepcopy(self.available)
+        if path.startswith("/vacancies/drafts"):
+            return self.vacancy_draft_route(method, path, body)
         if method == "GET" and path == "/negotiations":
             return 200, copy.deepcopy(self.collection_index)
         if method == "GET" and path == "/negotiations/response":
@@ -164,6 +182,78 @@ class FakeHH:
             return 403, {"request_id": "req-403", "errors": [{"type": "negotiations", "value": "wrong_state"}]}
         neg["employer_state"] = dict(action["resulting_employer_state"])
         return 204, None
+
+    def active(self, params: dict) -> dict:
+        """The active vacancies of the fixture and those published here; `text` searches the name."""
+        self.active_asked.append(dict(params))
+        listing = fixture("vacancies_active.json")
+        listing["items"] = listing["items"] + copy.deepcopy(self.new_vacancies)
+        text = str(params.get("text") or "").lower()
+        if text:
+            listing["items"] = [v for v in listing["items"] if text in str(v.get("name", "")).lower()]
+        return self.page_of(listing, params)
+
+    def vacancy_draft_route(self, method: str, path: str, body):
+        if method == "POST" and path == "/vacancies/drafts":
+            if not isinstance(body, dict) or not body.get("name"):
+                return 400, {"request_id": "req-400", "errors": [{"type": "bad_json_data"}]}
+            draft_id = str(self.next_draft_id)
+            self.next_draft_id += 1
+            saved = copy.deepcopy(self.vacancy_drafts["5000001"]) if "5000001" in self.vacancy_drafts else {}
+            saved["meta_info"] = dict(saved.get("meta_info") or {}, draft_id=draft_id, scheduled_at=None,
+                                      auto_publication=None)
+            return 201, self.save_draft(draft_id, saved, body)
+        m = re.fullmatch(r"/vacancies/drafts/(\w+)(/duplicates|/publish)?", path)
+        if not m:
+            return 404, {"request_id": "req-404", "errors": [{"type": "not_found"}]}
+        draft_id, tail = m.group(1), m.group(2)
+        draft = self.vacancy_drafts.get(draft_id)
+        if draft is None:
+            return 404, {"request_id": "req-404", "errors": [{"type": "not_found"}]}
+        if method == "GET" and tail is None:
+            return 200, copy.deepcopy(draft)
+        if method == "PUT" and tail is None:
+            if not isinstance(body, dict):
+                return 400, {"request_id": "req-400", "errors": [{"type": "bad_json_data"}]}
+            return 200, self.save_draft(draft_id, draft, body)
+        if method == "GET" and tail == "/duplicates":
+            return 200, copy.deepcopy(self.duplicates.get(draft_id, {"found": 0, "has_duplicates": False,
+                                                                     "items": []}))
+        if method == "POST" and tail == "/publish":
+            return self.publish(draft_id, draft)
+        return 404, {"request_id": "req-404", "errors": [{"type": "not_found"}]}
+
+    def save_draft(self, draft_id: str, draft: dict, body: dict) -> dict:
+        """POST/PUT of a draft: the fields are kept; `employer_service_id` only together with `vacancy_properties`
+        (spec: ServicesEmployerServiceId), otherwise it is ignored and named in `ignored_fields`."""
+        ignored = []
+        fields = dict(body)
+        if "employer_service_id" in fields and "vacancy_properties" not in fields:
+            fields.pop("employer_service_id")
+            ignored.append("employer_service_id")
+        draft.update(copy.deepcopy(fields))
+        self.vacancy_drafts[draft_id] = draft
+        return {"id": draft_id, "name": draft.get("name"), "publication_ready": True, "ignored_fields": ignored,
+                "validation_errors": []}
+
+    def publish(self, draft_id: str, draft: dict):
+        meta = draft.get("meta_info") or {}
+        if meta.get("insufficient_publications") or meta.get("insufficient_quotas"):
+            return 403, {"request_id": "req-403", "errors": [{"type": "vacancies", "value": "not_enough_purchased_services"}]}
+        vacancy_id = str(self.next_vacancy_id)
+        self.next_vacancy_id += 1
+        now = self.now() if self.now else time.time()
+        created = datetime.fromtimestamp(now, timezone(timedelta(hours=3))).strftime("%Y-%m-%dT%H:%M:%S%z")
+        self.new_vacancies.append({"id": vacancy_id, "name": draft.get("name"), "created_at": created,
+                                   "published_at": created, "area": (draft.get("areas") or [{}])[0],
+                                   "manager": {"id": (draft.get("assigned_manager") or {}).get("id")},
+                                   "counters": {"responses": 0, "unread_responses": 0}})
+        if not self.keep_published_drafts:
+            del self.vacancy_drafts[draft_id]
+        return 201, {"vacancy_ids": [int(vacancy_id)]}
+
+    def publish_writes(self, draft_id: str = "5000001") -> list:
+        return [w for w in self.writes if w[0] == "POST" and w[1] == f"/vacancies/drafts/{draft_id}/publish"]
 
     def token(self, data: dict):
         self.token_calls.append(dict(data))

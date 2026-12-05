@@ -15,6 +15,9 @@ Ids come from ranges that are easy to tell from live ones:
 | vacancies | `900000101`, `900000102`, `900000199` |
 | managers, users, resume owners | `600001`, `700001`, `800001`, `800002`, `900000198` |
 | responses (negotiations) | `4000000001` … `4000000003` |
+| vacancy drafts | `5000001` (a fixture), from `5000002` (made by the fake hh) |
+| packages of services (`employer_service_id`) | `6000001`, `6000002` |
+| vacancies published by the fake hh | from `9000301` |
 | chats | `7001`, `7003` |
 | resumes | `d0d0…a001` … `d0d0…a003` |
 
@@ -29,4 +32,6 @@ Phones are `+7 (000) 000-00-0X`, e-mails are on `example.com`.
 | `negotiation_<id>.json` | `GET /negotiations/{id}`; `4000000001` has an `offer` action whose `message` argument is required |
 | `resume_full.json`, `resume_hidden_names.json` | `GET /resumes/{id}`: full view with contacts; names hidden |
 | `vacancy_900000101.json` | `GET /vacancies/{id}` as the manager sees it (`VacanciesVacancyForManager`, built on the spec's own example on 2026-12-05): description as HTML with entities, a `<br />` inside a list item and nested markup, contacts, an address and an age restriction that must not reach the model |
+| `vacancy_draft_5000001.json` | `GET /vacancies/drafts/{id}` (`VacancyDraftVacancyDraftFull`, built on the spec's own example on 2026-12-05): ready to publish, a package `6000001` of the «Стандарт» type chosen, no schedule, one region and one role |
+| `available_publications.json` | `GET /employers/{id}/services/available_publications` (`ServicesVacancyAvailablePublication`): «Стандарт» with 9 left — package `6000001` (7, usable) and `6000002` (2, `invalid: true`) — and «Стандарт плюс» with none |
 | `errors/*.json` | `{"status": …, "body": …}`: expired and revoked token, deactivated refresh, deleted resume (404), view limit (429), captcha, `in_a_row_limit`, chat refusals |

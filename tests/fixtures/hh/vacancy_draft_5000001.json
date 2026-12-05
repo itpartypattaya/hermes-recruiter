@@ -1,0 +1,88 @@
+{
+ "accept_handicapped": false,
+ "accept_incomplete_resumes": false,
+ "accept_kids": false,
+ "accept_labor_contract": true,
+ "accept_temporary": false,
+ "address": null,
+ "age_restriction": null,
+ "allow_messages": true,
+ "areas": [
+  {"id": "76", "name": "Ростов-на-Дону", "url": "https://api.hh.ru/areas/76"}
+ ],
+ "assigned_manager": {"full_name": "Тестова Вера", "id": "800001"},
+ "auto_response": {"accept_auto_response": false},
+ "billing_type": {"id": "standard", "name": "Стандарт"},
+ "branded_template": null,
+ "civil_law_contracts": [],
+ "closed_for_applicants": false,
+ "code": null,
+ "contacts": {"name": "Тестова Вера", "email": "hr@example.com", "phones": [{"comment": null, "formatted": "+7 (000) 000-00-01"}]},
+ "custom_employer_name": null,
+ "department": null,
+ "description": "<p>Ищем менеджера по продажам логистических услуг для работы с действующими клиентами компании и поиска новых.</p><p><strong>Задачи:</strong></p><ul><li>звонки и встречи с клиентами;</li><li>расчёт стоимости перевозок;</li><li>ведение сделок в CRM.</li></ul>",
+ "driver_license_types": [],
+ "employer": {
+  "alternate_url": "https://hh.ru/employer/900001",
+  "id": "900001",
+  "logo_urls": null,
+  "name": "ООО «Пример Логистик»",
+  "url": "https://api.hh.ru/employers/900001"
+ },
+ "employer_service_id": "6000001",
+ "employment": {"id": "full", "name": "Полная занятость"},
+ "experience": {"id": "between1And3", "name": "От 1 года до 3 лет"},
+ "has_test": false,
+ "inclusiveness_description": null,
+ "inclusiveness_types": [],
+ "internship": false,
+ "key_skills": [{"name": "Активные продажи"}, {"name": "Работа с CRM"}],
+ "languages": [],
+ "manager": {"id": "800001"},
+ "meta_info": {
+  "auto_publication": null,
+  "completed_fields_percentage": 100,
+  "draft_id": "5000001",
+  "ignored_fields": null,
+  "insufficient_publications": null,
+  "insufficient_quotas": null,
+  "last_change_time": "2027-01-15T10:00:00+0300",
+  "publication_ready": true,
+  "required_publications": [
+   {
+    "appearance": {"title": "Стандарт", "description": "Базовая вакансия без продвижения"},
+    "billing_type": {"id": "standard", "name": "Стандарт"},
+    "count": 1,
+    "publication_type": "standard",
+    "vacancy_properties": {"required": [{"property_type": "HH_STANDARD", "parameters": null}]},
+    "vacancy_type": "open"
+   }
+  ],
+  "scheduled_at": null,
+  "validation_errors": null
+ },
+ "name": "Менеджер по продажам логистических услуг",
+ "night_shifts": false,
+ "professional_roles": [{"id": "70", "name": "Менеджер по продажам, менеджер по работе с клиентами"}],
+ "response_letter_required": false,
+ "response_notifications": false,
+ "response_url": null,
+ "salary": null,
+ "salary_range": {
+  "currency": "RUR",
+  "frequency": {"id": "MONTHLY", "name": "Раз в месяц"},
+  "from": 90000,
+  "gross": true,
+  "mode": {"id": "MONTH", "name": "За месяц"},
+  "to": 140000
+ },
+ "test": {"required": false},
+ "type": {"id": "open", "name": "Открытая"},
+ "vacancy_properties": {
+  "appearance": {"title": "Стандарт"},
+  "properties": [{"parameters": [], "property_type": "HH_STANDARD"}]
+ },
+ "work_format": [{"id": "ON_SITE", "name": "На месте работодателя"}],
+ "work_schedule_by_days": [{"id": "FIVE_ON_TWO_OFF", "name": "5/2"}],
+ "working_hours": [{"id": "HOURS_8", "name": "8 часов"}]
+}

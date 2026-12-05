@@ -27,11 +27,13 @@ READS = {"hh_vacancies", "hh_response_collections", "hh_responses", "hh_response
          "recruiter_card", "recruiter_card_prepare", "recruiter_fit_prepare", "recruiter_pair_prepare",
          "recruiter_summary_prepare", "recruiter_score_queue", "recruiter_matrix", "recruiter_shortlist",
          "recruiter_cv_prepare", "recruiter_market", "recruiter_verify_companies", "recruiter_reference_request",
-         "recruiter_references", "sj_vacancies", "sj_responses", "sj_resume"}
+         "recruiter_references", "sj_vacancies", "sj_responses", "sj_resume", "hh_vacancy_check",
+         "hh_vacancy_publications", "hh_vacancy_save_draft", "hh_vacancy_publish_draft"}
 # write nothing a candidate sees: a PDF, a criteria card, the kept score of a response, a client version file
 LOCAL_WRITES = {"hh_resume_pdf", "recruiter_card_save", "recruiter_submit", "recruiter_cv_submit", "recruiter_cv_clean",
                 "recruiter_reference_consent", "recruiter_reference_note", "recruiter_reference_delete"}
-WRITES = {"hh_message_confirm", "hh_stage_confirm", "hh_message_batch_confirm"}
+WRITES = {"hh_message_confirm", "hh_stage_confirm", "hh_message_batch_confirm", "hh_vacancy_save_confirm",
+          "hh_vacancy_publish_confirm"}
 
 
 def text_of(result) -> str:
@@ -92,6 +94,51 @@ class ServerTools(unittest.TestCase):
         self.assertIn("does not match", text_of(bad))
         self.assertFalse(good.is_error, text_of(good))
         self.assertEqual([m["text"] for m in self.hh.chats[7001]], ["Добрый день!"])
+
+    def test_a_vacancy_is_saved_and_published_through_mcp_only_on_the_humans_yes(self):
+        """The resolvers of the vacancy confirmations get the optional arguments too; a no publishes nothing."""
+        from mcp.client import Client
+        from mcp.types import ElicitResult, Implementation
+        self.service.cfg = HHConfig.from_settings({**SETTINGS, "RECRUITER_HH_VACANCY_WRITES": "1"},
+                                                  self.service.cfg.home)
+        self.service.client.cfg = self.service.cfg
+        answers = [False, True, True]
+        asked: list[str] = []
+
+        async def human(context, params):
+            asked.append(params.message)
+            return ElicitResult(action="accept", content={"send": answers.pop(0)})
+
+        server = build_server(self.service, confirm_clients=frozenset({"test-client"}))
+        fields = {"name": "Кладовщик на склад", "description": "Приём и выдача товара на складе, учёт в 1С. " * 6,
+                  "area_id": "76", "professional_role_id": "70",
+                  "salary": {"from": 60000, "to": 80000, "currency": "RUR", "gross": False}}
+
+        async def flow():
+            async with Client(server, elicitation_callback=human,
+                              client_info=Implementation(name="test-client", version="1")) as client:
+                saved = json.loads(text_of(await client.call_tool("hh_vacancy_save_draft", {
+                    "fields": fields, "employer_service_id": "6000001"})))
+                no = await client.call_tool("hh_vacancy_save_confirm", {
+                    "draft_id": saved["draft_id"], "fields": saved["fields"],
+                    "employer_service_id": saved["employer_service_id"]})
+                yes = await client.call_tool("hh_vacancy_save_confirm", {
+                    "draft_id": saved["draft_id"], "fields": saved["fields"],
+                    "employer_service_id": saved["employer_service_id"]})
+                hid = json.loads(text_of(yes))["hh_draft_id"]
+                pub = json.loads(text_of(await client.call_tool("hh_vacancy_publish_draft", {"hh_draft_id": hid})))
+                done = await client.call_tool("hh_vacancy_publish_confirm", {"draft_id": pub["draft_id"],
+                                                                             "hh_draft_id": hid})
+                return no, yes, done, hid
+        no, yes, done, hid = asyncio.run(flow())
+        self.assertTrue(no.is_error)
+        self.assertFalse(yes.is_error, text_of(yes))
+        self.assertFalse(done.is_error, text_of(done))
+        self.assertEqual(json.loads(text_of(done))["vacancy_ids"], ["9000301"])
+        self.assertEqual([(m, p) for m, p, _ in self.hh.writes],
+                         [("POST", "/vacancies/drafts"), ("POST", f"/vacancies/drafts/{hid}/publish")])
+        self.assertIn("Кладовщик на склад", asked[0])
+        self.assertIn("«Стандарт» (доступно: 9); спишется 1 из пакета 6000001", asked[-1])
 
 
 class StdioServer(unittest.TestCase):

@@ -336,6 +336,26 @@ class HHClient:
         clean["per_page"] = min(int(clean.get("per_page", 20)), 100)
         return await self._request_json("GET", "/vacancies", params=clean)
 
+    async def vacancy_draft(self, draft_id: str) -> dict:
+        """GET /vacancies/drafts/{id}: the draft with `meta_info` (readiness, schedule, publications it needs)."""
+        return await self._request_json("GET", f"{VACANCY_DRAFT_PATH}/{seg(draft_id)}")
+
+    async def vacancy_draft_duplicates(self, draft_id: str) -> dict:
+        return await self._request_json("GET", f"{VACANCY_DRAFT_PATH}/{seg(draft_id)}/duplicates")
+
+    async def available_publications(self, area_id: str, professional_role_id: str) -> dict:
+        """The publication variants and packages of the employer, with `invalid` for this region and role."""
+        emp = await self.employer_id()
+        return await self._request_json("GET", f"/employers/{seg(emp)}/services/available_publications",
+                                        params={"area_id": seg(area_id), "professional_role_id": seg(professional_role_id)})
+
+    async def manager_vacancies(self, manager_ids: list[str], text: str, page: int = 0) -> dict:
+        """One page (50, hh's most) of the active vacancies of these managers found by `text` in the name."""
+        emp = await self.employer_id()
+        return await self._request_json("GET", f"/employers/{seg(emp)}/vacancies/active",
+                                        params={"manager_ids": ",".join(seg(m) for m in manager_ids), "text": str(text),
+                                                "page": int(page), "per_page": 50})
+
     async def dictionaries(self) -> dict:
         return await self._request_json("GET", "/dictionaries")
 
@@ -406,17 +426,24 @@ class HHClient:
         await self._request(action.get("method") or "PUT", action["url"])
         return {"already": False}
 
-    async def create_vacancy_draft(self, body: dict) -> dict:
-        self._require_vacancy_writes()
+    async def save_vacancy_draft(self, body: dict, draft_id: str | None = None) -> dict:
+        """POST a new draft of a vacancy (201) or PUT the fields of draft `draft_id` (200); hh answers with the id,
+        what it ignored and what it found wrong. Publishes nothing."""
+        self.require_vacancy_writes()
+        if draft_id:
+            return await self._request_json("PUT", f"{VACANCY_DRAFT_PATH}/{seg(draft_id)}", json=body)
         return await self._request_json("POST", VACANCY_DRAFT_PATH, json=body)
 
-    async def publish_vacancy(self, body: dict) -> dict:
-        self._require_vacancy_writes()
-        return await self._request_json("POST", "/vacancies", json=body)
+    async def publish_vacancy_draft(self, draft_id: str) -> tuple[int, dict]:
+        """The paid publication of a draft: (status, body), hh documents 201 with `vacancy_ids`. HHError for 3xx and
+        above. Only from a draft: a vacancy is never posted to /vacancies directly."""
+        self.require_vacancy_writes()
+        return await self._request("POST", f"{VACANCY_DRAFT_PATH}/{seg(draft_id)}/publish")
 
-    def _require_vacancy_writes(self) -> None:
+    def require_vacancy_writes(self) -> None:
         if not self.cfg.vacancy_writes:
-            raise VacancyWritesDisabled("Vacancy drafts and publication on hh are off in this version.")
+            raise VacancyWritesDisabled("Vacancy drafts and publication on hh are off: set RECRUITER_HH_VACANCY_WRITES=1 "
+                                        "in the settings to turn them on (each still needs the human's approval).")
 
 
 class StageActionError(ValueError):

@@ -5,7 +5,8 @@ Requirements:
   «товары для детей» or «молодая компания» are not such limits (the criteria cards' rule).
 - hh's own requirements are checked before any request: a name up to 100 characters, a description of at least
   200 characters of text, an area and a professional role; a salary range is a range of positive numbers in a
-  known currency; HTML hh does not show is a warning, as is a missing salary or a missing before/after tax mark.
+  known currency, before or after tax (hh requires the mark); HTML hh does not show is a warning, as is a missing
+  salary.
 """
 import unittest
 
@@ -45,8 +46,12 @@ class Check(unittest.TestCase):
         self.assertFalse(check(vacancy(salary={"from": -1, "currency": "RUR", "gross": True}))["ok"])
         self.assertFalse(check(vacancy(salary={"from": 1000, "currency": "XYZ", "gross": True}))["ok"])
         self.assertFalse(check(vacancy(salary={"currency": "RUR"}))["ok"])
-        self.assertIn("gross", " ".join(check(vacancy(salary={"from": 90000, "currency": "RUR"}))["warnings"]))
+        # hh requires `gross` in salary_range (schema VacancySalaryRangeSalaryRange): not knowing it is a problem
+        self.assertIn("gross", " ".join(check(vacancy(salary={"from": 90000, "currency": "RUR"}))["problems"]))
+        self.assertIn("gross", " ".join(check(vacancy(salary={"from": 90000, "currency": "RUR", "gross": None}))["problems"]))
         self.assertTrue(check(vacancy(salary=None))["ok"])
+        self.assertFalse(check(vacancy(salary={"from": 90000.5, "currency": "RUR", "gross": True}))["ok"])  # hh: integer
+        self.assertFalse(check(vacancy(salary={"from": 90000, "currency": "RUR", "gross": "да"}))["ok"])
         self.assertTrue(check(vacancy(salary=None))["warnings"])
 
     def test_html_hh_does_not_show_is_a_warning(self):

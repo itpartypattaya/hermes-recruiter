@@ -39,6 +39,7 @@ from recruiter.boards.superjob.client import SJClient, SJConfig, SJError
 from recruiter.verify.companies import VerifyError, verify
 from recruiter.verify.references import ReferenceError_, References
 from recruiter.cv.service import ClientVersions, CvError, ReleaseBlocked, resume_dirs, shortlist_file
+from recruiter.vacancy import publish as vacancy
 from recruiter.mcp import telegram as tg
 from recruiter.mcp.approval import (SETTING, Approval, accepted, ask, client_identity, parse_clients, telegram_for,
                                     telegram_of)
@@ -58,6 +59,12 @@ negotiation_ids, then hh_message_batch_confirm — one approval for the whole li
 requests, a candidate who must reply first), the result names the response and why; go on later by confirming the
 same draft again, or after it expired by hh_message_batch_draft with the batch's operation — only what was not sent
 goes out. Responses whose outcome is unclear are never sent again by the batch: the human checks them in hh.
+Vacancies: write the text from the human's brief, check it with hh_vacancy_check (no network: a limit by age, sex
+and the like is refused, as hh refuses it), see the publication types and packages with hh_vacancy_publications,
+save it as a draft in the hh account (hh_vacancy_save_draft → hh_vacancy_save_confirm: candidates do not see it),
+then publish that hh draft (hh_vacancy_publish_draft → hh_vacancy_publish_confirm: paid, candidates see it; the
+preview shows the publication type, what is left of the quota and the duplicates hh found). A publication whose
+outcome is unknown is never repeated until the human decides; hh_vacancy_publish_draft shows the evidence.
 If hh tools fail with a sign-in or settings problem, call recruiter_doctor and follow recruiter_setup_guide.
 
 Assessing candidates: a vacancy's criteria card is set by the human (recruiter_card, recruiter_card_save;
@@ -182,6 +189,15 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         """Download the resume PDF into RECRUITER_HOME/cache/resumes (kept 30 days); returns the local path."""
         return await explained(service.resume_pdf(resume_id))
 
+    async def ask_vacancy_save(draft_id: str, fields: dict, ctx: Context, hh_draft_id: str | None = None,
+                               employer_service_id: str | None = None) -> Elicit[Approval]:
+        payload = vacancy.save_payload(fields, hh_draft_id, employer_service_id)
+        return await ask(ctx, confirm_clients, lambda: show(draft_id, vacancy.SAVE, payload), telegram)
+
+    async def ask_vacancy_publish(draft_id: str, hh_draft_id: str, ctx: Context) -> Elicit[Approval]:
+        payload = {"hh_draft_id": str(hh_draft_id)}
+        return await ask(ctx, confirm_clients, lambda: show(draft_id, vacancy.PUBLISH, payload), telegram)
+
     @server.tool(annotations=READ)
     async def hh_dictionaries(names: list[str] | None = None) -> dict:
         """hh dictionaries (employment, schedule, experience…). Without names — the list of available ones."""
@@ -238,6 +254,61 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         bot), then sends in order and stops at the first response hh does not take, saying which and why."""
         return await explained(service.message_batch_confirm(draft_id, negotiation_ids, text,
                                                              approver(approval, ctx, shown, draft_id)))
+
+    @server.tool(annotations=LOCAL)
+    async def hh_vacancy_check(fields: dict) -> dict:
+        """Check a vacancy before it goes to hh, without the network. fields: name, description (text or hh's HTML),
+        area_id, professional_role_id, salary {from, to, currency, gross}, key_skills [..], experience_id,
+        employment_form_id, work_format_ids [..]. Returns ok, problems (they block a draft) and warnings."""
+        return service.vacancy.check(fields)
+
+    @server.tool(annotations=READ)
+    async def hh_vacancy_publications(area_id: str, professional_role_id: str) -> dict:
+        """The publication types (Стандарт, …) the employer can use for this region and role: how many publications
+        of each are left, and the packages (employer_service_id) with their counts and whether they can be spent
+        here. hh's API gives no prices."""
+        return await explained(service.vacancy.publications(area_id, professional_role_id))
+
+    @server.tool(annotations=READ)
+    async def hh_vacancy_save_draft(fields: dict, ctx: Context, hh_draft_id: str | None = None,
+                                    employer_service_id: str | None = None) -> dict:
+        """Prepare saving a vacancy as a draft in the hh account (hh_draft_id: change that hh draft instead of making
+        a new one; employer_service_id: the package to publish it with, from hh_vacancy_publications). Checks it
+        first; sends nothing. Show the human the preview; to save it, call hh_vacancy_save_confirm."""
+        channel = telegram_for(ctx, confirm_clients, telegram)
+        return await explained(service.vacancy.save_draft(fields, hh_draft_id, employer_service_id,
+                                                          unfit=channel.unfit if channel else None))
+
+    @server.tool(annotations=WRITE)
+    async def hh_vacancy_save_confirm(draft_id: str, fields: dict,
+                                      approval: Annotated[ElicitationResult[Approval], Resolve(ask_vacancy_save)],
+                                      ctx: Context, hh_draft_id: str | None = None,
+                                      employer_service_id: str | None = None) -> dict:
+        """Save a drafted vacancy in the hh account. Pass exactly the draft_id, fields, hh_draft_id and
+        employer_service_id that hh_vacancy_save_draft returned. The server asks the human to approve it first.
+        Publishes nothing; candidates do not see a draft."""
+        return await explained(service.vacancy.save_confirm(draft_id, fields, hh_draft_id, employer_service_id,
+                                                            approver(approval, ctx, shown, draft_id)))
+
+    @server.tool(annotations=READ)
+    async def hh_vacancy_publish_draft(hh_draft_id: str, ctx: Context, retry_unknown: bool = False) -> dict:
+        """Prepare the paid publication of an hh vacancy draft. Sends nothing. The preview shows the vacancy, the
+        account, the publication type, what is left of the quota and the duplicates hh found; show it to the human.
+        A draft published from here already returns its vacancy ids. retry_unknown: only when an earlier attempt got
+        no clear answer and the human checked hh and said it was not published."""
+        channel = telegram_for(ctx, confirm_clients, telegram)
+        return await explained(service.vacancy.publish_draft(hh_draft_id, retry_unknown,
+                                                             unfit=channel.unfit if channel else None))
+
+    @server.tool(annotations=WRITE)
+    async def hh_vacancy_publish_confirm(draft_id: str, hh_draft_id: str,
+                                         approval: Annotated[ElicitationResult[Approval], Resolve(ask_vacancy_publish)],
+                                         ctx: Context) -> dict:
+        """Publish a drafted vacancy on hh (paid; candidates see it). Pass exactly the draft_id and hh_draft_id that
+        hh_vacancy_publish_draft returned. The server asks the human to approve it, reads the draft, the quota and
+        the duplicates again and publishes only if nothing changed."""
+        return await explained(service.vacancy.publish_confirm(draft_id, hh_draft_id,
+                                                               approver(approval, ctx, shown, draft_id)))
 
     async def assessing(method: str, *args, **kwargs):
         # The state is opened inside the coroutine, so a broken database is explained like any other refusal.

@@ -19,6 +19,7 @@ Requirements (plan v0.1.1; Nous catalog rules 11 and 12):
   another call can use. One open question per session: a second confirmation waits until the first is answered.
 - recruiter_doctor warns when this Hermes cannot refresh at expiry (no `refresh_margin_seconds`).
 """
+import copy
 import re
 import sys
 import tempfile
@@ -440,6 +441,73 @@ class PreviewIsSeenWhole(Base):
         self.assert_refused_before_asking("\n".join(f"Пункт {i}." for i in range(1, 13)), "approval panel")
         d = self.draft("\n".join(f"Пункт {i}." for i in range(1, 4)))
         self.assertTrue(self.confirm(d).get("sent"))
+
+
+class Vacancies(Base):
+    """A vacancy draft of the hh account is published (paid) only after a person approved the very preview — the
+    type of publication and the quota left — in Hermes; YOLO, a skipped hook or a refusal publish nothing; the
+    preview fits the approval screens; vacancy writes are off unless the profile turns them on."""
+
+    DRAFT = "5000001"
+
+    def setUp(self):
+        super().setUp()
+        self.hermes.secrets["RECRUITER_HH_VACANCY_WRITES"] = "1"
+
+    def publish_draft(self):
+        out = self.hermes.call("hh_vacancy_publish_draft", {"hh_draft_id": self.DRAFT})
+        self.assertIn("draft_id", out, out)
+        return out
+
+    def publish(self, d):
+        return self.hermes.call("hh_vacancy_publish_confirm", {"draft_id": d["draft_id"], "hh_draft_id": self.DRAFT})
+
+    def test_publication_goes_out_only_after_a_person_approves_it(self):
+        d = self.publish_draft()
+        self.hermes.human = "deny"
+        self.assertIn("blocked", self.publish(d))
+        self.assertEqual(self.hh.publish_writes(), [])
+        self.hermes.human = "once"
+        out = self.publish(d)
+        self.assertEqual(out.get("vacancy_ids"), ["9000301"], out)
+        self.assertEqual(len(self.hh.publish_writes()), 1)
+        self.assertIn("«Стандарт» (доступно: 9); спишется 1 из пакета 6000001 (в нём 7", self.hermes.asked[-1])
+
+    def test_yolo_or_a_skipped_hook_publish_nothing(self):
+        d = self.publish_draft()
+        out = self.hermes.dispatch("hh_vacancy_publish_confirm", {"draft_id": d["draft_id"], "hh_draft_id": self.DRAFT})
+        self.assertIn("did not get a person's approval", out.get("error", ""))
+        self.hermes.yolo = True
+        self.assertIn("did not get a person's approval", self.publish(d).get("error", ""))
+        self.assertEqual(self.hh.publish_writes(), [])
+
+    def test_the_preview_fits_the_local_panel_and_telegram(self):
+        self.assertTrue(self.publish(self.publish_draft()).get("published"))          # a local session
+        self.hh.vacancy_drafts["5000002"] = copy.deepcopy(self.hh.vacancy_drafts[self.DRAFT])
+        self.DRAFT = "5000002"
+        self.gateway()
+        self.assertTrue(self.publish(self.publish_draft()).get("published"))
+        self.assertEqual(len(self.hh.publish_writes("5000001")) + len(self.hh.publish_writes("5000002")), 2)
+
+    def test_a_preview_too_long_for_the_local_panel_is_refused_before_anyone_is_asked(self):
+        self.hh.duplicates[self.DRAFT] = {"found": 10, "has_duplicates": True, "items": list(range(9000201, 9000211))}
+        self.hh.vacancy_drafts[self.DRAFT]["name"] = "Ведущий менеджер по продажам логистических услуг и складского хранения"
+        self.hh.vacancy_drafts[self.DRAFT]["assigned_manager"] = {"id": "800002", "full_name": "Пробная Анна"}
+        out = self.hermes.call("hh_vacancy_publish_draft", {"hh_draft_id": self.DRAFT})
+        self.assertIn("approval panel", out.get("error", ""), out)
+        self.assertEqual(self.hermes.asked, [])
+
+    def test_saving_a_draft_is_not_offered_its_preview_never_fits(self):
+        """The save preview holds the whole description (hh wants 200 characters or more): with the rest it is longer
+        than Telegram's 500 and the local 10 lines, so the person makes the draft in the hh account or via MCP."""
+        self.assertNotIn("hh_vacancy_save_draft", self.hermes.tools)
+        self.assertNotIn("hh_vacancy_save_confirm", self.hermes.tools)
+
+    def test_writes_are_off_unless_the_profile_turns_them_on(self):
+        del self.hermes.secrets["RECRUITER_HH_VACANCY_WRITES"]
+        out = self.hermes.call("hh_vacancy_publish_draft", {"hh_draft_id": self.DRAFT})
+        self.assertIn("RECRUITER_HH_VACANCY_WRITES", out.get("error", ""))
+        self.assertEqual(self.hh.writes, [])
 
 
 class GroupChatsOnlyRead(Base):

@@ -2,6 +2,43 @@
 
 ## Unreleased
 
+### Vacancy drafts and publication (v0.4)
+
+- `hh_vacancy_check` (no network: recruiter.vacancy.check, now also whole salary bounds, a required before/after
+  tax mark — hh requires it — and hh's limits of key skills), `hh_vacancy_publications` (the publication types and
+  packages of the employer for a region and role, with what is left; hh's API has no prices).
+- `hh_vacancy_save_draft` → `hh_vacancy_save_confirm` (MCP): a checked vacancy saved as a new draft in the hh account
+  (POST) or into the same hh draft (PUT), after the human approved the account, the fields and the whole
+  description. A package (`employer_service_id`) only if hh lists it as usable for the vacancy's region and role, and
+  always with the properties of its publication type (hh ignores it otherwise; if it did, the answer says so). A draft
+  with a scheduled or an automatic publication is not changed; a lost answer to a new draft is not repeated.
+- `hh_vacancy_publish_draft` → `hh_vacancy_publish_confirm` (MCP and Hermes): the paid publication of an hh draft by
+  its id (`POST /vacancies/drafts/{id}/publish`). The preview shows the account, the vacancy, the publication type, the
+  publications of that type left, the package and its count, how many hh will spend (matched with the parameters of
+  the type), the salary with its unit, the duplicates hh found and the manager it will belong to; no price. The
+  description goes to the model to show: the approval screens have no room for it. Refused before anyone is asked: a draft not ready, short of publications or
+  over a quota, with a schedule or an automatic publication, without a chosen package, with a package not usable
+  there, of another publication type or holding fewer publications than hh needs, when hh lists the type it needs
+  more than once, with more than one region or role. After the approval the draft, the package and the duplicates are
+  read again, the draft last: any change, and nothing is published.
+- A journal in SQLite (schema 7, `vacancy_publications`): one row per (employer, hh draft), reserved as `sending`
+  before the POST — nothing else is sent for the draft meanwhile. 201 with vacancy ids → `published` (a repeat
+  returns the ids); a clear refusal of hh → `refused` (a new attempt may go); no clear answer — a timeout, 5xx, 409,
+  a cancelled call — → `unknown`; a crash leaves `sending`, which counts as `unknown` after 10 minutes. No process
+  using the data folder publishes an unknown draft again until a person decides. The refusal shows the evidence: is
+  the draft still on hh; the active vacancies with its name of the manager signed in and of the one hh gives it to,
+  created since the attempt (up to 4 pages of 50; an empty list proves nothing). A retry is a new draft with
+  `retry_unknown`, whose preview warns of a second paid vacancy; its evidence is read again after the approval, and
+  it goes only while the attempt it was shown is still the last one. Published and unknown rows are never cleaned
+  away. The journal covers one data folder: the MCP server and the Hermes plugin (often on other machines) keep
+  their own, and between them only hh's own answers — the duplicates in the preview — warn of a publication.
+- Vacancy writes stay off unless `RECRUITER_HH_VACANCY_WRITES=1` (MCP settings or the Hermes profile): never tried on
+  a live account yet. The old direct `POST /vacancies` of the client is gone: a vacancy is published only from a draft.
+- Hermes offers the check and the publication, not the saving: its preview holds the whole description and never fits
+  Hermes's approval screen.
+- The skill `recruiter-vacancy`: brief → text → check → package → draft on hh → publication, and what to do when the
+  outcome is unknown.
+
 ### Batch messages
 
 - `hh_message_batch_draft` → `hh_message_batch_confirm` (MCP and Hermes): one text to up to 20 responses under one

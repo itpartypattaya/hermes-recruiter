@@ -44,6 +44,7 @@ from recruiter.hermes.approvals import Approvals, Busy, hermes_tool_call_id
 from recruiter.hermes.auth import SIGN_IN, HermesAuth, NotRouted, Request, SignInUnavailable
 from recruiter.service import (BATCH, MESSAGE, STAGE, RecruiterService, Refused, batch_payload, batch_preview,
                                normalize_text, preview_text)
+from recruiter.vacancy import publish as vacancy
 
 PLUGIN = "hermes-recruiter"
 SETTINGS = ("HH_CLIENT_ID", "HH_CLIENT_SECRET", "HH_USER_AGENT")
@@ -95,15 +96,21 @@ def batch_args(args: dict) -> dict:
     return batch_payload(args.get("negotiation_ids"), args.get("text", ""))
 
 
+def vacancy_publish_args(args: dict) -> dict:
+    return {"hh_draft_id": str(args.get("hh_draft_id", ""))}
+
+
 CONFIRMS: dict[str, tuple[str, Callable[[dict], dict]]] = {
     "hh_message_confirm": (MESSAGE, message_payload),
     "hh_stage_confirm": (STAGE, stage_payload),
     "hh_message_batch_confirm": (BATCH, batch_args),
+    "hh_vacancy_publish_confirm": (vacancy.PUBLISH, vacancy_publish_args),
 }
 DRAFTS: dict[str, tuple[str, Callable[[dict], dict]]] = {
     "hh_message_draft": (MESSAGE, message_payload),
     "hh_stage_draft": (STAGE, stage_payload),
     "hh_message_batch_draft": (BATCH, batch_args),
+    "hh_vacancy_publish_draft": (vacancy.PUBLISH, vacancy_publish_args),
 }
 WRITES = (*DRAFTS, *CONFIRMS)
 MARGIN_PR = "https://github.com/NousResearch/hermes-agent/pull/164074"
@@ -168,7 +175,8 @@ class Shell:
     def config(self) -> HHConfig:
         """hh settings for the client. The client id and secret stay with Hermes: only its sign-in uses them."""
         return HHConfig(home=Path(self.data_dir()), user_agent=self.secret("HH_USER_AGENT"),
-                        employer_id=self.secret("HH_EMPLOYER_ID"))
+                        employer_id=self.secret("HH_EMPLOYER_ID"),
+                        vacancy_writes=self.secret("RECRUITER_HH_VACANCY_WRITES") == "1")
 
     def service(self, session: str, state: State | None = None) -> RecruiterService:
         cfg = self.config()
@@ -233,6 +241,10 @@ class Shell:
                     args.get("negotiation_ids"), args.get("text", ""),
                     str(args["operation"]) if args.get("operation") else None,
                     unfit=lambda text: display.unfit(text, platform))
+            if name == "hh_vacancy_publish_draft":   # refused at once when the person would not see it whole
+                return await service.vacancy.publish_draft(
+                    str(args.get("hh_draft_id", "")), bool(args.get("retry_unknown")),
+                    unfit=lambda text: display.unfit(text, self.platform()))
             if name in DRAFTS:
                 return self.fit_note(state, session, name, await (
                     service.message_draft(str(args.get("negotiation_id", "")), args.get("text", ""))
@@ -244,6 +256,9 @@ class Shell:
                     return await service.message_batch_confirm(str(args.get("draft_id", "")),
                                                                args.get("negotiation_ids"), args.get("text", ""),
                                                                approve)
+                if name == "hh_vacancy_publish_confirm":
+                    return await service.vacancy.publish_confirm(str(args.get("draft_id", "")),
+                                                                 str(args.get("hh_draft_id", "")), approve)
                 if name == "hh_message_confirm":
                     return await service.message_confirm(str(args.get("draft_id", "")), args.get("negotiation_id", ""),
                                                          args.get("text", ""), approve)
@@ -528,7 +543,15 @@ READS = {
     "hh_resume": lambda s, a: s.resume(str(a.get("resume_id", ""))),
     "hh_resume_pdf": lambda s, a: s.resume_pdf(str(a.get("resume_id", ""))),
     "hh_dictionaries": lambda s, a: s.dictionaries(a.get("names") or None),
+    "hh_vacancy_check": lambda s, a: _now(s.vacancy.check(a.get("fields") or {})),
+    "hh_vacancy_publications": lambda s, a: s.vacancy.publications(str(a.get("area_id", "")),
+                                                                   str(a.get("professional_role_id", ""))),
 }
+
+
+async def _now(value):
+    """A result computed already, in the awaitable shape of READS."""
+    return value
 
 
 def _error(message: str) -> str:

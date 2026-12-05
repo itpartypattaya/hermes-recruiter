@@ -99,6 +99,47 @@ HH_MESSAGE_BATCH_CONFIRM = _tool(
     {"draft_id": {"type": "string"}, "negotiation_ids": _IDS, "text": {"type": "string"}},
     ("draft_id", "negotiation_ids", "text"))
 
+_FIELDS = {"type": "object", "description": (
+    "The vacancy: name, description (text — paragraphs split by an empty line — or hh's HTML), area_id and "
+    "professional_role_id (hh ids), salary {from, to, currency, gross}, key_skills [..], experience_id, "
+    "employment_form_id, work_format_ids [..].")}
+_HH_DRAFT = {"type": "string", "description": "Id of a vacancy draft in the hh account."}
+
+HH_VACANCY_CHECK = _tool(
+    "hh_vacancy_check",
+    "Check a vacancy written from the person's brief before it goes to hh, without the network: a limit by age, "
+    "sex, family status and the like is refused (as hh refuses it), required fields, the salary range, the HTML hh "
+    "shows. Returns ok, problems (they block a draft) and warnings.",
+    {"fields": _FIELDS}, ("fields",))
+
+HH_VACANCY_PUBLICATIONS = _tool(
+    "hh_vacancy_publications",
+    "The publication types the employer can use for a region and a professional role: how many publications of "
+    "each are left, and the packages (employer_service_id) with their counts and whether they can be spent there. "
+    "hh's API gives no prices.",
+    {"area_id": _ID, "professional_role_id": _ID}, ("area_id", "professional_role_id"))
+
+HH_VACANCY_PUBLISH_DRAFT = _tool(
+    "hh_vacancy_publish_draft",
+    "Prepare the paid publication of a vacancy draft of the hh account (the person makes the draft there, with a "
+    "package chosen; hh_vacancy_check checks the text first). Sends nothing. The preview shows the vacancy, "
+    "the account, the publication type, what is left of the quota and the duplicates hh found: show it to the "
+    "person as it is. A draft published from here already returns its vacancy ids. An earlier attempt with no clear "
+    "answer blocks it and the answer shows what is known; retry_unknown only after the person checked hh and said "
+    "it was not published.",
+    {"hh_draft_id": _HH_DRAFT, "retry_unknown": {"type": "boolean"}}, ("hh_draft_id",))
+
+HH_VACANCY_PUBLISH_CONFIRM = _tool(
+    "hh_vacancy_publish_confirm",
+    "Publish a drafted vacancy on hh (paid; candidates see it). Pass exactly the draft_id and hh_draft_id that "
+    "hh_vacancy_publish_draft returned. Hermes asks the person to approve it; the draft, the quota and the duplicates "
+    "are read again and it is published only if nothing changed.",
+    {"draft_id": {"type": "string"}, "hh_draft_id": _HH_DRAFT}, ("draft_id", "hh_draft_id"))
+
+# No saving of a draft here: its preview holds the whole description, which never fits Hermes's approval screen
+# (500 characters in Telegram, 10 lines locally); the person makes the draft in the hh account or through MCP.
+VACANCY = (HH_VACANCY_CHECK, HH_VACANCY_PUBLICATIONS, HH_VACANCY_PUBLISH_DRAFT, HH_VACANCY_PUBLISH_CONFIRM)
+
 RECRUITER_DOCTOR = _tool(
     "recruiter_doctor",
     "Check the setup: hh app settings in this Hermes profile, the hh sign-in, access to hh, and whether this "
@@ -309,5 +350,5 @@ ASSESS = (RECRUITER_CARD, RECRUITER_CARD_SAVE, RECRUITER_CARD_DRAFT, RECRUITER_F
 
 ALL = (HH_VACANCIES, HH_RESPONSE_COLLECTIONS, HH_RESPONSES, HH_RESPONSE, HH_RESUME, HH_RESUME_PDF, HH_DICTIONARIES,
        HH_MESSAGE_DRAFT, HH_MESSAGE_CONFIRM, HH_STAGE_DRAFT, HH_STAGE_CONFIRM, HH_MESSAGE_BATCH_DRAFT,
-       HH_MESSAGE_BATCH_CONFIRM, RECRUITER_DOCTOR, RECRUITER_SETUP_GUIDE, *ASSESS)
+       HH_MESSAGE_BATCH_CONFIRM, *VACANCY, RECRUITER_DOCTOR, RECRUITER_SETUP_GUIDE, *ASSESS)
 NAMES = tuple(s["name"] for s in ALL)

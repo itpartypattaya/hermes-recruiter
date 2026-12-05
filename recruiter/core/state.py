@@ -13,7 +13,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     1: (
@@ -128,6 +128,27 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
             PRIMARY KEY (operation, negotiation)
         )""",
         "CREATE INDEX batch_items_by_pair ON batch_items (employer, negotiation, text_digest)",
+    ),
+    7: (
+        # Publications of vacancy drafts (recruiter.vacancy.service): one row per hh draft of an employer, the last
+        # attempt to publish it. Reserved as 'sending' before the POST; without a clear answer from hh it becomes
+        # 'unknown', and a 'sending' row older than a request can last (a crash) counts as unknown: the draft is not
+        # published again until a person decides. `attempt` is the id of the confirmed draft; a retry must name the
+        # attempt it was shown. `assignee`: the manager hh will give the vacancy to, for the evidence.
+        """CREATE TABLE vacancy_publications (
+            employer     TEXT NOT NULL,
+            hh_draft     TEXT NOT NULL,
+            manager      TEXT NOT NULL,
+            assignee     TEXT NOT NULL DEFAULT '',
+            attempt      TEXT NOT NULL,
+            name         TEXT NOT NULL DEFAULT '',
+            status       TEXT NOT NULL CHECK (status IN ('sending', 'unknown', 'published', 'refused')),
+            vacancy_ids  TEXT,
+            error        TEXT,
+            created_at   REAL NOT NULL,
+            updated_at   REAL NOT NULL,
+            PRIMARY KEY (employer, hh_draft)
+        )""",
     ),
 }
 
@@ -261,6 +282,53 @@ class State:
             "UPDATE batch_items SET status = ?, message_id = ?, error = ?, updated_at = ? "
             "WHERE operation = ? AND negotiation = ? AND status = 'unknown'",
             (status, message_id, error, now, operation, negotiation))
+
+    # ── publications of vacancy drafts ─────────────────────────────────────────
+    # none / refused ──reserve──▶ sending ──201 with vacancy ids──▶ published
+    #                                ├──hh refused──▶ refused
+    #                                ├──no clear answer──▶ unknown ──a person decides, retry──▶ sending
+    #                                └──a crash: stays sending; older than a request can last, it counts as unknown
+
+    def publication(self, employer: str, hh_draft: str) -> sqlite3.Row | None:
+        return self._db.execute("SELECT * FROM vacancy_publications WHERE employer = ? AND hh_draft = ?",
+                                (employer, hh_draft)).fetchone()
+
+    def publication_reserve(self, employer: str, hh_draft: str, manager: str, assignee: str, attempt: str, name: str,
+                            now: float, after: str | None = None, stale_before: float | None = None,
+                            keep_after: float | None = None) -> bool:
+        """→ sending, before the POST, in one statement: of two confirmations only one gets the draft. Without
+        `after`: only a draft never tried or refused by hh; with it: only while attempt `after` is still the last one
+        and is unknown, or sending since before `stale_before` (its request cannot be running any more). Refused
+        attempts untouched since keep_after go first; a published or unknown one is kept: it blocks the draft."""
+        if keep_after is not None:
+            self._db.execute("DELETE FROM vacancy_publications WHERE status = 'refused' AND updated_at < ?",
+                             (keep_after,))
+        if after is None:
+            cur = self._db.execute(
+                "INSERT INTO vacancy_publications (employer, hh_draft, manager, assignee, attempt, name, status, "
+                "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'sending', ?, ?) ON CONFLICT (employer, hh_draft) "
+                "DO UPDATE SET manager = excluded.manager, assignee = excluded.assignee, attempt = excluded.attempt, "
+                "name = excluded.name, status = 'sending', vacancy_ids = NULL, error = NULL, "
+                "updated_at = excluded.updated_at WHERE vacancy_publications.status = 'refused'",
+                (employer, hh_draft, manager, assignee, attempt, name, now, now))
+        else:
+            cur = self._db.execute(
+                "UPDATE vacancy_publications SET manager = ?, assignee = ?, attempt = ?, name = ?, status = 'sending', "
+                "error = NULL, updated_at = ? WHERE employer = ? AND hh_draft = ? AND attempt = ? "
+                "AND (status = 'unknown' OR (status = 'sending' AND updated_at < ?))",
+                (manager, assignee, attempt, name, now, employer, hh_draft, after,
+                 stale_before if stale_before is not None else float("-inf")))
+        return cur.rowcount == 1
+
+    def publication_mark(self, employer: str, hh_draft: str, attempt: str, status: str, now: float,
+                         vacancy_ids: list[str] | None = None, error: str | None = None) -> None:
+        """The attempt after hh answered: 'published' with the vacancy ids, 'refused', or 'unknown' with the reason
+        kept. Only the attempt that reserved the draft, while it is sending, can mark it."""
+        self._db.execute(
+            "UPDATE vacancy_publications SET status = ?, vacancy_ids = ?, error = ?, updated_at = ? "
+            "WHERE employer = ? AND hh_draft = ? AND attempt = ? AND status = 'sending'",
+            (status, json.dumps(vacancy_ids) if vacancy_ids is not None else None, error, now, employer, hh_draft,
+             attempt))
 
     # ── criteria cards ────────────────────────────────────────────────────────
 

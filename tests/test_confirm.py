@@ -307,9 +307,10 @@ class ReadsAndHHErrors(Base):
 
     def test_vacancy_writes_are_off(self):
         with self.assertRaises(C.VacancyWritesDisabled):
-            run(self.svc.client.publish_vacancy({"name": "Тест"}))
+            run(self.svc.client.publish_vacancy_draft("5000001"))
         with self.assertRaises(C.VacancyWritesDisabled):
-            run(self.svc.client.create_vacancy_draft({"name": "Тест"}))
+            run(self.svc.client.save_vacancy_draft({"name": "Тест"}))
+        self.assertFalse(hasattr(self.svc.client, "publish_vacancy"))    # never straight to /vacancies
         self.assertEqual(self.hh.writes, [])
 
 

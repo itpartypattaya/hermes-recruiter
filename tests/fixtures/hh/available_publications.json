@@ -1,0 +1,39 @@
+{
+ "publication_variants": [
+  {
+   "appearance": {"title": "Стандарт", "description": "Базовая вакансия без продвижения — для планового поиска"},
+   "available_publications_count": 9,
+   "suitable_packages": [
+    {
+     "count": 7,
+     "employer_service_id": "6000001",
+     "expiration_time": "2027-03-22T10:54:04",
+     "included_properties": [],
+     "invalid": false,
+     "price_regions": [
+      {"areas_url": "https://api.hh.ru/areas?vacancy_publication_flag=true&price_region_id=3000233", "id": "3000233", "title": "Вся Россия"}
+     ],
+     "prof_role_group": null
+    },
+    {
+     "count": 2,
+     "employer_service_id": "6000002",
+     "expiration_time": "2027-04-16T16:16:29",
+     "included_properties": ["ZP_CROSSPOSTING"],
+     "invalid": true,
+     "price_regions": [
+      {"areas_url": "https://api.hh.ru/areas?vacancy_publication_flag=true&price_region_id=2000231", "id": "2000231", "title": "Москва и Московская область"}
+     ],
+     "prof_role_group": null
+    }
+   ],
+   "vacancy_properties": {"required": [{"property_type": "HH_STANDARD"}]}
+  },
+  {
+   "appearance": {"title": "Стандарт плюс", "description": "Вакансия поднимается в выдаче каждые 3 дня"},
+   "available_publications_count": 0,
+   "suitable_packages": [],
+   "vacancy_properties": {"required": [{"property_type": "HH_STANDARD_PLUS"}]}
+  }
+ ]
+}
