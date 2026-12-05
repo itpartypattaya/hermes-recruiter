@@ -19,8 +19,9 @@ needs both views: the rates over the scored part may pass while the whole sample
 Without hh's history (`history: not_used`, the usual case: hh gives it only with paid API access) the «rejected»
 also hold people the recruiter turned down after a call: their resume passed, and the plugin keeps them, as it
 should. Each of them pulls the measured cut down, never up, so the cut is a lower bound there, while the recall is
-measured on clean data (the invited). A run whose recall and knock-outs pass and whose cut does not is therefore
-«not proven», not «failed»; a recall below its threshold fails whatever the history (plan, decision of 06.12).
+measured on clean data (the invited). A run whose recall and knock-outs pass — over the scored part and over the
+whole sample — and whose cut does not is therefore «not proven», not «failed»; a recall below its threshold fails
+whatever the history (plan, decision of 06.12).
 With the history a refusal after an invitation counts as invited and the verdicts are as above.
 
 Rates come with a 95 % Wilson interval: 30 of 30 is a pass on the sample, and still only says «at least ~89 %»
@@ -173,7 +174,8 @@ def measure(sample: list[dict], results: dict[str, dict], cut_score: int, thresh
     elif not scored_inv or not (rej["cut"] + rej["kept"]):
         verdict = "insufficient"
     elif not passes(rates):
-        verdict = "not_proven" if history != "used" and invited_pass(rates) else "fail"
+        # «not proven» only when the invited pass over the whole sample too: unscored invited are not clean data
+        verdict = "not_proven" if history != "used" and invited_pass(rates) and invited_pass(whole) else "fail"
     else:
         verdict = "pass" if passes(whole) else "pass_on_scored"
     return {"cut_score": cut_score, "counts": c, "rates": {k: v.to_dict() for k, v in rates.items()},

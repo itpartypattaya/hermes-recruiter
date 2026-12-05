@@ -573,6 +573,15 @@ class WithoutHistory(unittest.TestCase):
         _, out = self.manifest("not_used", [(18, self.KEPT), (2, self.KO)], [(3, self.LOW), (7, self.KEPT)])
         self.assertEqual(out["main"]["verdict"], "fail")
 
+    def test_not_proven_needs_the_invited_to_pass_over_the_whole_sample_too(self):
+        """Codex 06.12, finding 8: 8 of 10 invited kept and 2 not scored — the scored part passes, the whole sample
+        (recall 80 %, unscored counted against the plugin) does not: a fail, not «not proven»."""
+        _, out = self.manifest("not_used", [(8, self.KEPT), (2, Measure.FAILED)], [(3, self.LOW), (7, self.KEPT)],
+                               invited=10)
+        self.assertEqual(out["main"]["rates"]["recall"]["value"], 1.0)
+        self.assertEqual(out["main"]["whole"]["recall"]["value"], 0.8)
+        self.assertEqual(out["main"]["verdict"], "fail")
+
     def test_a_pass_stays_a_pass_without_the_history(self):
         _, out = self.manifest("not_used", [(20, self.KEPT)], [(4, self.LOW), (6, self.KEPT)])
         self.assertEqual(out["main"]["verdict"], "pass")
