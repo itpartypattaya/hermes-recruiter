@@ -10,7 +10,7 @@ client-ready resume in your agency's brand, and drafts the messages. Anything a 
 It is for agency recruiters, freelance recruiters and in-house HR who already live in the hh.ru employer account
 and want an agent to do the reading and the paperwork, not the deciding.
 
-> **Preview release · [v0.1.0a2](https://github.com/itpartypattaya/hermes-recruiter/releases/tag/v0.1.0a2).**
+> **Release · [v0.1.0](https://github.com/itpartypattaya/hermes-recruiter/releases/tag/v0.1.0).**
 > Reading hh.ru and saving vacancy drafts were tried on a live employer account through MCP. Candidate messages,
 > stage changes, paid publication and the Hermes integration have test coverage using simulated services.
 > SuperJob is experimental, read-only and has only been tested with synthetic responses.
@@ -35,10 +35,9 @@ it is built — [docs/demo](docs/demo/README.md).
 
 ### MCP server
 
-Use [uv](https://docs.astral.sh/uv/), Git and Python 3.11 or later. These examples use `main`, which includes
-the updated Avito integration. To use a fixed release, replace `@main` with `@v0.1.0a2`. GitHub also provides a
-wheel and source archive on the [release page](https://github.com/itpartypattaya/hermes-recruiter/releases/tag/v0.1.0a2).
-The tagged build predates the Avito actor replacement.
+Use [uv](https://docs.astral.sh/uv/), Git and Python 3.11 or later. These examples use `main`. To use a fixed release,
+replace `@main` with `@v0.1.0`. GitHub also provides a
+wheel and source archive on the [release page](https://github.com/itpartypattaya/hermes-recruiter/releases/tag/v0.1.0).
 
 Start by checking that the tool launches and reading the built-in setup guide in Russian:
 

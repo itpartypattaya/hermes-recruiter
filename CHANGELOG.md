@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 — 2026-12-06
+
+The first release. Everything in 0.1.0a2, plus a working Avito source and complete README quick starts. Not on
+PyPI: install the wheel from the GitHub release or run from the repository.
 
 - Avito through Apify: the actor is now `dami_studio/avito-listings-scraper` at build 0.1.107 ($0.30 per 1,000
   listings + $0.0025 a run). The old one (`stealth_mode/avito-jobs-search-scraper` 0.0.6) returned no vacancies in two

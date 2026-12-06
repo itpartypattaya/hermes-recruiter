@@ -1,5 +1,5 @@
 name: hermes-recruiter
-version: 0.1.0a2
+version: 0.1.0
 manifest_version: 2
 api_version: 1
 label: "Recruiter for hh.ru"
