@@ -1,5 +1,7 @@
 # hermes-recruiter
 
+[Читать по-русски](README.ru.md) · [Quick start](#quick-start) · [Tool reference](#what-it-does) · [Setup guides](#setup-guides)
+
 A recruiter's toolkit for AI agents, built around hh.ru, the largest job board in Russia. Your agent reads
 vacancies, responses and resumes, scores candidates against the criteria you set, builds a shortlist and a
 client-ready resume in your agency's brand, and drafts the messages. Anything a candidate or an employer would see
@@ -8,13 +10,14 @@ client-ready resume in your agency's brand, and drafts the messages. Anything a 
 It is for agency recruiters, freelance recruiters and in-house HR who already live in the hh.ru employer account
 and want an agent to do the reading and the paperwork, not the deciding.
 
-> **Status: pre-release 0.1.0a2.** Tested against a fake hh.ru built from hh's own OpenAPI specification. Reading
-> and vacancy drafts were also tried through the MCP server on a live hh account; messages, stage changes and the
-> Hermes plugin have been tested against the fake only. SuperJob support is experimental and read-only.
-> **The scores do not yet match a recruiter's decisions.** On three real vacancies (`etalon`, below) the plugin kept
-> nearly everyone the recruiter invited, but also nearly everyone the recruiter rejected. Use the scores and quotes
-> to read faster, not to drop people.
-> Русская версия — [README.ru.md](README.ru.md).
+> **Preview release · [v0.1.0a2](https://github.com/itpartypattaya/hermes-recruiter/releases/tag/v0.1.0a2).**
+> Reading hh.ru and saving vacancy drafts were tried on a live employer account through MCP. Candidate messages,
+> stage changes, paid publication and the Hermes integration have test coverage using simulated services.
+> SuperJob is experimental, read-only and has only been tested with synthetic responses.
+>
+> **Use assessment scores to review applications.** In the benchmark on three real vacancies, the toolkit kept
+> 83–100% of the applicants the recruiter invited and filtered out 0–14% of those they rejected. Review the
+> evidence yourself before deciding who moves forward. See the [benchmark](#check-the-screening-against-your-own-decisions).
 
 ![A one-minute demo: the responses to a vacancy, scoring with quotes, the shortlist, a draft reply and the approval](docs/demo/demo.gif)
 
@@ -23,26 +26,80 @@ it is built — [docs/demo](docs/demo/README.md).
 
 <!-- mcp-name: io.github.itpartypattaya/hermes-recruiter -->
 
-> [!WARNING]
-> **Before you start: you need your own hh.ru app, and hh takes up to 15 working days to approve it.** hh.ru gives
-> API access to an application, and an application has a secret that cannot be published in open source, so there
-> is no shared app: each user registers their own. Registration is free, but hh reviews every request for up to 15
-> working days and does not publish its criteria. Until your app is approved, the hh.ru tools do not work; client
-> versions of resume files (PDF, DOCX, TXT) do, and so does the company check by a list of employers (with a DaData
-> key), and the demo above runs on the fake hh.ru of the tests.
->
-> 1. Sign in at [dev.hh.ru](https://dev.hh.ru) with the account you use for your company's vacancies and create an
->    app: a name, an honest description (a template is in the guide below) and a redirect address — for Hermes
->    exactly `http://127.0.0.1:18765/callback`, for the MCP server an address you control.
-> 2. When hh approves it, put the `Client ID` and `Client Secret` it shows, with `HH_USER_AGENT` (your app's name
->    and a contact e-mail), into the Hermes profile's `.env` or, for the MCP server, `~/.recruiter/.env`. Do not
->    paste the secret into a chat with a model.
-> 3. Sign in — `hermes auth add hermes-recruiter:hh` in Hermes; `hermes-recruiter auth url`, then
->    `hermes-recruiter auth exchange <code>` for the MCP server — and check the setup with `recruiter_doctor` (or
->    `hermes-recruiter doctor`) until it ends with `doctor: OK`.
->
-> Step by step, in Russian: [docs/setup/hh.md](docs/setup/hh.md) (MCP server),
-> [docs/setup/hermes.md](docs/setup/hermes.md) (Hermes). Your agent can walk you through it: `recruiter_setup_guide`.
+## Quick start
+
+> [!IMPORTANT]
+> **For hh.ru tools, register your own app at [dev.hh.ru](https://dev.hh.ru)** and sign in as an employer.
+> Allow time for hh.ru to review the application. While you wait, you can watch the demo, print the setup guide,
+> clean contacts from a local resume file or check a supplied list of companies with a DaData key.
+
+### MCP server
+
+Use [uv](https://docs.astral.sh/uv/), Git and Python 3.11 or later. These examples use `main`, which includes
+the updated Avito integration. To use a fixed release, replace `@main` with `@v0.1.0a2`. GitHub also provides a
+wheel and source archive on the [release page](https://github.com/itpartypattaya/hermes-recruiter/releases/tag/v0.1.0a2).
+The tagged build predates the Avito actor replacement.
+
+Start by checking that the tool launches and reading the built-in setup guide in Russian:
+
+```text
+uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter version
+uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter setup-guide
+```
+
+Register the MCP server using the example for your client (run one command):
+
+```text
+claude mcp add recruiter -- uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter mcp
+codex mcp add recruiter -- uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter mcp
+```
+
+For Claude Desktop and other stdio clients that use an `mcpServers` JSON block:
+
+```json
+{
+  "mcpServers": {
+    "recruiter": {
+      "command": "uvx",
+      "args": ["--from", "git+https://github.com/itpartypattaya/hermes-recruiter@main", "hermes-recruiter", "mcp"]
+    }
+  }
+}
+```
+
+If a desktop client cannot find `uvx`, use its absolute path as `command`.
+
+1. Use the [hh.ru setup guide](docs/setup/hh.md) to register a redirect URL you control. Put `HH_CLIENT_ID`,
+   `HH_CLIENT_SECRET` and `HH_USER_AGENT` in `~/.recruiter/.env`. Set `HH_REDIRECT_URI` to the URL
+   registered for your app. Enter the secrets directly in the file.
+2. Print the sign-in URL, open it as an employer, and exchange the code returned by hh.ru. Replace `YOUR_CODE`
+   with that code. If you set `RECRUITER_HOME`, use the same directory for the CLI and your MCP client.
+
+   ```text
+   uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter auth url
+   uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter auth exchange YOUR_CODE
+   uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter doctor
+   ```
+
+3. Once `doctor: OK` appears, restart your MCP client and ask it to list your open hh.ru vacancies. Enable writes
+   only after checking the [approval flow](#a-draft-and-its-confirmation-are-separate-steps) in your client.
+4. To try it without hh.ru, create `inbox` under the data folder, put a synthetic `.txt` resume there, and ask
+   the agent to run `recruiter_cv_clean` on the file. This uses the local L0 contact-removal tool.
+
+For frequent CLI use, install from GitHub with
+`uv tool install git+https://github.com/itpartypattaya/hermes-recruiter@main`. The CLI also includes
+`hermes-recruiter watch` for scheduled token health checks. See the [watch setup](docs/setup/hh.md).
+
+### Hermes Agent plugin
+
+```text
+hermes plugins install itpartypattaya/hermes-recruiter --enable
+```
+
+Accept the dependency installation. Follow the [Hermes guide](docs/setup/hermes.md) to register the callback
+`http://127.0.0.1:18765/callback` with hh.ru and configure the Hermes profile. Then run
+`hermes auth add hermes-recruiter:hh` and ask the agent to run `recruiter_doctor`. See [In Hermes](#in-hermes)
+for the callback and token-refresh caveats.
 
 ## One core, two shells
 
@@ -122,7 +179,7 @@ response twice covers one data folder and 180 days.
 
 | Tool | Kind |
 |---|---|
-| `hh_vacancies`, `hh_response_collections`, `hh_responses`, `hh_response`, `hh_resume`, `hh_resume_pdf`, `hh_dictionaries` | read |
+| `hh_vacancies`, `hh_response_collections`, `hh_responses`, `hh_response`, `hh_resume`, `hh_resume_pdf`, `hh_dictionaries` | read from hh.ru; downloaded PDFs are cached locally |
 | `hh_message_draft` → `hh_message_confirm` | a message to a candidate in the chat of their response |
 | `hh_stage_draft` → `hh_stage_confirm` | change the stage of a response (invite, consider, refuse…) |
 | `hh_message_batch_draft` → `hh_message_batch_confirm` | one message to up to 20 candidates under one confirmation |
@@ -148,11 +205,11 @@ The table lists the MCP tools. The Hermes plugin has the same hh, market, compan
 `recruiter_summary`, `recruiter_score_responses` (a few responses per call), and `recruiter_client_cv` for client
 versions. SuperJob is MCP-only. The full list is in [plugin.yaml](plugin.yaml).
 
-**Other boards (optional).** With your own Apify token, `recruiter_market` also reads Avito Rabota, rabota.ru, and
-LinkedIn and Indeed for roles abroad ([docs/setup/apify.md](docs/setup/apify.md), Russian). Apify's Free plan gives
-$5 of credit a month without a card; when it runs out, Apify stops until the next month instead of charging you. At
-$0.30 per 1,000 on Avito that is about 14,000 vacancies a month, at $3 on rabota.ru about 1,600. Each run has a dollar
-cap.
+**Other boards (optional).** `recruiter_market` can add Avito Rabota, rabota.ru, LinkedIn and Indeed with your
+`APIFY_TOKEN`. It sets a dollar cap per run based on its estimate and `RECRUITER_APIFY_MAX_USD` (default ceiling
+$0.25). [Apify Free](https://apify.com/pricing) includes $5 monthly credit with no card and pauses access when the credit runs out. Based on the documented
+prices and a batch of 50 Avito listings, that is roughly 14,000 Avito listings per month, or 1,600 on rabota.ru.
+The updated Avito collector returned 20 vacancies in a live search. See [Apify setup, costs and test results](docs/setup/apify.md).
 
 The repository also ships agent skills for MCP clients (setup, client CV, market, vacancy, company check and a
 TenHunter assistant that makes no network calls): `hermes-recruiter skills install` copies them into
@@ -177,58 +234,6 @@ as not scored.
 
 Two resumes side by side get no winner and no score: the comparison only lays out the evidence. In a candidate
 summary, a company, a period or a number that the resume does not contain is dropped.
-
-## Install
-
-**The MCP server.** You need Python 3.11+ and [uv](https://docs.astral.sh/uv/). The package is not on PyPI yet, so
-run it from this repository:
-
-```json
-{
-  "mcpServers": {
-    "recruiter": {
-      "command": "uvx",
-      "args": ["--from", "git+https://github.com/itpartypattaya/hermes-recruiter", "hermes-recruiter", "mcp"]
-    }
-  }
-}
-```
-
-In Claude Code:
-
-```
-claude mcp add recruiter -- uvx --from git+https://github.com/itpartypattaya/hermes-recruiter hermes-recruiter mcp
-```
-
-Codex: the same command in `~/.codex/config.toml` under `[mcp_servers.recruiter]`. Kimi Code:
-`~/.kimi-code/mcp.json`. Codewhale: `~/.codewhale/mcp.json`. The commands below call `hermes-recruiter`; without
-installing the package, prefix them with `uvx --from git+https://github.com/itpartypattaya/hermes-recruiter`.
-
-**The Hermes plugin.**
-
-```
-hermes plugins install itpartypattaya/hermes-recruiter --enable
-```
-
-Hermes asks to install the plugin's Python dependencies (`aiohttp`, `mcp`, `pypdf`, `reportlab`). Then follow
-[docs/setup/hermes.md](docs/setup/hermes.md) (Russian): the redirect address of your hh app, the settings in the
-profile's `.env`, the sign-in, who may use the tools.
-
-## Connect hh.ru
-
-Each user registers their own hh.ru application: the app secret cannot ship in open source. hh reviews a new app
-for up to 15 working days. The step-by-step guide is in Russian, as hh.ru is a Russian job board:
-[docs/setup/hh.md](docs/setup/hh.md) for the MCP server, [docs/setup/hermes.md](docs/setup/hermes.md) for Hermes.
-Your agent can walk you through it: ask it to run `recruiter_setup_guide`. For the MCP server, in short:
-
-1. Register an app at dev.hh.ru.
-2. Put `HH_CLIENT_ID`, `HH_CLIENT_SECRET`, `HH_USER_AGENT` into `~/.recruiter/.env`. Do not paste the secret into
-   a chat with a model: whatever enters the chat goes to the model's provider.
-3. `hermes-recruiter auth url` → sign in as the employer → `hermes-recruiter auth exchange <code>`.
-4. `hermes-recruiter doctor` → `doctor: OK`.
-
-Optional: `hermes-recruiter watch` on a weekly schedule refreshes an idle token before it dies and prints a line
-only when access is lost.
 
 ## In Hermes
 
@@ -314,7 +319,7 @@ usage reports and no update checks.
 | `api.hh.ru` | every tool that works with hh data: reading and writing, assessment and client versions of hh resumes, the company check by resume id, `recruiter_market`, `recruiter_doctor`; the CLI's `watch` and `etalon` | your requests to hh. In Hermes they go through Hermes, which attaches your sign-in | both |
 | `hh.ru` sign-in page, `api.hh.ru` token endpoint | sign-in and token refresh | your app's id to the sign-in page; the app secret with the sign-in code, later with the refresh token, to the token endpoint. In Hermes, Hermes does all of this itself | both |
 | `opendata.trudvsem.ru` («Работа России» open data) | `recruiter_market` | the search text and the region; no key | both |
-| `api.apify.com` (only with your `APIFY_TOKEN`) | `recruiter_market` for Avito Rabota, rabota.ru, LinkedIn, Indeed | the search text, the region and the board, with your token; each run capped in dollars | both |
+| `api.apify.com` (only with your `APIFY_TOKEN`) | `recruiter_market` for Avito Rabota, rabota.ru, LinkedIn, Indeed; hh.ru only when requested explicitly and the direct hh search failed due to missing sign-in | the search text, the region and the board, with your token; each run capped in dollars | both |
 | `suggestions.dadata.ru` | `recruiter_verify_companies`, only with `RECRUITER_DADATA_KEY` set | employer names or tax ids (INN, OGRN) from the resume, with your key. Lines that look like a person's name are left out by a heuristic, which can miss; a tax id is sent as given | both |
 | the model | assessment, summaries, card drafts, client versions | the resume without hh's name, contact, photo, age, sex and citizenship fields (free text goes as written), the vacancy text, the criteria card, your house rules. Hermes: through Hermes's own model call. MCP: the server calls no model, your client's model does the work | both |
 | the chat you work in, through Hermes's gateway | a batch, or a vacancy draft to save | the whole preview (recipients and text, or the description), posted before you approve | Hermes |
@@ -361,6 +366,37 @@ Resumes are personal data. Reading them through an AI model passes them to the m
 user's knowledge. This tool takes no visible action without your approval, builds no candidate database and keeps
 resumes only in a short cache; the legal decision stays with you. Hiding data in client versions is not
 anonymisation under Russian law 152-FZ. This is not legal advice.
+
+## Setup guides
+
+The detailed guides are in Russian. Where a guide shows `uvx hermes-recruiter`, use the full GitHub invocation
+from [Quick start](#quick-start) or the `hermes-recruiter` command after installing it.
+
+| Need | Guide |
+|---|---|
+| Connect the MCP server to an hh.ru employer account | [hh.ru](docs/setup/hh.md) |
+| Configure the plugin, sign-in and access in Hermes | [Hermes Agent](docs/setup/hermes.md) |
+| Confirm MCP writes in a private Telegram chat | [Telegram confirmation](docs/setup/telegram-confirm.md) |
+| Add public vacancy sources and control their costs | [Apify](docs/setup/apify.md) |
+| Read SuperJob vacancies and applications over MCP | [SuperJob](docs/setup/superjob.md) |
+| Customize the PDF/DOCX brand | [Brand example](docs/brand-demo/README.md) |
+
+See the [changelog](CHANGELOG.md), [roadmap](ROADMAP.md) and [GitHub issues](https://github.com/itpartypattaya/hermes-recruiter/issues).
+When reporting a problem, include the shell, client version and the error with secrets and candidate data removed.
+
+### Optional settings
+
+Put settings needed by the MCP server in `~/.recruiter/.env` and settings needed by the plugin in the Hermes
+profile’s `.env`. For MCP, values passed in the client’s `env` block override the same keys in the local file.
+
+| Enable or configure | Settings |
+|---|---|
+| Confirm writes via your MCP client or your Telegram bot | `RECRUITER_MCP_CONFIRM_CLIENTS` or `RECRUITER_TELEGRAM_BOT_TOKEN` and `RECRUITER_TELEGRAM_CHAT_ID` |
+| Save and publish vacancies on hh.ru, with individual approval | Set `RECRUITER_HH_VACANCY_WRITES` to `1` |
+| Add folders the resume-file tools can read | `RECRUITER_CV_DIRS` |
+| Check companies in DaData | `RECRUITER_DADATA_KEY` |
+| Add vacancy sources through Apify | `APIFY_TOKEN` and optionally `RECRUITER_APIFY_MAX_USD` |
+| Connect SuperJob over MCP | `RECRUITER_SJ_CLIENT_ID`, `RECRUITER_SJ_CLIENT_SECRET` and `RECRUITER_SJ_REDIRECT_URI` |
 
 ## Compatibility
 
