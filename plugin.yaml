@@ -21,7 +21,9 @@ description: >
   every number against the resume and releases the file only without the
   candidate's contacts (and, blind, without name, age or employers).
   Network: api.hh.ru through Hermes; the market tool also reads the open
-  vacancy data of «Работа России» (opendata.trudvsem.ru, no key), and the
+  vacancy data of «Работа России» (opendata.trudvsem.ru, no key) and, only
+  with your APIFY_TOKEN, runs paid Apify scrapers for Avito, rabota.ru,
+  LinkedIn and Indeed (api.apify.com, each run capped in dollars); the
   register check sends a resume's employer names or tax ids to DaData with
   your own key.
 author: itpartypattaya
