@@ -3,7 +3,7 @@
   "name": "io.github.itpartypattaya/hermes-recruiter",
   "title": "Recruiter for hh.ru",
   "description": "hh.ru recruiter tools: responses, resumes, scores; each write to hh waits for a person's approval",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "websiteUrl": "https://github.com/itpartypattaya/hermes-recruiter",
   "repository": {
     "url": "https://github.com/itpartypattaya/hermes-recruiter",
@@ -14,7 +14,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "hermes-recruiter",
-      "version": "0.1.1",
+      "version": "0.1.2",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

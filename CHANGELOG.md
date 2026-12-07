@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.2 — 2026-12-08
+
+Fixes from a review of 0.1.1 and a Codex CLI review of those fixes. Not on PyPI: install the wheel from the GitHub
+release or run from the repository.
+
+### Client CVs and contacts
+
+- A word joined to a messenger name by a hyphen is work experience, not a contact: «ТГ-канал», «Telegram-канал»,
+  «телеграмм-бот», «WhatsApp-рассылки», «Вайбер-рассылка» stay in hh resumes and no longer make a client version fail
+  with "a contact of the candidate". 0.1.1's new messenger aliases had widened this. Joined by a hyphen, an `@handle`,
+  a Latin handle (`Telegram-samplehandle`), a link or a phone is still a contact; so an English compound such as
+  «Telegram-bot» is redacted, on the side of privacy.
+
+### References
+
+- Deleting a reference while another process reads the database used to leave its text in `state.sqlite-wal`
+  silently: SQLite answers such a checkpoint with "busy", not an error. `recruiter_reference_delete` now warns when the
+  journal could not be wiped, retries the wipe on every call (also a repeat with nothing left to delete), and every
+  start of the toolkit wipes what was left, without waiting for readers.
+
+### Doctor, market, SuperJob
+
+- `doctor` checks the permissions of `state.sqlite-wal` and `state.sqlite-shm` too (they hold recent rows while
+  another process has the database open) and skips one that SQLite removes during the check instead of failing.
+- `recruiter_market` in Hermes tells the shell's sign-in errors apart by class (`hh.SignInDown`, `hh.NotRouted`),
+  not by class name, so a narrower error Hermes may add keeps its meaning.
+- SuperJob: a fractional id (`12.7`) is refused before any request; it used to become `12`, someone else's resume.
+
 ## 0.1.1 — 2026-12-08
 
 Hardening release following a full code review and two rounds of Codex CLI review. Not on PyPI: install the wheel
