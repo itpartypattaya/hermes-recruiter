@@ -9,6 +9,7 @@ token (fine, refreshed on first use) from a lost one and from an applicant accou
 """
 
 import json
+import os
 import sqlite3
 import tempfile
 import unittest
@@ -109,6 +110,22 @@ class Doctor(Tmp):
         self.assertIn("recruiter auth url", out)
         self.assertTrue(out.endswith("doctor: FAIL"))
         self.assertEqual(calls, [])
+
+    @unittest.skipUnless(os.name == "posix", "file modes are POSIX")
+    def test_the_journal_files_of_the_database_are_checked_like_the_database(self):
+        # -wal and -shm hold recent rows of state.sqlite — references, scores — until they are moved into it; they
+        # exist while a process has the database open: here an MCP server of another harness
+        self.tokens()
+        (self.dir / "hh_tokens.json").chmod(0o600)
+        server = State(self.dir / "state.sqlite")
+        self.addCleanup(server.close)
+        server.save_consent("900001", "label:Пример", "Мария Пример", "", "РОП", "в чате", 1_800_000_000.0)
+        for name, mode in (("state.sqlite", 0o600), ("state.sqlite-wal", 0o644), ("state.sqlite-shm", 0o640)):
+            (self.dir / name).chmod(mode)
+        _, out, _ = self.run_doctor(self.cfg(), (200, fixture("me_employer.json")))
+        self.assertIn("state.sqlite-wal доступен не только вам (права 644)", out)
+        self.assertIn("state.sqlite-shm доступен не только вам (права 640)", out)
+        self.assertNotIn("файл state.sqlite доступен", out)
 
     def test_ready_machine_is_ok_and_names_the_employer(self):
         self.tokens()

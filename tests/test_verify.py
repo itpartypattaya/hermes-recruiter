@@ -17,6 +17,7 @@ Requirements:
 """
 import asyncio
 import json
+import sqlite3
 import tempfile
 import unittest
 from datetime import datetime, timezone
@@ -299,6 +300,35 @@ class Recheck(unittest.TestCase):
 
 
 class ReferencesReview(RefBase):
+    def files_hold(self, marker: bytes) -> list[str]:
+        db = self.state.path
+        return [f.name for f in (db, db.with_name(db.name + "-wal")) if f.exists() and marker in f.read_bytes()]
+
+    def test_a_deleted_answer_leaves_no_copy_in_the_database_files(self):
+        marker = "Опаздывал, NOTE-7731-A."
+        run(self.r.consent("Мария Пример", "вакансия РОП", "в чате", resume_id=R1))
+        run(self.r.note("Мария Пример", marker, resume_id=R1))
+        out = run(self.r.delete(resume_id=R1))
+        self.assertEqual(out["deleted"], 1)
+        self.assertNotIn("warning", out)
+        self.assertEqual(self.files_hold(b"NOTE-7731-A"), [])
+
+    def test_a_deletion_while_another_process_reads_is_told_and_finished_at_the_next_start(self):
+        run(self.r.consent("Мария Пример", "вакансия РОП", "в чате", resume_id=R1))
+        run(self.r.note("Мария Пример", "Опаздывал, NOTE-7731-B.", resume_id=R1))
+        reader = sqlite3.connect(self.state.path, isolation_level=None)     # another MCP server, mid-read
+        self.addCleanup(reader.close)
+        reader.execute("BEGIN")
+        reader.execute("SELECT * FROM references_").fetchall()
+        self.state._db.execute("PRAGMA busy_timeout = 200")    # the reader does not let go: do not wait 15 s for it
+        out = run(self.r.delete(resume_id=R1))
+        self.assertEqual(out["deleted"], 1)
+        self.assertEqual(run(self.r.show(resume_id=R1))["references"], [])
+        self.assertIn("warning", out)                            # the human learns the text is not wiped yet
+        reader.execute("COMMIT")
+        State(self.state.path).close()                           # the next start of any process wipes it
+        self.assertEqual(self.files_hold(b"NOTE-7731-B"), [])
+
     def test_another_purpose_or_company_drops_the_old_answer(self):
         run(self.r.consent("Мария Пример", "вакансия РОП", "в чате", resume_id=R1, organization="ООО «А»"))
         run(self.r.note("Мария Пример", "Надёжный.", resume_id=R1))

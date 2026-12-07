@@ -115,6 +115,21 @@ class Find(unittest.TestCase):
         self.assertEqual(text, f"Phone: {C.MARKER} — 5%")
         self.assertTrue(C.personal("Портфолио: behance.net/sample-user"))
 
+    def test_a_messenger_word_joined_by_a_hyphen_is_work_experience_not_a_contact(self):
+        # «ТГ-канал», «телеграмм-бот» are what a marketer or a sales lead did: redacting them loses the experience,
+        # and a client version that names them would be refused as holding a contact
+        for text in ("Запустил ТГ-канал компании", "Вёл Telegram-канал на 10 тыс.", "Настроил телеграмм-бота для HR",
+                     "Настроил телеграм-бота", "WhatsApp-рассылки по базе", "Вайбер-рассылка клиентам",
+                     "Сделал TG-бота для записи", "Вотсап-чат с клиентами"):
+            with self.subTest(text=text):
+                self.assertEqual(C.personal(text), ())
+                self.assertEqual(C.redact(text)[0], text)
+        # the same hyphen before a contact itself, or a spaced one before a handle, still marks a contact
+        for text in ("Telegram-@ivan_jobs", "WhatsApp-+7 (000) 000-45-67", "ТГ-t.me/ivan_jobs", "Telegram - ivan_jobs",
+                     "Skype-ivan.petrov99"):
+            with self.subTest(text=text):
+                self.assertEqual([c.kind for c in C.personal(text)], ["messenger"], text)
+
 
 class Personal(unittest.TestCase):
     def test_company_sites_in_a_job_are_not_the_candidates_contacts(self):

@@ -194,6 +194,9 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
 }
 
 
+BUSY_TIMEOUT_MS = 15000
+
+
 class NewerSchema(RuntimeError):
     pass
 
@@ -201,12 +204,13 @@ class NewerSchema(RuntimeError):
 class State:
     def __init__(self, path: Path):
         self.path = Path(path)
-        self._db = sqlite3.connect(self.path, timeout=15, isolation_level=None)
+        self._db = sqlite3.connect(self.path, timeout=BUSY_TIMEOUT_MS / 1000, isolation_level=None)
         try:
             self._db.row_factory = sqlite3.Row
             self._db.execute("PRAGMA secure_delete = ON")
             self._db.execute("PRAGMA journal_mode=WAL")
             self._migrate()
+            self.wipe_journal(wait=False)       # what a deletion could not wipe while another process was reading
         except BaseException:
             self._db.close()        # an open handle keeps the file locked on Windows
             raise
@@ -545,17 +549,26 @@ class State:
         return [dict(r) for r in self._db.execute(
             "SELECT * FROM references_ WHERE employer = ? AND candidate = ? ORDER BY referee", (employer, candidate))]
 
-    def delete_references(self, employer: str, candidate: str, referee: str | None = None) -> int:
+    def delete_references(self, employer: str, candidate: str, referee: str | None = None) -> tuple[int, bool]:
+        """The references deleted, and whether no copy of them is left in the database files."""
         query, args = "DELETE FROM references_ WHERE employer = ? AND candidate = ?", [employer, candidate]
         if referee is not None:
             query, args = query + " AND referee = ?", args + [referee]
         deleted = self._db.execute(query, args).rowcount
-        if deleted:
-            try:
-                self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-            except sqlite3.OperationalError:
-                pass
-        return deleted
+        return deleted, (self.wipe_journal() if deleted else True)
+
+    def wipe_journal(self, wait: bool = True) -> bool:
+        """Move the WAL into the database and empty it, so a deleted row (zeroed there by secure_delete) leaves no
+        copy in the -wal file. False while another process is reading: SQLite then answers «busy», not an error, and
+        the copy stays until a later wipe — every State that opens tries one, without waiting."""
+        if not wait:
+            self._db.execute("PRAGMA busy_timeout = 0")
+        try:
+            busy = self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()[0]
+        finally:
+            if not wait:
+                self._db.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
+        return not busy
 
     def scores(self, employer: str, vacancy: str, keep_after: float, card_version: int | None = None) -> list[dict]:
         """The scores of a vacancy's responses under this employer, of one card version or of all. Rows older than

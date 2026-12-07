@@ -16,6 +16,7 @@ import asyncio
 from collections.abc import Callable
 from urllib.parse import urlencode
 
+from recruiter.boards.hh import client as hh
 from recruiter.boards.hh.client import REQUEST_TIMEOUT_S, HHAuthError
 
 PROVIDER = "hh"                       # the `id` of the oauth: entry in plugin.yaml
@@ -25,11 +26,11 @@ SIGN_IN = "hermes auth add hermes-recruiter:hh"
 Request = Callable[[str, str, dict, object, float], tuple[int, bytes]]
 
 
-class SignInUnavailable(RuntimeError):
+class SignInUnavailable(hh.SignInDown):
     """Hermes could not get a token right now (its refresh failed on the network or at hh); the sign-in stays."""
 
 
-class NotRouted(RuntimeError):
+class NotRouted(hh.NotRouted):
     """Hermes refused to send the request with the hh sign-in (a setup problem, not a refusal of hh)."""
 
 

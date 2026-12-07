@@ -105,6 +105,14 @@ class HHAuthError(RuntimeError):
     """Access is lost: a new sign-in (`hermes-recruiter auth url` → `hermes-recruiter auth exchange <code>`) is needed."""
 
 
+class SignInDown(RuntimeError):
+    """The sign-in stays, but a token could not be had right now (a shell's refresh failed): a failure, not a refusal."""
+
+
+class NotRouted(RuntimeError):
+    """The shell would not send the request with the hh sign-in: a setup problem, not a refusal of hh."""
+
+
 class VacancyWritesDisabled(RuntimeError):
     pass
 

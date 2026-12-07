@@ -174,8 +174,8 @@ def _date(moment: float) -> str:
 
 
 def _pos_int(value, name: str) -> int:
-    if isinstance(value, bool):
-        raise SJError(f"{name} must be a positive whole number")
+    if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+        raise SJError(f"{name} must be a positive whole number")       # int(12.7) would be another resume, 12
     try:
         num = int(value)
     except (TypeError, ValueError):

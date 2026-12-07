@@ -181,12 +181,10 @@ async def hh_listings(client, text: str, area: str | None = None, pages: int = H
             raise NoHHAccess(f"hh.ru: {exc}") from None
         except hh.HHError as exc:
             raise MarketError(f"hh.ru: {exc}") from None
-        except RuntimeError as exc:
-            if type(exc).__name__ == "NotRouted":
-                raise NoHHAccess(f"hh.ru: {exc}") from None
-            if type(exc).__name__ == "SignInUnavailable":
-                raise MarketError(f"hh.ru: {exc}") from None
-            raise
+        except hh.NotRouted as exc:                     # the shell has no hh for this request: the rest goes on
+            raise NoHHAccess(f"hh.ru: {exc}") from None
+        except hh.SignInDown as exc:
+            raise MarketError(f"hh.ru: {exc}") from None
         if not isinstance(data.get("items"), list):
             raise MarketError("hh.ru answered without a list of vacancies")
         total_pages = int(data.get("pages") or 0)

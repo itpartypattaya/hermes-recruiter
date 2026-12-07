@@ -538,6 +538,18 @@ class Reading(Base):
                 self.run_client("responses", bad)
 
 
+    def test_a_fractional_id_is_refused_not_cut_to_another_candidate(self):
+        # «12.7» or 12.7 cut to 12 would read the resume of someone else: refused before any request
+        self.sign_in()
+        for bad in (12.7, "12.7", True):
+            with self.subTest(bad=bad):
+                self.sj.calls.clear()
+                with self.assertRaises(S.SJError):
+                    self.run_client("resume", bad)
+                with self.assertRaises(S.SJError):
+                    self.run_client("responses", bad)
+                self.assertEqual(self.sj.paths(), [])
+
 class Shells(unittest.TestCase):
     def test_mcp_offers_the_three_tools_and_doctor_says_whether_it_is_set_up(self):
         from tests.test_mcp_server import READS

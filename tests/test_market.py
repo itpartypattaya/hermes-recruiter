@@ -164,17 +164,32 @@ class ReviewFindings(Snapshot):
         with self.assertRaises(M.MarketError):
             asyncio.run(M.trudvsem_listings("продажи", region="../../other", fetch=tv_fetch([])))
 
-    def test_hermes_sign_in_unavailable_is_market_error_not_no_hh_access(self):
-        class SignInUnavailable(RuntimeError):
+    def test_hermes_sign_in_errors_are_told_apart_by_kind_not_by_name(self):
+        # Hermes's own errors and any narrower one it may add later: a sign-in down for now is a failure of hh this
+        # time; a request Hermes will not route is «no hh here», and the table goes on with the other boards
+        from recruiter.hermes.auth import NotRouted, SignInUnavailable
+
+        class NotRoutedForProfile(NotRouted):
             pass
 
-        class BrokenClient:
-            async def search_vacancies(self, params):
-                raise SignInUnavailable("temporary refresh failure")
+        class RefreshTimedOut(SignInUnavailable):
+            pass
 
-        with self.assertRaises(M.MarketError) as ctx:
+        def listings(exc):
+            class BrokenClient:
+                async def search_vacancies(self, params):
+                    raise exc
+
             asyncio.run(M.hh_listings(BrokenClient(), "продажи"))
-        self.assertNotIsInstance(ctx.exception, M.NoHHAccess)
+
+        for exc in (SignInUnavailable("temporary refresh failure"), RefreshTimedOut("timeout")):
+            with self.subTest(exc=type(exc).__name__):
+                with self.assertRaises(M.MarketError) as ctx:
+                    listings(exc)
+                self.assertNotIsInstance(ctx.exception, M.NoHHAccess)
+        for exc in (NotRouted("not routed"), NotRoutedForProfile("not routed")):
+            with self.subTest(exc=type(exc).__name__), self.assertRaises(M.NoHHAccess):
+                listings(exc)
 
 class McpMarket(McpBase):
     def test_the_tool_gives_the_table(self):

@@ -131,5 +131,9 @@ class References:
     async def delete(self, resume_id: str | None = None, label: str | None = None, referee: str | None = None) -> dict:
         key = candidate_key(resume_id, label)
         owner = await self._owner(resume_id)
-        gone = self.state.delete_references(owner, key, _field(referee, "referee", False) or None)
-        return {"candidate": key, "deleted": gone}
+        gone, wiped = self.state.delete_references(owner, key, _field(referee, "referee", False) or None)
+        out = {"candidate": key, "deleted": gone}
+        if not wiped:
+            out["warning"] = ("Deleted, but another process was reading the database: a copy of the deleted text stays "
+                              "in its journal file until the next start of the toolkit wipes it.")
+        return out
