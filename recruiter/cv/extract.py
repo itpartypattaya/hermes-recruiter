@@ -41,7 +41,10 @@ def read(path: str | Path) -> FileText:
     if kind is None:
         raise ExtractError(f"a resume file must be PDF, DOCX, TXT or MD, not {path.suffix or 'a file without one'}")
     try:
-        data = path.read_bytes()
+        if path.stat().st_size > MAX_BYTES:
+            raise ExtractError("the file is over 10 MB: a resume that big is not a resume to rewrite")
+        with path.open("rb") as f:
+            data = f.read(MAX_BYTES + 1)
     except FileNotFoundError:
         raise ExtractError(f"no file {path}") from None
     except OSError as exc:
@@ -93,6 +96,9 @@ def _paragraphs(xml: bytes) -> list[str]:
     return out
 
 
+MAX_DOCX_XML_BYTES = 30 * 1024 * 1024
+
+
 def _docx(data: bytes) -> str:
     import io
     try:
@@ -102,7 +108,19 @@ def _docx(data: bytes) -> str:
                 raise ExtractError("the DOCX has no document body")
             order = ["word/document.xml"] + sorted(n for n in names if DOCX_TEXT.fullmatch(n)
                                                    and n != "word/document.xml")
-            return "\n".join(line for name in order for line in _paragraphs(z.read(name)))
+            remaining = MAX_DOCX_XML_BYTES
+            lines: list[str] = []
+            for name in order:
+                info = z.getinfo(name)
+                if info.file_size > remaining:
+                    raise ExtractError("the DOCX is too large when unpacked: that is not one resume")
+                with z.open(info) as f:
+                    raw = f.read(remaining + 1)
+                if len(raw) > remaining:
+                    raise ExtractError("the DOCX is too large when unpacked: that is not one resume")
+                remaining -= len(raw)
+                lines += _paragraphs(raw)
+            return "\n".join(lines)
     except (zipfile.BadZipFile, ElementTree.ParseError, KeyError) as exc:
         raise ExtractError(f"the DOCX is damaged: {exc}") from None
 

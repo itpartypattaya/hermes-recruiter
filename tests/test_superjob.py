@@ -304,6 +304,53 @@ class Renewal(Base):
         self.assertIn("sign in again", message)
         self.assertEqual(S.read_tokens(self.cfg.tokens_file)["access_token"], "AT0")
 
+    def test_renewal_without_new_refresh_token_keeps_the_old_one(self):
+        self.sign_in(expires_in=60)
+        self.sj.answers["oauth2/refresh_token/"] = (200, {"access_token": "AT2", "expires_in": DAY})
+        self.run_client("me")
+        saved = S.read_tokens(self.cfg.tokens_file)
+        self.assertEqual(saved["access_token"], "AT2")
+        self.assertEqual(saved["refresh_token"], "RT0")
+
+    def test_a_500_during_renewal_is_a_transient_error_not_a_lost_sign_in(self):
+        self.sign_in(expires_in=60)
+        self.sj.answers["oauth2/refresh_token/"] = (502, {"error": {"code": 502, "message": "Bad Gateway"}})
+        with self.assertRaises(S.SJError) as ctx:
+            self.run_client("me")
+        self.assertNotIsInstance(ctx.exception, S.SJAuthError)
+
+    def test_a_non_numeric_expires_at_does_not_crash(self):
+        self.sign_in()
+        self.cfg.tokens_file.write_text(json.dumps({"access_token": "AT0", "refresh_token": "RT0",
+                                                    "expires_at": "invalid"}), encoding="utf-8")
+        self.assertEqual(self.run_client("me")["id"], USER["id"])
+
+    def test_cancelled_caller_during_renewal_still_saves_the_new_pair(self):
+        self.sign_in(expires_in=60)
+        started = asyncio.Event()
+        release = asyncio.Event()
+        orig = S.SJClient._send
+
+        async def slow_send(client, method, url, headers, **kw):
+            if "refresh_token" in url:
+                started.set()
+                await release.wait()
+            return await orig(client, method, url, headers, **kw)
+
+        async def go():
+            async with self.client() as c:
+                with mock.patch.object(S.SJClient, "_send", slow_send):
+                    task = asyncio.create_task(c.me())
+                    await started.wait()
+                    task.cancel()
+                    release.set()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await task
+                    await asyncio.sleep(0.05)
+
+        asyncio.run(go())
+        self.assertEqual(S.read_tokens(self.cfg.tokens_file)["access_token"], "AT1")
+
 
 class Limits(Base):
     def setUp(self):
@@ -482,6 +529,13 @@ class Reading(Base):
         with self.assertRaises(S.SJError) as ctx:
             self.run_client("resume", RES)
         self.assertEqual(str(ctx.exception), "SuperJob answered 403 (code 403, user_blocked_by_other_user)")
+
+    def test_non_positive_or_non_numeric_ids_raise_sj_error(self):
+        for bad in ("abc", "0", "-5"):
+            with self.assertRaises(S.SJError):
+                self.run_client("resume", bad)
+            with self.assertRaises(S.SJError):
+                self.run_client("responses", bad)
 
 
 class Shells(unittest.TestCase):

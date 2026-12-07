@@ -290,6 +290,13 @@ class Recheck(unittest.TestCase):
         d = FakeDadata(by_name={"ООО «Пример»": [party("ООО «Пример»", inn(1), "1027700000001")]})
         self.assertEqual(self.check([listed], d)[0]["status"], "elsewhere")
 
+    def test_uppercase_initials_and_candidate_own_name_do_not_go_to_dadata(self):
+        d = FakeDadata()
+        rows = run(V.check([job("ИВАН ПРИМЕРОВ"), job("И.П. Сидоров"), job("Студия Примерова")],
+                           d, candidate_names=("Алексей", "Примеров")))
+        self.assertEqual([r["status"] for r in rows], ["needs_id", "needs_id", "needs_id"])
+        self.assertEqual(d.asked, [])
+
 
 class ReferencesReview(RefBase):
     def test_another_purpose_or_company_drops_the_old_answer(self):

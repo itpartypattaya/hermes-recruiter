@@ -204,6 +204,7 @@ class State:
         self._db = sqlite3.connect(self.path, timeout=15, isolation_level=None)
         try:
             self._db.row_factory = sqlite3.Row
+            self._db.execute("PRAGMA secure_delete = ON")
             self._db.execute("PRAGMA journal_mode=WAL")
             self._migrate()
         except BaseException:
@@ -290,13 +291,20 @@ class State:
                            stages: dict[str, tuple[str, str]] | None = None) -> None:
         """The pairs of a batch, pending; a pair the batch already has is left as it is. Rows of any batch not
         touched since keep_after go first. A stage batch gives its action and, by response, the stages (from, to)."""
-        self._db.execute("DELETE FROM batch_items WHERE updated_at < ?", (keep_after,))
         stages = stages or {}
-        self._db.executemany(
-            "INSERT OR IGNORE INTO batch_items (operation, negotiation, employer, manager, text_digest, action, "
-            "from_state, to_state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            [(operation, n, employer, manager, text_digest, action, *(stages.get(n) or ("", "")), now, now)
-             for n in negotiations])
+        self._db.execute("BEGIN IMMEDIATE")
+        try:
+            self._db.execute("DELETE FROM batch_items WHERE updated_at < ?", (keep_after,))
+            self._db.executemany(
+                "INSERT OR IGNORE INTO batch_items (operation, negotiation, employer, manager, text_digest, action, "
+                "from_state, to_state, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                [(operation, n, employer, manager, text_digest, action, *(stages.get(n) or ("", "")), now, now)
+                 for n in negotiations])
+            self._db.execute("COMMIT")
+        except BaseException:
+            if self._db.in_transaction:
+                self._db.execute("ROLLBACK")
+            raise
 
     def batch_items(self, operation: str) -> list[sqlite3.Row]:
         """The pairs of a batch in the order they were added."""
@@ -414,11 +422,20 @@ class State:
                          vacancy_ids: list[str] | None = None, error: str | None = None) -> None:
         """The attempt after hh answered: 'published' with the vacancy ids, 'refused', or 'unknown' with the reason
         kept. Only the attempt that reserved the draft, while it is sending, can mark it."""
+        stored_ids: str | None
+        if status == "unknown":
+            prev = self._db.execute(
+                "SELECT vacancy_ids FROM vacancy_publications WHERE employer = ? AND hh_draft = ? AND attempt = ? "
+                "AND status = 'sending'", (employer, hh_draft, attempt)).fetchone()
+            existing = json.loads(prev["vacancy_ids"]) if prev and prev["vacancy_ids"] else []
+            merged = list(dict.fromkeys([*existing, *(vacancy_ids or [])]))
+            stored_ids = json.dumps(merged) if merged else None
+        else:
+            stored_ids = json.dumps(vacancy_ids) if vacancy_ids is not None else None
         self._db.execute(
             "UPDATE vacancy_publications SET status = ?, vacancy_ids = ?, error = ?, updated_at = ? "
             "WHERE employer = ? AND hh_draft = ? AND attempt = ? AND status = 'sending'",
-            (status, json.dumps(vacancy_ids) if vacancy_ids is not None else None, error, now, employer, hh_draft,
-             attempt))
+            (status, stored_ids, error, now, employer, hh_draft, attempt))
 
     def publication_check(self, employer: str, hh_draft: str, attempt: str, vacancy_ids: list[str], now: float,
                           stale_before: float, check_draft: str) -> bool:
@@ -513,7 +530,7 @@ class State:
             "note_at = CASE WHEN references_.organization IS excluded.organization AND references_.purpose = "
             "excluded.purpose THEN references_.note_at END, "
             "organization = excluded.organization, purpose = excluded.purpose, evidence = excluded.evidence, "
-            "consent_at = excluded.consent_at",
+            "consent_at = excluded.consent_at, created_at = excluded.created_at",
             (employer, candidate, referee, organization, purpose, evidence, now, now))
 
     def save_reference_note(self, employer: str, candidate: str, referee: str, note: str, now: float) -> bool:
@@ -532,7 +549,13 @@ class State:
         query, args = "DELETE FROM references_ WHERE employer = ? AND candidate = ?", [employer, candidate]
         if referee is not None:
             query, args = query + " AND referee = ?", args + [referee]
-        return self._db.execute(query, args).rowcount
+        deleted = self._db.execute(query, args).rowcount
+        if deleted:
+            try:
+                self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            except sqlite3.OperationalError:
+                pass
+        return deleted
 
     def scores(self, employer: str, vacancy: str, keep_after: float, card_version: int | None = None) -> list[dict]:
         """The scores of a vacancy's responses under this employer, of one card version or of all. Rows older than

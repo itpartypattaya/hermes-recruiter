@@ -25,22 +25,34 @@ class Contact:
 
 EMAIL = re.compile(r"(?<![\w.+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,63}(?![\w.-])", re.IGNORECASE)
 URL = re.compile(r"(?<![\w@])(?:https?://|www\.)[^\s<>{}\[\]\"']+|"
-                 r"(?<![\w@])(?:t\.me|wa\.me|hh\.ru|linkedin\.com|vk\.com|ok\.ru)/[^\s<>{}\[\]\"']+|"
-                 r"(?<![\w@./-])[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.[a-z]{2,12}/[^\s<>{}\[\]\"']*", re.IGNORECASE)
+                 r"(?<![\w@])(?:t\.me|tg\.me|wa\.me|hh\.ru|linkedin\.com|vk\.com|ok\.ru|behance\.net)/[^\s<>{}\[\]\"']+|"
+                 r"(?<![\w@./-])(?!asp\.net/)[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?!(?:js|ts|tsx|jsx|py|cs|go|rb|php|"
+                 r"sql|css|html|xml|json|yaml|yml|md)/)[a-z]{2,12}/[^\s<>{}\[\]\"']*", re.IGNORECASE)
 SPACES = " \t    "                    # a phone may be spaced with narrow no-break spaces too
-PHONE = re.compile(r"(?<!\w)(?:\+?\d[\d" + SPACES + r"().-]{7,}\d)(?!\w)")       # within one line
+DASHES = r"\-\u2013\u2014\u2212"        # ASCII hyphen, en-dash, em-dash, minus
+PHONE = re.compile(r"(?<!\w)(?:\+?\d[\d" + SPACES + r"()." + DASHES + r"]{7,}\d)(?!\w)")       # within one line
 HANDLE = re.compile(r"(?<![\w@])@[A-Za-zА-Яа-яЁё0-9_][A-Za-zА-Яа-яЁё0-9_.-]{2,31}(?![\w@])")
 # a messenger with a separator («Telegram: ivan», «Skype — ivan.petrov»), or with a handle-like word after it
 # («Telegram test_user», «WhatsApp ivan2024»); «Telegram Ads» is a product, not a contact
-MESSENGER = re.compile(r"(?im)(?<!\w)(?:telegram|телеграм|whatsapp|ватсап|viber|max|setka|скайп|skype)"
-                       r"(?:[ \t]*(?:[:—-]|\bis\b)[ \t]*(?:@?[A-Za-zА-Яа-яЁё0-9_][A-Za-zА-Яа-яЁё0-9_.-]{2,31}|"
-                       r"\+?\d[\d \t().-]{7,}\d)|[ \t]+@?(?=[A-Za-z0-9_.]*[_0-9])[A-Za-z][A-Za-z0-9_.]{3,31}(?![\w@]))")
+MESSENGER_NAMES = (r"(?:telegram|телеграмм?|тг|tg|whatsapp|вотсапп?|ватсапп?|viber|вайбер|"
+                   r"мессенджер[ \t]+max|max(?=[ \t]*(?:[:\u2013\u2014-]|\bis\b)[ \t]*(?:@|https?://|max\.ru/|"
+                   r"\+?\d[\d" + SPACES + r"()." + DASHES + r"]{7,}\d))|"
+                   r"setka|скайп|skype)")
+MESSENGER = re.compile(r"(?im)(?<!\w)" + MESSENGER_NAMES
+                       + r"(?:[ \t]*(?:[:\u2013\u2014-]|\bis\b)[ \t]*(?:"
+                       + r"(?:https?://|www\.)[^\s<>{}\[\]\"']+|"
+                       + r"(?:t\.me|tg\.me|wa\.me|vk\.com|ok\.ru|telegram\.me|max\.ru)/[^\s<>{}\[\]\"']+|"
+                       + r"@?[A-Za-zА-Яа-яЁё0-9_][A-Za-zА-Яа-яЁё0-9_.-]{2,31}|"
+                       + r"\+?\d[\d" + SPACES + r"()." + DASHES + r"]{7,}\d)|"
+                       + r"[ \t]+@?(?=[A-Za-z0-9_.]*[_0-9])[A-Za-z][A-Za-z0-9_.]{3,31}(?![\w@]))")
 ADDRESS = re.compile(r"(?im)^[ \t]*(?:(?:почтовый[ \t]+)?адрес(?:[ \t]+\w+){0,2}|место[ \t]+(?:проживания|жительства)|"
                      r"прописка|проживаю)[ \t]*:[ \t]*[^\r\n]{5,160}$")
 THOUSANDS = re.compile(r"\d{1,3}(?:[  ]\d{3})+")      # 1 000 000 000 — an amount, grouped by thousands
-SOCIAL = re.compile(r"(?i)(?:^|[^\w.])(?:t\.me|wa\.me|linkedin\.com|vk\.com|ok\.ru|hh\.ru|telegram\.me|"
-                    r"instagram\.com|facebook\.com|fb\.com|headhunter\.ru|superjob\.ru|avito\.ru)\b")
-LABEL = re.compile(r"(?i)^(?:telegram|телеграм|whatsapp|ватсап|viber|max|setka|скайп|skype)\s*(?:[:—-]|\bis\b)?\s*")
+SOCIAL = re.compile(r"(?i)(?:^|[^\w.])(?:t\.me|tg\.me|wa\.me|linkedin\.com|vk\.com|ok\.ru|hh\.ru|telegram\.me|"
+                    r"instagram\.com|facebook\.com|fb\.com|headhunter\.ru|superjob\.ru|avito\.ru|max\.ru|"
+                    r"github\.com|gitlab\.com|behance\.net|dribbble\.com|x\.com|twitter\.com|"
+                    r"career\.habr\.com|habr\.com|setka\.ru|linktr\.ee|taplink\.cc|mssg\.me)\b")
+LABEL = re.compile(r"(?i)^" + MESSENGER_NAMES + r"\s*(?:[:\u2013\u2014-]|\bis\b)?\s*")
 PERSONAL = frozenset({"email", "phone", "messenger", "username", "postal_address"})
 URL_END = ".,;:!?)]}»”'"
 PERCENT_AFTER = re.compile(r"\s*(?:%|процент(?:а|ов)?\b)", re.IGNORECASE)
@@ -50,6 +62,7 @@ KPI = re.compile(r"\b(?:звонк\w*|клиент\w*|заказ\w*|челове
 
 MONEY_AFTER = re.compile(r"\s*(?:₽|руб|\$|€|usd|eur|rur|тыс|млн|млрд)", re.IGNORECASE)
 LABELLED = re.compile(r"(?i)(?:тел|phone|моб|whatsapp|viber|telegram|связ|звон)\w*\.?\W{0,6}$")
+DATE_TOKEN = re.compile(r"(?<!\d)(?:\d{2}\.\d{2}\.(?:19|20)\d{2}|(?:19|20)\d{2}\.\d{2}\.\d{2})(?!\d)")
 
 
 def _looks_like_phone(text: str, start: int, end: int) -> bool:
@@ -59,6 +72,8 @@ def _looks_like_phone(text: str, start: int, end: int) -> bool:
     if re.fullmatch(r"(?:19|20)\d{2}[-–—.](?:19|20)\d{2}", re.sub(r"\s+", "", value)):        # a period
         return False
     after, before = text[end:end + 24], text[max(0, start - 24):start]
+    if DATE_TOKEN.search(value) and not value.lstrip().startswith("+") and not LABELLED.search(before):
+        return False
     if PERCENT_AFTER.match(after) or MONEY_AFTER.match(after):    # an amount or a share is never a phone
         return False
     if THOUSANDS.fullmatch(value.strip()) and not LABELLED.search(before):
@@ -71,11 +86,15 @@ def _looks_like_phone(text: str, start: int, end: int) -> bool:
 
 
 def _phone_end(text: str, start: int, end: int) -> int:
-    """A run of digits longer than a phone («+7 (000) 000-00-09 2024-2025») holds a phone at its start: cut it at
-    the first separator after 10 digits, so the phone is not thrown away with the years after it."""
+    """A run of digits longer than a phone («+7 (000) 000-00-09 2024-2025») or followed by a spaced dash
+    («+7 (000) 000-00-00 — 5%») holds a phone at its start: cut it at the separator after 10–15 digits."""
+    for m in re.finditer("[" + SPACES + "]+[" + DASHES + "]+[" + SPACES + "]+", text[start:end]):
+        if 10 <= len(re.sub(r"\D", "", text[start:start + m.start()])) <= 15:
+            end = start + m.start()
+            break
     if len(re.sub(r"\D", "", text[start:end])) <= 15:
         return end
-    for m in re.finditer("[" + SPACES + "().-]+", text[start:end]):
+    for m in re.finditer("[" + SPACES + "()." + DASHES + "]+", text[start:end]):
         if 10 <= len(re.sub(r"\D", "", text[start:start + m.start()])) <= 15:
             return start + m.start()
     return end
@@ -101,7 +120,11 @@ def _candidates(text: str):
         if end > m.start() + 1:
             yield Contact("username", m.start(), end, text[m.start():end])
     for m in MESSENGER.finditer(text):
-        yield Contact("messenger", m.start(), m.end(), m.group())
+        end = m.end()
+        while end > m.start() and text[end - 1] in URL_END:
+            end -= 1
+        if end > m.start():
+            yield Contact("messenger", m.start(), end, text[m.start():end])
     for m in ADDRESS.finditer(text):
         yield Contact("postal_address", m.start(), m.end(), m.group())
 

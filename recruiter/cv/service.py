@@ -227,10 +227,13 @@ class ClientVersions:
             raise Rejected("stale_task", "The task was prepared by another version of the tool: prepare it again.")
         draft = contract.parse(answer, t["id"], source, t["level"])
         md = compose.client(source, draft, t["level"], t["alias"])
-        reasons = contract.ground(draft, source, t["level"]) + contract.level_problems(md, source, t["level"], t["hide"])
+        employers = tuple(j.company for j in draft.jobs if j.company) if not source.structured else ()
+        reasons = contract.ground(draft, source, t["level"]) + contract.level_problems(
+            md, source, t["level"], t["hide"], employers=employers)
         if reasons:
             raise Rejected("invalid_output", reasons)
-        path = self._release(md, source, t["level"], t["hide"], fmt, f"client-cv-{t['id'][:10]}-{t['level'].lower()}")
+        path = self._release(md, source, t["level"], t["hide"], fmt, f"client-cv-{t['id'][:10]}-{t['level'].lower()}",
+                             employers=employers)
         return self._view(path, t["level"], draft.warnings)
 
     async def run(self, generate: Generate, format: str = "pdf", **args) -> dict:
@@ -268,11 +271,12 @@ class ClientVersions:
 
     # ── the file ─────────────────────────────────────────────────────────────
 
-    def _release(self, md: str, source: CvSource, level: str, hide: list, fmt: str, stem: str) -> Path:
+    def _release(self, md: str, source: CvSource, level: str, hide: list, fmt: str, stem: str,
+                 employers: tuple[str, ...] = ()) -> Path:
         brand = None if level == "L0" else B.load(self.home)
         return release(compose_text(md), self.home, stem, fmt, brand, self.clock(),
                        lambda seen: contract.level_problems(seen, source, level, hide,
-                                                            brand.contacts if brand else ()))
+                                                            brand.contacts if brand else (), employers=employers))
 
     @staticmethod
     def _view(path: Path, level: str, warnings: list[str]) -> dict:

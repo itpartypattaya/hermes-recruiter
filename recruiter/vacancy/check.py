@@ -8,6 +8,7 @@ tax; HTML is limited to what hh shows.
 """
 from __future__ import annotations
 
+import html as _html
 import re
 
 from recruiter.core.scorecard import forbidden_topic
@@ -18,14 +19,14 @@ MAX_DESCRIPTION = 10000
 MAX_SKILLS, MAX_SKILL = 30, 100    # hh's key_skills: up to 30, each up to 100 characters
 CURRENCIES = ("RUR", "USD", "EUR", "KZT", "BYR", "UZS", "AZN", "GEL", "KGS")
 HH_TAGS = {"p", "br", "ul", "ol", "li", "strong", "b", "em", "i", "u"}
-TAG = re.compile(r"</?\s*([a-zA-Z][a-zA-Z0-9]*)")
+TAG = re.compile(r"</?\s*([a-zA-Z][a-zA-Z0-9]*)(?:\s[^<>]*)?/?\s*>")
 # a whole tag only: «оклад < 100 000 … опыт > 3 лет» inside HTML is text, and hh keeps it (escaped, seen live 05.12)
 MARKUP = re.compile(r"</?\s*[a-zA-Z][a-zA-Z0-9]*(?:\s[^<>]*)?/?\s*>")
 SENTENCE = re.compile(r"[^.!?\n]+[.!?]?")
 
 
 def _text(html: str) -> str:
-    return re.sub(r"\s+", " ", MARKUP.sub(" ", html or "")).strip()
+    return re.sub(r"\s+", " ", _html.unescape(MARKUP.sub(" ", html or ""))).strip()
 
 
 def check(fields: dict) -> dict:
@@ -48,7 +49,7 @@ def check(fields: dict) -> dict:
         problems.append(f"description: up to {MAX_DESCRIPTION} characters")
     for key in ("area_id", "professional_role_id"):
         if not str(fields.get(key) or "").strip():
-            problems.append(f"{key} is required (see hh_dictionaries / the areas of hh)")
+            problems.append(f"{key} is required (use known hh ids or ask the user)")
     for where, text in [("name", name)] + [("description", s.strip()) for s in SENTENCE.findall(plain) if s.strip()]:
         topic = forbidden_topic(text)
         if topic:

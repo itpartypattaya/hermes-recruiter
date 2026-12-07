@@ -13,6 +13,7 @@ the user has no working hh sign-in. Pay abroad is a row of its own per currency,
 """
 from __future__ import annotations
 
+import re
 import statistics
 from collections import Counter
 from urllib.parse import quote
@@ -167,6 +168,8 @@ def table(text: str, parts: dict[str, dict]) -> str:
 
 
 async def hh_listings(client, text: str, area: str | None = None, pages: int = HH_PAGES) -> list[dict]:
+    if client is None:
+        raise NoHHAccess("hh.ru: not configured")
     items, page, total_pages = [], 0, 1
     while page < min(pages, total_pages):
         params = {"text": text, "per_page": HH_PER_PAGE, "page": page}
@@ -178,6 +181,12 @@ async def hh_listings(client, text: str, area: str | None = None, pages: int = H
             raise NoHHAccess(f"hh.ru: {exc}") from None
         except hh.HHError as exc:
             raise MarketError(f"hh.ru: {exc}") from None
+        except RuntimeError as exc:
+            if type(exc).__name__ == "NotRouted":
+                raise NoHHAccess(f"hh.ru: {exc}") from None
+            if type(exc).__name__ == "SignInUnavailable":
+                raise MarketError(f"hh.ru: {exc}") from None
+            raise
         if not isinstance(data.get("items"), list):
             raise MarketError("hh.ru answered without a list of vacancies")
         total_pages = int(data.get("pages") or 0)
@@ -189,7 +198,12 @@ async def hh_listings(client, text: str, area: str | None = None, pages: int = H
 async def trudvsem_listings(text: str, region: str | None = None, pages: int = TV_PAGES, fetch=None) -> list[dict]:
     """fetch(url) → parsed JSON; aiohttp by default. An answer that is not a success is an error, not «no vacancies»."""
     fetch = fetch or _fetch
-    base = f"{TRUDVSEM}/region/{quote(region)}" if region else TRUDVSEM
+    if region:
+        if not re.fullmatch(r"\d{1,13}", region):
+            raise MarketError("trudvsem_region must be digits (a «Работа России» region code)")
+        base = f"{TRUDVSEM}/region/{quote(region, safe='')}"
+    else:
+        base = TRUDVSEM
     items = []
     for page in range(pages):
         data = await fetch(f"{base}?text={quote(text)}&offset={page}&limit={TV_LIMIT}")

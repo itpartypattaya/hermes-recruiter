@@ -67,6 +67,7 @@ def split_header(items):
                 meta.append(clean_inline(value))
             continue
         if seen_title and not seen_section and kind == "space":
+            seen_section = True
             continue
         if kind == "section":
             seen_section = True

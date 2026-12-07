@@ -181,7 +181,24 @@ class Assessments:
         elif kind == "fit":
             vacancy_id, resume_id = args.get("vacancy_id"), args.get("resume_id")
             if args.get("negotiation_id"):
-                negotiation = await self._negotiation(args["negotiation_id"], vacancy_id, resume_id)
+                queued = args.get("_item")
+                stub = {"id": hh.seg(args["negotiation_id"]), **(queued or {})}
+                try:
+                    negotiation = await self._negotiation(args["negotiation_id"], vacancy_id, resume_id)
+                except hh.HHError as exc:
+                    if queued is not None and vacancy_id and exc.status in UNAVAILABLE:
+                        pinned = self._stored(employer, hh.seg(vacancy_id), args.get("card_version"))
+                        self._keep(scoring.failed_row(employer, pinned.ref, stub, "resume_unavailable", [str(exc)],
+                                                      self.clock()))
+                        exc._failed_recorded = True
+                    raise
+                except Rejected as exc:
+                    if queued is not None and vacancy_id and exc.code == "wrong_task" and any(
+                            "names no vacancy or no resume" in r for r in exc.reasons):
+                        pinned = self._stored(employer, hh.seg(vacancy_id), args.get("card_version"))
+                        self._keep(scoring.failed_row(employer, pinned.ref, stub, "resume_unavailable", exc.reasons,
+                                                      self.clock()))
+                    raise
                 vacancy_id, resume_id = negotiation["vacancy"]["id"], negotiation["resume"]["id"]
             elif not (vacancy_id and resume_id):
                 raise Rejected("wrong_task", "a fit needs negotiation_id (an hh response), or vacancy_id and resume_id")
@@ -192,6 +209,7 @@ class Assessments:
                 if negotiation is not None and exc.status in UNAVAILABLE:
                     self._keep(scoring.failed_row(employer, stored.ref, negotiation, "resume_unavailable", [str(exc)],
                                                   self.clock()))
+                    exc._failed_recorded = True
                 raise
             prepared = prepare_fit(stored, sources[0], negotiation=negotiation["id"] if negotiation else None)
         elif kind == "pair":
@@ -341,7 +359,7 @@ class Assessments:
         """Hermes: score the responses still waiting, a few per call, each through `run`; every score and failure
         is kept as it comes, so a pass that stops (time, an hh error) loses nothing and the next one goes on."""
         started = self.clock()
-        _, stored, waiting, _ = await self._queue(vacancy_id, collection, bool(retry_failed))
+        employer, stored, waiting, _ = await self._queue(vacancy_id, collection, bool(retry_failed))
         limit = _clamp(limit, PASS_LIMIT, MAX_PASS)
         scored, failed, stopped = [], [], None
         for item in waiting[:limit]:
@@ -351,12 +369,13 @@ class Assessments:
             who = scoring.subject(item)
             entry = {"negotiation_id": who["negotiation"], "candidate": scoring.name(who)}
             try:
-                out = await self.run("fit", generate, negotiation_id=who["negotiation"], vacancy_id=stored.ref["vacancy"])
+                out = await self.run("fit", generate, negotiation_id=who["negotiation"],
+                                     vacancy_id=stored.ref["vacancy"], card_version=stored.version, _item=item)
             except Rejected as exc:
                 failed.append({**entry, "error": exc.code, "reasons": exc.reasons})
                 continue
             except hh.HHError as exc:
-                if exc.status in UNAVAILABLE:
+                if exc.status in UNAVAILABLE and getattr(exc, "_failed_recorded", False):
                     failed.append({**entry, "error": "resume_unavailable"})
                     continue
                 stopped = f"hh: {exc}"                   # a limit or an hh failure: the rest waits for the next pass

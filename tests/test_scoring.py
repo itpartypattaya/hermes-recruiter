@@ -218,6 +218,63 @@ class Passes(ServiceBase):
             self.wait(self.a.score_pass("900000102", self.generate))
         self.assertEqual(self.model_calls, 0)
 
+    def test_missing_resume_or_404_negotiation_is_recorded_failed_and_does_not_stall_pass(self):
+        # 4 responses: first two have missing resume in negotiation, third returns 404 on GET /negotiations/{id},
+        # fourth is healthy N1. A pass with limit=3 must record the 3 broken ones as failed so the next pass scores N1.
+        base = copy.deepcopy(self.hh.response_list["items"][0])
+        broken_ids = tuple(str(4000000001 + 10 + n) for n in range(3))
+        items = []
+        for bid in broken_ids:
+            it = copy.deepcopy(base)
+            it["id"] = bid
+            it["resume"] = None
+            items.append(it)
+            neg = copy.deepcopy(self.hh.negotiations[N1])
+            neg["id"] = bid
+            neg["resume"] = None
+            self.hh.negotiations[bid] = neg
+        # Third broken response returns 404 on /negotiations/{id}
+        self.hh.negotiations.pop(broken_ids[2])
+        items.append(copy.deepcopy(self.hh.response_list["items"][0]))  # healthy N1 at position 4
+        self.hh.response_list["items"] = items
+
+        first = self.wait(self.a.score_pass(VACANCY, self.generate, limit=3))
+        self.assertEqual(len(first["failed"]), 3)
+        self.assertEqual(first["waiting"], 1)
+        second = self.wait(self.a.score_pass(VACANCY, self.generate, limit=3))
+        self.assertEqual([s["negotiation_id"] for s in second["scored"]], [N1])
+        self.assertEqual(second["waiting"], 0)
+
+    def test_account_403_during_score_pass_stops_without_marking_candidate_failed(self):
+        # /me succeeds for _queue(), then returns 403 when run() checks the account for N1
+        orig_route = self.hh.route
+        me_calls = 0
+
+        def route(method, path, params, body):
+            nonlocal me_calls
+            if path == "/me":
+                me_calls += 1
+                if me_calls >= 2:
+                    return 403, {"errors": [{"type": "forbidden"}]}
+            return orig_route(method, path, params, body)
+
+        with unittest.mock.patch.object(self.hh, "route", side_effect=route):
+            out = self.wait(self.a.score_pass(VACANCY, self.generate, limit=3))
+        self.assertEqual(out["failed"], [])
+        self.assertTrue(out["stopped"] and out["stopped"].startswith("hh:"), out["stopped"])
+        self.assertEqual(self.state.scores(self.hh.me["employer"]["id"], VACANCY, 0), [])
+
+    def test_manual_prepare_404_does_not_overwrite_existing_score(self):
+        self.score_all(limit=1)
+        emp = self.hh.me["employer"]["id"]
+        before = [r for r in self.state.scores(emp, VACANCY, 0) if r["negotiation"] == N1]
+        self.assertEqual(before[0]["status"], "scored")
+        self.hh.negotiations.pop(N1)
+        with self.assertRaises(Exception):
+            self.wait(self.a.prepare("fit", negotiation_id=N1, vacancy_id=VACANCY))
+        after = [r for r in self.state.scores(emp, VACANCY, 0) if r["negotiation"] == N1]
+        self.assertEqual(after[0]["status"], "scored")
+
 
 class Binding(ServiceBase):
     def test_the_resume_is_taken_from_the_response_and_the_score_kept_without_quotes(self):
@@ -349,6 +406,15 @@ class Shortlist(unittest.TestCase):
     def test_a_hidden_name_reads_as_hidden(self):
         out = S.shortlist(VACANCY, 1, CARD_V1, [row("1", 70, name="")], "2026-12-05")
         self.assertIn("## 1. (имя скрыто) — 70/100", out["document"])
+
+    def test_markdown_shortlist_redacts_contacts_in_title_explanation_verdict_and_questions(self):
+        r = row("1", 85, questions=["Уточнить связь @cand_tg и почту cand@example.com"])
+        r["resume_title"] = "Менеджер по продажам cand@example.com"
+        r["body"]["criteria"][1]["explanation"] = "Опыт есть, тел. +7 (000) 000-11-22."
+        r["body"]["verdict"] = "Сильный кандидат, Telegram: @cand_tg."
+        doc = S.shortlist(VACANCY, 1, CARD_V1, [r], "2026-12-05")["document"]
+        for secret in ("cand@example.com", "@cand_tg", "000-11-22"):
+            self.assertNotIn(secret, doc)
 
 
 # ── the shells ───────────────────────────────────────────────────────────────

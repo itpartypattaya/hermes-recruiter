@@ -160,6 +160,22 @@ class ReviewFindings(Snapshot):
         self.assertEqual((listing["employer"], listing["area"]), ("АО Пример", "Тула"))
         self.assertNotIn("000-00-31", listing["title"])
 
+    def test_trudvsem_region_rejects_path_traversal(self):
+        with self.assertRaises(M.MarketError):
+            asyncio.run(M.trudvsem_listings("продажи", region="../../other", fetch=tv_fetch([])))
+
+    def test_hermes_sign_in_unavailable_is_market_error_not_no_hh_access(self):
+        class SignInUnavailable(RuntimeError):
+            pass
+
+        class BrokenClient:
+            async def search_vacancies(self, params):
+                raise SignInUnavailable("temporary refresh failure")
+
+        with self.assertRaises(M.MarketError) as ctx:
+            asyncio.run(M.hh_listings(BrokenClient(), "продажи"))
+        self.assertNotIsInstance(ctx.exception, M.NoHHAccess)
+
 class McpMarket(McpBase):
     def test_the_tool_gives_the_table(self):
         self.hh.search_items = [hh_item(1, 100_000, 150_000)]

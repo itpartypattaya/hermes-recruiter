@@ -75,6 +75,46 @@ class Find(unittest.TestCase):
         self.assertEqual(text, f"{C.MARKER}\nОпыт: 10 лет")
         self.assertEqual([c.kind for c in found], ["messenger"])
 
+    def test_phones_with_unicode_dashes_and_russian_messenger_aliases_are_found(self):
+        cases = [
+            ("+7 (000) 000–45–67", "phone"),
+            ("+7 (000) 000—45—67", "phone"),
+            ("+7 (000) 000−45−67", "phone"),
+            ("ТГ: ivan_jobs", "messenger"),
+            ("TG: ivan_jobs", "messenger"),
+            ("Telegram – ivan_jobs", "messenger"),
+            ("Телеграмм: ivan_jobs", "messenger"),
+            ("Вотсап: +7 (000) 000–45–67", "messenger"),
+            ("Ватсапп: ivan_jobs", "messenger"),
+            ("Вайбер: ivan_jobs", "messenger"),
+        ]
+        for sample, expected_kind in cases:
+            with self.subTest(sample=sample):
+                found = C.personal(sample)
+                self.assertEqual([c.kind for c in found], [expected_kind], sample)
+                redacted, _ = C.redact(sample)
+                self.assertEqual(redacted, C.MARKER, sample)
+
+    def test_labelled_messenger_link_is_redacted_whole_and_unicode_date_ranges_stay(self):
+        redacted, _ = C.redact("TG: t.me/sample_jobs, Telegram: https://t.me/sample_jobs.")
+        self.assertEqual(redacted, f"{C.MARKER}, {C.MARKER}.")
+        self.assertEqual(C.personal(redacted), ())
+        period = "Опыт: 01.01.2022 — 01.01.2024 и 01.02.2020–31.12.2021."
+        self.assertEqual(C.find(period), ())
+        self.assertEqual(C.redact(period)[0], period)
+
+    def test_tech_stacks_and_3ds_max_are_not_contacts_while_github_and_max_handle_are(self):
+        clean = "Стек: Node.js/Express, Vue.js/Nuxt, ASP.NET/Core; 3ds Max — моделирование; min/max: 500."
+        self.assertEqual(C.find(clean), ())
+        self.assertTrue(C.personal("Профиль: https://github.com/sample-user"))
+        self.assertEqual([c.kind for c in C.personal("Max: @sample_user")], ["messenger"])
+
+    def test_phone_before_dash_and_percent_and_bare_behance_net_are_found(self):
+        text, found = C.redact("Phone: +7 (000) 000-00-00 — 5%")
+        self.assertEqual([c.kind for c in found], ["phone"])
+        self.assertEqual(text, f"Phone: {C.MARKER} — 5%")
+        self.assertTrue(C.personal("Портфолио: behance.net/sample-user"))
+
 
 class Personal(unittest.TestCase):
     def test_company_sites_in_a_job_are_not_the_candidates_contacts(self):

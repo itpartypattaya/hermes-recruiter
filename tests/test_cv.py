@@ -147,6 +147,58 @@ class FromHh(Base):
         self.assertIn("[j1]", prompt)
         self.assertIn("[j2]", prompt)
 
+    def test_contacts_in_hh_title_skills_and_courses_are_redacted_before_model_and_in_l0(self):
+        r = self.hh.resumes[RID]
+        r["title"] = "Менеджер по продажам @title_handle"
+        r["skill_set"] = ["B2B", "Связь: +7 (000) 000-77-88"]
+        r["education"]["additional"] = [{"name": "Курс продаж", "organization": "Школа leak@example.com", "year": 2023}]
+        prompt = self.prepare()["prompt"]
+        for secret in ("@title_handle", "000-77-88", "leak@example.com"):
+            self.assertNotIn(secret, prompt)
+        out = self.wait(self.v.clean(resume_id=RID, format="docx"))
+        seen = everything(out["file"])
+        for secret in ("@title_handle", "000-77-88", "leak@example.com"):
+            self.assertNotIn(secret, seen)
+
+    def test_employer_named_as_company_website_is_preserved(self):
+        r = self.hh.resumes[RID]
+        r["experience"][0]["company"] = "www.example.com"
+        prompt = self.prepare()["prompt"]
+        self.assertIn("Компания: www.example.com", prompt)
+        out = self.wait(self.v.clean(resume_id=RID, format="docx"))
+        self.assertIn("www.example.com", everything(out["file"]))
+
+    def test_short_name_matches_inflections_not_unrelated_words(self):
+        from recruiter.cv.contract import names_in
+        self.assertFalse(names_in("Лизинг B2B", "Лиза"))
+        self.assertTrue(names_in("Резюме Лизы", "Лиза"))
+        self.assertTrue(names_in("Ольге и Анны", "Анна"))
+
+    def test_a_docx_zip_bomb_is_refused(self):
+        import zipfile
+        from recruiter.cv.extract import ExtractError, read as read_cv
+        bomb = self.home / "bomb.docx"
+        # Highly compressible XML > 30 MB uncompressed, tiny compressed (< 100 KB)
+        payload = ("<w:document xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main'>"
+                   "<w:body><w:p><w:r><w:t>" + ("A" * 35_000_000) + "</w:t></w:r></w:p></w:body></w:document>")
+        with zipfile.ZipFile(bomb, "w", compression=zipfile.ZIP_DEFLATED) as z:
+            z.writestr("word/document.xml", payload.encode("utf-8"))
+        self.assertLess(bomb.stat().st_size, 500_000)
+        with self.assertRaises(ExtractError):
+            read_cv(bomb)
+
+    def test_l0_pdf_from_multipage_local_resume_without_markdown_headings_renders(self):
+        long_cv = self.home / "long_plain.txt"
+        lines = ["Ирина Образцова", "Менеджер по продажам", "Телефон: +7 (000) 000-00-66", ""]
+        for i in range(1, 110):
+            lines.append(f"Проект {i}: развитие корпоративных клиентов в регионе, выполнение плана на 110%.")
+        long_cv.write_text("\n".join(lines), encoding="utf-8")
+        out = self.wait(self.v.clean(path=str(long_cv), format="pdf"))
+        seen = everything(out["file"])
+        self.assertIn("Проект 1:", seen)
+        self.assertIn("Проект 109:", seen)
+        self.assertNotIn("000-00-66", seen)
+
     def test_l1_takes_the_header_and_the_jobs_from_hh_and_the_wording_from_the_model(self):
         task = self.prepare()
         out = self.submit(task, hh_answer(task["task_id"]))

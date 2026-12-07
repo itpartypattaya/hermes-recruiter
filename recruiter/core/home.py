@@ -14,6 +14,7 @@ in the "env" block of their server config.
 from __future__ import annotations
 
 import os
+import secrets
 import time
 from pathlib import Path
 
@@ -117,6 +118,8 @@ def write_private(path: Path, text: str) -> None:
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     try:
+        if os.name == "posix":
+            os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
             f.flush()
@@ -132,3 +135,27 @@ def write_private(path: Path, text: str) -> None:
             if attempt == REPLACE_TRIES - 1:
                 raise
             time.sleep(REPLACE_PAUSE_S)
+
+
+def write_private_bytes(path: Path, data: bytes) -> None:
+    """Atomically write binary PII (e.g. a resume PDF) with mode 0600, unique temp name, and Windows replace retry."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        if os.name == "posix":
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        for attempt in range(REPLACE_TRIES):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if attempt == REPLACE_TRIES - 1:
+                    raise
+                time.sleep(REPLACE_PAUSE_S)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise

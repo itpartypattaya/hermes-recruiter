@@ -255,8 +255,9 @@ class VacancyService:
         try:
             status, answer = await self.client.publish_vacancy_draft(hid)
         except BaseException as exc:
-            surely_not = (isinstance(exc, Exception) and refused_by_hh(exc)
-                          and not (isinstance(exc, hh.HHError) and (exc.status == 409 or exc.status < 400)))
+            refused = (isinstance(exc, Exception) and refused_by_hh(exc)
+                       and not (isinstance(exc, hh.HHError) and (exc.status == 409 or exc.status < 400)))
+            surely_not = refused and after is None
             warning = self._mark(draft, "refused" if surely_not else "unknown", error=type(exc).__name__)
             if warning:
                 exc.add_note(warning)

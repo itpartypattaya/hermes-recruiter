@@ -110,10 +110,15 @@ def read_tokens(path: Path) -> dict | None:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) and data.get("access_token") else None
+    if not (isinstance(data, dict) and data.get("access_token")):
+        return None
+    exp = data.get("expires_at")
+    if not (isinstance(exp, (int, float)) and not isinstance(exp, bool)):
+        data = {**data, "expires_at": None}
+    return data
 
 
-def save_tokens(path: Path, answer: dict, now: float) -> dict:
+def save_tokens(path: Path, answer: dict, now: float, fallback_refresh: str = "") -> dict:
     """The expiry is `expires_in` seconds from now; without a usable one, `ttl` — «время, до которого действителен
     Access Token», a unixtime — when it lies ahead. `expires_in` goes first: it does not hang on this machine's clock
     agreeing with SuperJob's (the docs agree on what both fields are, not on the lifetime: 3600 s, 7 or 31 days).
@@ -124,7 +129,8 @@ def save_tokens(path: Path, answer: dict, now: float) -> dict:
         return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
     lifetime, until = number(answer.get("expires_in")), number(answer.get("ttl"))
     expires_at = now + lifetime if lifetime and lifetime > 0 else until if until and until > now else None
-    pair = {"access_token": str(answer["access_token"]), "refresh_token": str(answer.get("refresh_token") or ""),
+    pair = {"access_token": str(answer["access_token"]),
+            "refresh_token": str(answer.get("refresh_token") or fallback_refresh or ""),
             "expires_at": expires_at}
     write_private(Path(path), json.dumps(pair))
     return pair
@@ -167,6 +173,18 @@ def _date(moment: float) -> str:
     return time.strftime("%Y-%m-%d", time.gmtime(moment))
 
 
+def _pos_int(value, name: str) -> int:
+    if isinstance(value, bool):
+        raise SJError(f"{name} must be a positive whole number")
+    try:
+        num = int(value)
+    except (TypeError, ValueError):
+        raise SJError(f"{name} must be a positive whole number") from None
+    if num <= 0:
+        raise SJError(f"{name} must be a positive whole number")
+    return num
+
+
 def _page(page: int, rest: str) -> int:
     page = int(page)
     if page < 0:
@@ -185,22 +203,26 @@ class SJClient:
         self._factory = session_factory
         self._session = None
 
-    async def __aenter__(self):
+    def _new_session(self):
         if self._factory is None:
             import aiohttp
-            self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=TIMEOUT_S))
-        else:
-            self._session = self._factory()
+            return aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=TIMEOUT_S))
+        return self._factory()
+
+    async def __aenter__(self):
+        self._session = self._new_session()
         return self
 
     async def __aexit__(self, *exc):
         await self._session.close()
 
-    async def _send(self, method: str, url: str, headers: dict, params=None, data=None) -> tuple[int, object, str]:
+    async def _send(self, method: str, url: str, headers: dict, params=None, data=None,
+                    session=None) -> tuple[int, object, str]:
         """→ the status, the JSON body (None when it is not JSON) and the `X-Oauth-Error` header ("" without one)."""
+        sess = self._session if session is None else session
         try:
-            async with self._session.request(method, url, headers=headers, params=params, data=data,
-                                             allow_redirects=False) as resp:
+            async with sess.request(method, url, headers=headers, params=params, data=data,
+                                    allow_redirects=False) as resp:
                 raw = await resp.read()
                 status = resp.status
                 oauth = str((resp.headers or {}).get("X-Oauth-Error") or "")
@@ -236,22 +258,34 @@ class SJClient:
             save_tokens(self.cfg.tokens_file, body, self.clock())
         return me
 
-    async def _refresh(self, stale: dict) -> dict:
+    async def _rotate(self, stale: dict) -> dict:
         async with FileLock(self.cfg.lock_file, timeout=60):
             current = read_tokens(self.cfg.tokens_file)
             if current and current["access_token"] != stale["access_token"]:
                 return current                           # another process refreshed meanwhile
             if not stale.get("refresh_token"):
                 raise SJAuthError("SuperJob sign-in expired: `recruiter auth superjob url`")
-            status, body, oauth = await self._send("GET", f"{API}/oauth2/refresh_token/", self._app(), params={
-                "refresh_token": stale["refresh_token"], "client_id": self.cfg.client_id,
-                "client_secret": self.cfg.client_secret})
+            sess = self._new_session()
+            try:
+                status, body, oauth = await self._send("GET", f"{API}/oauth2/refresh_token/", self._app(), params={
+                    "refresh_token": stale["refresh_token"], "client_id": self.cfg.client_id,
+                    "client_secret": self.cfg.client_secret}, session=sess)
+            finally:
+                await sess.close()
             if status in LIMITED:                        # not a refusal of the sign-in: the old pair stays good
                 raise SJLimited(_reason(status, body, oauth) + LIMIT_HINT)
+            if status >= 500:
+                raise SJError(_reason(status, body, oauth) + ": temporary SuperJob error while renewing sign-in; "
+                              "the old tokens are kept")
             if status != 200 or not isinstance(body, dict) or not body.get("access_token"):
                 raise SJAuthError(_reason(status, body, oauth) + ": the sign-in could not be renewed — sign in again "
                                   "(`recruiter auth superjob url`); the old tokens are kept")
-            return save_tokens(self.cfg.tokens_file, body, self.clock())
+            return save_tokens(self.cfg.tokens_file, body, self.clock(), fallback_refresh=stale["refresh_token"])
+
+    async def _refresh(self, stale: dict) -> dict:
+        task = asyncio.ensure_future(self._rotate(stale))
+        task.add_done_callback(lambda f: None if f.cancelled() else f.exception())
+        return await asyncio.shield(task)
 
     async def get(self, path: str, params: dict | None = None) -> dict:
         """One read. The docs' sign-in errors: 410 `invalid_token` — the token expired, renewed once by the refresh
@@ -317,7 +351,7 @@ class SJClient:
         start = _day(since, "since") if since else end // DAY_S * DAY_S - WINDOW_DAYS * DAY_S
         if start > end:
             raise SJError("since must not come after until")
-        vac = int(vacancy_id)
+        vac = _pos_int(vacancy_id, "vacancy_id")
         out = listing(await self.get(f"resumes/received/{vac}/", {
             "type": SENT_BY_CANDIDATE, "date_event_from": start, "date_event_to": end, "page": page,
             "count": PER_PAGE}), lambda o: response(o, vac), rest)
@@ -325,7 +359,7 @@ class SJClient:
         return out
 
     async def resume(self, resume_id: str) -> dict:
-        return resume(await self.get(f"resumes/{int(resume_id)}/"))
+        return resume(await self.get(f"resumes/{_pos_int(resume_id, 'resume_id')}/"))
 
 
 # ── what is shown: no contacts ───────────────────────────────────────────────

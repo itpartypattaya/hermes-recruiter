@@ -149,13 +149,19 @@ def names_in(text: str, name: str) -> bool:
     word = name.strip().replace("ё", "е").replace("Ё", "Е")
     if not word or " " in word:
         return bool(word) and contains(text, word)
-    stem = word[:-1] if len(word) > 5 else word
+    if len(word) > 5:
+        stem, ending = word[:-1], ENDING
+    elif len(word) >= 4 and word[-1].lower() in "аяйь":
+        stem, ending = word[:-1], SHORT_ENDING
+    else:
+        stem, ending = word, ENDING
     stem = stem[:1].upper() + stem[1:].lower()
     body = text.replace("ё", "е").replace("Ё", "Е")
-    return any(re.search(r"(?<![0-9A-Za-zА-Яа-я])" + re.escape(s) + ENDING, body) for s in (stem, stem.upper()))
+    return any(re.search(r"(?<![0-9A-Za-zА-Яа-я])" + re.escape(s) + ending, body) for s in (stem, stem.upper()))
 
 
 ENDING = r"[A-Za-zА-Яа-я]{0,3}(?![0-9A-Za-zА-Яа-я])"     # a case ending, not another word: «Вектора», not «Векторизация»
+SHORT_ENDING = r"(?:а|я|е|и|ы|у|ю|ой|ей|ем|ом|ь|й)?(?![0-9A-Za-zА-Яа-я])"
 
 
 def _word_stem(word: str) -> str:
@@ -452,7 +458,8 @@ def _hidden(text: str, item: str) -> bool:
     return any(names_in(text, word) for word in item.split() if len(word) >= 3)
 
 
-def level_problems(text: str, source: CvSource, level: str, hide: list[str], allowed: tuple[str, ...] = ()) -> list[str]:
+def level_problems(text: str, source: CvSource, level: str, hide: list[str], allowed: tuple[str, ...] = (),
+                   employers: tuple[str, ...] = ()) -> list[str]:
     """What the text of a version of this level must not hold. Used before rendering and on the finished file."""
     problems = []
     found = C.personal(text, allowed)
@@ -482,8 +489,9 @@ def level_problems(text: str, source: CvSource, level: str, hide: list[str], all
             problems.append("the age")
         if source.birth and source.birth in text:
             problems.append("the birth date")
-    if level == "L3" and source.structured:
-        for job in source.jobs:
-            if employer_in(text, job.company):
-                problems.append(f"the employer «{core_name(job.company)}» must be generalised at L3")
+    if level == "L3":
+        companies = [job.company for job in source.jobs] if source.structured else list(employers)
+        for company in companies:
+            if company and employer_in(text, company):
+                problems.append(f"the employer «{core_name(company)}» must be generalised at L3")
     return problems

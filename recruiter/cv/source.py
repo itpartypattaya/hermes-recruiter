@@ -90,6 +90,24 @@ def _redact(text: str) -> str:
     return C.redact(text)[0]
 
 
+def _safe(value) -> str:
+    return _redact(_clean(value))
+
+
+def _safe_company(value) -> str:
+    """Keep a plain company website (e.g. www.example.com), redact personal contacts only."""
+    text = _clean(value)
+    found = C.personal(text)
+    if not found:
+        return text
+    chunks, cursor = [], 0
+    for c in found:
+        chunks += [text[cursor:c.start], C.MARKER]
+        cursor = c.end
+    chunks.append(text[cursor:])
+    return "".join(chunks)
+
+
 def from_hh(resume: dict) -> CvSource:
     first, last, middle = (_clean(resume.get(k)) for k in ("first_name", "last_name", "middle_name"))
     area = _name(resume.get("area"))
@@ -102,22 +120,25 @@ def from_hh(resume: dict) -> CvSource:
             continue
         industry = _names(job.get("industries")) or _name(job.get("industry"))
         description = _redact((job.get("description") or "").strip())
-        jobs.append(Job(f"j{n}", _clean(job.get("company")) or "Компания не указана", _clean(job.get("position")),
+        jobs.append(Job(f"j{n}", _safe_company(job.get("company")) or "Компания не указана", _safe(job.get("position")),
                         period(job.get("start"), job.get("end")), _name(job.get("area")), industry, description))
     education = resume.get("education") or {}
     level = _name(education.get("level"))
 
     def items(key):
-        return tuple(", ".join(x for x in (_clean(i.get("name")), _clean(i.get("organization")),
-                                           _clean(i.get("result")), str(i.get("year") or "")) if x)
+        return tuple(", ".join(x for x in (_safe(i.get("name")), _safe(i.get("organization")),
+                                           _safe(i.get("result")), str(i.get("year") or "")) if x)
                      for i in education.get(key) or [] if isinstance(i, dict))
     primary = items("primary")
+    courses = items("additional")
+    attestation = items("attestation")
     languages = tuple(f"{_name(lang)} — {_name(lang.get('level'))}" for lang in resume.get("language") or []
                       if isinstance(lang, dict))
-    skills = tuple(_clean(s) for s in resume.get("skill_set") or [] if _clean(s))
+    skills = tuple(_safe(s) for s in resume.get("skill_set") or [] if _safe(s))
     about = _redact((resume.get("skills") or "").strip())
     salary = resume.get("salary") or {}
-    blocks = [("Желаемая должность", _clean(resume.get("title"))), ("Город", area),
+    role = _safe(resume.get("title"))
+    blocks = [("Желаемая должность", role), ("Город", area),
               ("Общий стаж", _years((resume.get("total_experience") or {}).get("months")))]
     lines = [f"{k}: {v}" for k, v in blocks if v]
     for j in jobs:
@@ -127,9 +148,9 @@ def from_hh(resume: dict) -> CvSource:
                               f"Описание:\n{j.description}" if j.description else None) if x]
     if primary:
         lines += ["", f"Образование ({level}):" if level else "Образование:"] + [f"- {x}" for x in primary]
-    for title, key in (("Курсы", "additional"), ("Тесты и экзамены", "attestation")):
-        if items(key):
-            lines += ["", f"{title}:"] + [f"- {x}" for x in items(key)]
+    for title, group in (("Курсы", courses), ("Тесты и экзамены", attestation)):
+        if group:
+            lines += ["", f"{title}:"] + [f"- {x}" for x in group]
     if languages:
         lines += ["", "Языки: " + "; ".join(languages)]
     if skills:
@@ -138,13 +159,13 @@ def from_hh(resume: dict) -> CvSource:
         lines += ["", "О себе:", about]
     text = "\n".join(lines).strip()
     body = {"resume": resume.get("id"), "text": text, "names": [first, last, middle], "age": resume.get("age"),
-            "meta": meta, "role": _clean(resume.get("title")), "education": primary}
+            "meta": meta, "role": role, "education": primary}
     digest = hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True).encode("utf-8")).hexdigest()
     return CvSource(
         "hh", f"hh-resume:{resume.get('id', '')}", digest, text, name=" ".join(x for x in (first, last) if x),
         names=tuple(x for x in (first, last, middle) if x), age=resume.get("age") if isinstance(resume.get("age"), int)
-        else None, birth=_clean(resume.get("birth_date")), role=_clean(resume.get("title")), meta=meta,
-        jobs=tuple(jobs), education=primary, courses=items("additional"), languages=languages, skills=skills,
+        else None, birth=_clean(resume.get("birth_date")), role=role, meta=meta,
+        jobs=tuple(jobs), education=primary, courses=courses, languages=languages, skills=skills,
         about=about, known_contacts=tuple(_contact_values(resume)),
         salary=str(salary.get("amount")) if salary.get("amount") else "")
 

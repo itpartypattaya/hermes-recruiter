@@ -123,6 +123,15 @@ def _model_text(answer: dict) -> list[tuple[str, object]]:
         if isinstance(item, dict):
             places += [(f"findings[{index}].{key}", item.get(key))
                        for key in ("title", "explanation", "recommended_question")]
+            for ev_i, ev in enumerate(item.get("evidence") if isinstance(item.get("evidence"), list) else []):
+                if isinstance(ev, dict):
+                    places.append((f"findings[{index}].evidence[{ev_i}].absence_reason", ev.get("absence_reason")))
+    for index, item in enumerate(answer.get("insufficient_evidence")
+                                 if isinstance(answer.get("insufficient_evidence"), list) else []):
+        if isinstance(item, dict):
+            places.append((f"insufficient_evidence[{index}].reason", item.get("reason")))
+    for index, item in enumerate(answer.get("warnings") if isinstance(answer.get("warnings"), list) else []):
+        places.append((f"warnings[{index}]", item))
     return places
 
 
@@ -210,8 +219,12 @@ def submit_fit(task: Task, stored: StoredCard, sources: list[Source], raw) -> Fi
             if found is None:
                 warnings.append(f"ungrounded_criterion_quote:{cid}")
         hits = [q for q in quotes if q["start"] is not None]
-        places = {getattr(resume.element_at(q["start"]), "id", None) for q in hits}
-        one_place = len(places) <= 1 if resume.structured else len(hits) <= 1
+        if resume.structured:
+            spans = {(getattr(resume.element_at(q["start"]), "id", None),
+                      getattr(resume.element_at(q["end"] - 1), "id", None)) for q in hits}
+            one_place = all(a is not None and a == b for a, b in spans) and len({a for a, _ in spans}) <= 1
+        else:
+            one_place = len(hits) <= 1
         judgements[cid] = Judgement(item["evidence_status"], len(quotes), len(hits), one_place,
                                     related(stored.card.criterion(cid), [q["quote"] for q in hits]))
         details[cid] = {"explanation": item["explanation"], "quotes": quotes}

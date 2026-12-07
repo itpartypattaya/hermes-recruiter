@@ -17,7 +17,8 @@ description: Write a vacancy from the user's brief, check it, save it as a draft
    salary {from, to, currency, gross}, key_skills). Fix every problem it names: a limit by age, sex, family status,
    appearance or nationality is not allowed in a vacancy (hh refuses it, Russian law 1032-1) — rewrite the sentence
    about the work instead («опыт работы с …», not «до 35 лет»). Show the warnings to the user and let them decide.
-   Region and role ids: `hh_dictionaries`, or ask the user.
+   Region (`area_id`, e.g. 1 Москва, 2 Санкт-Петербург, 4 Новосибирск) and role (`professional_role_id`) ids: use
+   known hh ids or ask the user (`hh_dictionaries` returns employment/schedule/experience dictionaries, not areas or roles).
 4. **The package.** Call `hh_vacancy_publications` for the region and role. Show the publication types and the
    packages that are usable there with what is left; the user chooses the package (`employer_service_id`). There are
    no prices in hh's API — do not name any.
@@ -25,7 +26,7 @@ description: Write a vacancy from the user's brief, check it, save it as a draft
    description is in it); on the user's word, `hh_vacancy_save_confirm` with the same values — the user approves it
    once more where the tool asks. Report what hh ignored or found wrong; fix and save again with `hh_draft_id`.
    In Hermes the plugin itself posts the preview to the chat as its own message (do not repeat it) and the approval
-   card names its fingerprint; where it cannot post (Hermes on the computer) the user makes the draft in the hh
+   card names its check code; where it cannot post (Hermes on the computer) the user makes the draft in the hh
    account or through the MCP server.
 6. **The publication.** `hh_vacancy_publish_draft` with the hh draft id; show the preview as it is — the publication
    type, what is left of the quota, how many will be spent, the duplicates hh found. Only when the user says to

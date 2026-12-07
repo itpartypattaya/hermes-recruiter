@@ -28,6 +28,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from recruiter.assess import Rejected
+from recruiter.assess.scoring import ScoreError
 from recruiter.assess.service import Assessments
 from recruiter.boards.hh import client as hh
 from recruiter.boards.hh.oauth import HHConfig, code
@@ -71,8 +72,8 @@ class ModelError(RuntimeError):
 # Refusals the model must read to act on; their text is safe by construction (no tokens, only hh codes).
 EXPLAINED = (ConfirmError, Refused, hh.HHError, hh.HHAuthError, hh.NoChatError, hh.StageActionError, hh.UnsafeId,
              hh.UnsafeURL, hh.VacancyWritesDisabled, LockTimeout, NewerSchema, SignInUnavailable, NotRouted,
-             CardError, ModelError, CvError, ReleaseBlocked, BrandError, MarketError, ApifyError, VerifyError,
-             ReferenceError_)
+             CardError, ScoreError, ModelError, CvError, ReleaseBlocked, BrandError, MarketError, ApifyError,
+             VerifyError, ReferenceError_)
 ASSESS = {s["name"] for s in schemas.ASSESS}
 MODEL_HINT = (f"pick another model for the auxiliary task {AUX_TASK} (`hermes model` → auxiliary models, or "
               f"auxiliary.{AUX_TASK} in config.yaml) or try again")
@@ -456,7 +457,11 @@ class Shell:
                               rabota_region=int(region) if region not in (None, "") else None,
                               abroad=str(args["abroad_location"]) if args.get("abroad_location") else None,
                               indeed_country=str(args.get("indeed_country") or "us").lower(), hh_area=area)
-                return await snapshot(self.service("-", state).client, str(args.get("text") or ""), area,
+                try:
+                    hh_client = self.service("-", state).client
+                except Refused:
+                    hh_client = None
+                return await snapshot(hh_client, str(args.get("text") or ""), area,
                                       str(args["trudvsem_region"]) if args.get("trudvsem_region") else None,
                                       boards=args.get("boards") or (), apify=apify_from_settings(self.secret),
                                       where=where, limit=int(limit) if limit not in (None, "") else None)

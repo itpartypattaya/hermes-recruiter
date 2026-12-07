@@ -15,6 +15,7 @@ from datetime import datetime
 
 from recruiter.assess.fit import KIND_LABELS, FitResult
 from recruiter.core.scorecard import SCORED, Card
+from recruiter.cv import contacts as C
 
 KEEP_SECONDS = 180 * 86400
 SORTS = {"score": "desc", "date": "desc", "experience": "desc", "age": "asc"}    # sort key → its default order
@@ -219,7 +220,7 @@ def shortlist(vacancy: str, version: int, card: Card, rows: list[dict], today: s
         lines += ["", f"## {n}. {_cell(name(r))}" + ("" if r["score"] is None else f" — {r['score']}/100")]
         about = [f"Отклик {str(r['responded_at'] or '—')[:10]}", f"опыт {experience(r['experience_months'])}"]
         if r["resume_title"]:
-            about.append(f"резюме «{_cell(r['resume_title'])}»")
+            about.append(f"резюме «{C.redact(_cell(r['resume_title']))[0]}»")
         lines.append(" · ".join(about + [f"отклик hh {r['negotiation']}"]))
         if r["coverage"] is not None:
             lines.append(f"Покрытие критериев данными резюме: {round(100 * r['coverage'])} %. "
@@ -234,11 +235,11 @@ def shortlist(vacancy: str, version: int, card: Card, rows: list[dict], today: s
             col = cols[c["id"]]
             share = f", {col['share']:g} %" if col["share"] is not None else ""
             lines.append(f"- {MARK.get(c['status'], '·')} {_cell(col['label'])} ({KIND_LABELS[col['kind']]}{share}): "
-                         f"{_cell(c['explanation'])}")
-        lines.append(f"Вывод: {_cell(body['verdict'])}")
+                         f"{C.redact(_cell(c['explanation']))[0]}")
+        lines.append(f"Вывод: {C.redact(_cell(body['verdict']))[0]}")
         if body["questions"]:
             lines.append("Вопросы на интервью:")
-            lines += [f"- {_cell(q)}" for q in body["questions"]]
+            lines += [f"- {C.redact(_cell(q))[0]}" for q in body["questions"]]
     lines += ["", f"Знаки: {LEGEND}."]
     return {"vacancy_id": vacancy, "card_version": version, "negotiation_ids": [r["negotiation"] for r in chosen],
             "document": "\n".join(lines) + "\n"}

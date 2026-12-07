@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import Protocol
 
 from recruiter.boards.hh import oauth
-from recruiter.core.home import ensure_dir
+from recruiter.core.home import ensure_dir, write_private_bytes
 from recruiter.core.locking import FileLock
 
 HH_BASE = "https://api.hh.ru"
@@ -375,18 +375,24 @@ class HHClient:
         url = self._url(pdf_url)
         out_dir = ensure_dir(Path(out_dir))
         cutoff = time.time() - keep_days * 86400
+        tmp_cutoff = time.time() - 3600
         for old in out_dir.glob("resume-*.pdf"):
-            if old.stat().st_mtime < cutoff:
-                old.unlink(missing_ok=True)
+            try:
+                if old.stat().st_mtime < cutoff:
+                    old.unlink(missing_ok=True)
+            except FileNotFoundError:
+                continue
+        for old in out_dir.glob("resume-*.pdf.*.tmp"):
+            try:
+                if old.stat().st_mtime < tmp_cutoff:
+                    old.unlink(missing_ok=True)
+            except FileNotFoundError:
+                continue
         status, content = await self.auth.send("GET", url, self._headers)
         if status >= 300:
             raise HHError(status, parse_body(content))
         path = out_dir / f"resume-{seg(resume_id)}.pdf"
-        tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)     # a resume is personal data
-        with os.fdopen(fd, "wb") as f:
-            f.write(content)
-        os.replace(tmp, path)
+        write_private_bytes(path, content)
         return path
 
     # ── write: only through a confirmed draft (recruiter.core.confirm) ────────

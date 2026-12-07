@@ -30,7 +30,7 @@ MAX_JOBS = 12
 SHOW = 5
 LEGAL = re.compile(r"(?i)^\s*(ооо|оао|зао|пао|ао|нко|ано|фгуп|муп|гуп|общество с ограниченной ответственностью|"
                    r"акционерное общество)\b\.?\s*")
-PERSONAL = re.compile(r"(?i)^\s*(ип|индивидуальный предприниматель)\b")
+PERSONAL = re.compile(r"(?i)^\s*(?:и\.?\s*п\.?|индивидуальный предприниматель)(?:\b|\s|$)")
 # a name of a person, not of a company: «Иван Примеров», «Примерова Анна Петровна», «самозанятый»; such a line is
 # never sent to DaData — it may carry the candidate's own name
 PERSON_WORDS = re.compile(r"(?i)самозанят|фриланс|частн\w+\s+практик|по\s+найму\s+у\s+физ")
@@ -76,7 +76,7 @@ def core(name: str) -> str:
     return re.sub(r"[«»\"'“”„]", "", LEGAL.sub("", name or "")).strip().lower().replace("ё", "е")
 
 
-def query(company: str) -> str | None:
+def query(company: str, candidate_names: tuple[str, ...] = ()) -> str | None:
     """What may be sent to DaData as a company name, or None when it may hold a person's name: two capitalised
     words in a row, one with a surname's ending («Иван Примеров»), anywhere outside quotes — after a company's name
     too. An unquoted company name that reads like that («ООО Саратов Трейд») needs the INN: a safe miss."""
@@ -84,9 +84,18 @@ def query(company: str) -> str | None:
     name = " ".join(name.split())[:MAX_QUERY]
     if not name or PERSONAL.match(name) or PERSON_WORDS.search(company or ""):
         return None
+    low_name = name.lower().replace("ё", "е")
+    for part in candidate_names:
+        p = part.strip().lower().replace("ё", "е")
+        if len(p) >= 3 and re.search(r"(?<![^\W\d_])" + re.escape(p) + r"(?![^\W\d_])", low_name):
+            return None
     words = re.findall(r"[^\W\d_]+", re.sub(r"«[^»]*»|\"[^\"]*\"|[“„][^”“]*[”“]", " ", name))
+    has_legal = bool(LEGAL.match(name))
     for pair in zip(words, words[1:]):
-        if all(w[:1].isupper() and w[1:].islower() for w in pair) and any(SURNAME.search(w.lower()) for w in pair):
+        title_pair = all(w[:1].isupper() and w[1:].islower() for w in pair)
+        uniform_pair = not has_legal and len(words) <= 3 and (all(w.isupper() for w in pair)
+                                                              or all(w.islower() for w in pair))
+        if (title_pair or uniform_pair) and any(SURNAME.search(w.lower()) for w in pair):
             return None
     return name
 
@@ -167,7 +176,7 @@ def judge(job: Job, found: list[dict], by_id: str = "") -> dict:
     return {"status": overlap(same[0], job.start, job.end), "entity": same[0]}
 
 
-async def check(jobs: list[Job], ask) -> list[dict]:
+async def check(jobs: list[Job], ask, candidate_names: tuple[str, ...] = ()) -> list[dict]:
     """ask(url, body) → parsed JSON of DaData, or None without a key. One request per job."""
     if len(jobs) > MAX_JOBS:
         raise VerifyError(f"at most {MAX_JOBS} places of work per check")
@@ -178,7 +187,7 @@ async def check(jobs: list[Job], ask) -> list[dict]:
         identifier = re.sub(r"\D", "", job.identifier or "")
         if job.identifier and not ID.fullmatch(identifier):
             raise VerifyError(f"«{job.identifier}» is not an INN (10 or 12 digits) or an OGRN (13 or 15)")
-        name = None if identifier else query(job.company)
+        name = None if identifier else query(job.company, candidate_names)
         if not identifier and name is None:
             row.update(status="needs_id")
             out.append(row)
@@ -262,14 +271,18 @@ async def verify(client, key: str, resume_id: str | None = None, jobs: list | No
     """The employers of an hh resume (resume_id) or of the places of work the human listed (jobs)."""
     if bool(resume_id) == bool(jobs):
         raise VerifyError("give resume_id (an hh resume) or jobs (the places of work the human confirmed) — one of them")
+    candidate_names: tuple[str, ...] = ()
     if resume_id:
         if client is None:
             raise VerifyError("hh is not connected: list the places of work as jobs")
         from recruiter.boards.hh import client as hh
-        found = jobs_from_hh(await client.resume(hh.seg(resume_id)))
+        resume = await client.resume(hh.seg(resume_id))
+        candidate_names = tuple(str(resume.get(k) or "").strip() for k in ("first_name", "last_name")
+                                if str(resume.get(k) or "").strip())
+        found = jobs_from_hh(resume)
     else:
         found = jobs_from_list(jobs)
-    rows = await check(found, ask or dadata(key))
+    rows = await check(found, ask or dadata(key), candidate_names=candidate_names)
     return {"jobs": rows, "report": report(rows),
             "next": "Show the human the report as it is: it is a reference from the register, not a verdict on the "
                     "candidate." + ("" if key else " Without RECRUITER_DADATA_KEY nothing was checked.")}

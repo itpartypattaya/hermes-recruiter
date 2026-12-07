@@ -348,7 +348,7 @@ def _check_arithmetic(score, criteria: list) -> list[str]:
         # Half the weight or more is covered: the score must be a number, not silently left out.
         if score is None:
             errors.append("score must be a number: the criteria with evidence cover at least half of the weight")
-        else:
+        elif is_number(score):
             expected = sum(c["weight"] * c["score"] for c in covered) / covered_weight
             if abs(score - expected) > 1.0:
                 errors.append(f"score {score} does not match the weighted mean of the covered criteria "

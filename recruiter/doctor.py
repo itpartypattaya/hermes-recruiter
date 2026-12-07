@@ -115,6 +115,14 @@ def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None
             mode = stat.S_IMODE(cfg.tokens_file.stat().st_mode)
             if mode & 0o077:
                 add(WARN, f"файл токенов доступен не только вам (права {mode:o}): chmod 600 {cfg.tokens_file}")
+    if os.name == "posix":
+        for label, private_file in ((".env", cfg.home / ".env"), ("sj_tokens.json", cfg.home / "sj_tokens.json"),
+                                    ("state.sqlite", cfg.home / "state.sqlite")):
+            if private_file.exists():
+                mode = stat.S_IMODE(private_file.stat().st_mode)
+                if mode & 0o077:
+                    add(WARN, f"файл {label} доступен не только вам (права {mode:o}): chmod 600 {private_file}")
+    if pair is not None:
         if not missing:
             status, body = get_me(cfg, pair[0])
             emp = (body.get("employer") or {}) if status == 200 else {}

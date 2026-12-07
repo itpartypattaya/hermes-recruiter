@@ -187,6 +187,13 @@ def _check_structure(answer: dict, task: Task, sources: dict) -> list[str]:
     errors += C.check_insufficient(answer.get("insufficient_evidence"), sources)[0]
     if not isinstance(answer.get("warnings"), list) or not all(isinstance(w, str) for w in answer["warnings"]):
         errors.append("warnings must be a list of strings")
+    extra_text = [(f"insufficient_evidence[{i}].reason", item.get("reason"))
+                  for i, item in enumerate(answer.get("insufficient_evidence")
+                                           if isinstance(answer.get("insufficient_evidence"), list) else [])
+                  if isinstance(item, dict)]
+    extra_text += [(f"warnings[{i}]", w)
+                   for i, w in enumerate(answer.get("warnings") if isinstance(answer.get("warnings"), list) else [])]
+    errors += forbidden_reasons(extra_text)
     return errors
 
 
@@ -196,7 +203,7 @@ KEPT, TO_CHECK, DROPPED = "kept", "to_check", "dropped"
 def ground_fact(resume: Source, item: dict, section: str) -> tuple[str, Fact | None, list[str]]:
     """(KEPT, fact, notes) when everything of the fact is inside its element; (TO_CHECK, fact, notes) when, in a
     plain text, every part is found but no single quote holds them together; (DROPPED, None, reasons) otherwise."""
-    reasons = forbidden_reasons([("text", item["text"])])
+    reasons = forbidden_reasons([("text", item["text"]), ("position", item.get("position"))])
     element = resume.element(item["element"])
     if element is None:
         return DROPPED, None, reasons + [f"element {item['element']!r} is not in the resume"]

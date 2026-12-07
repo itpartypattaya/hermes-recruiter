@@ -13,6 +13,7 @@ a late process lock a different inode than an early one.
 from __future__ import annotations
 
 import asyncio
+import errno
 import os
 import time
 from pathlib import Path
@@ -21,6 +22,9 @@ if os.name == "nt":
     import msvcrt
 else:
     import fcntl
+
+
+CONTENTION = frozenset({errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK})
 
 
 class LockTimeout(RuntimeError):
@@ -41,9 +45,11 @@ class FileLock:
                 msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
             else:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
+        except OSError as exc:
             os.close(fd)
-            return False
+            if exc.errno in CONTENTION:
+                return False
+            raise
         self._fd = fd
         return True
 

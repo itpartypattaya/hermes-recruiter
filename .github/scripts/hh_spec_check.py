@@ -20,14 +20,25 @@ USED = [  # (method, path as written in the specification)
     ("put", "/negotiations/{collection_name}/{nid}"),
     ("post", "/common/chats/{chat_id}/messages"),
     ("get", "/resumes/{resume_id}"),
+    ("get", "/resumes/{resume_id}/negotiations_history"),
+    ("get", "/vacancies"),
     ("get", "/vacancies/{vacancy_id}"),
+    ("get", "/vacancies/drafts/{draft_id}"),
+    ("get", "/vacancies/drafts/{draft_id}/duplicates"),
+    ("post", "/vacancies/drafts"),
+    ("put", "/vacancies/drafts/{draft_id}"),
+    ("post", "/vacancies/drafts/{draft_id}/publish"),
+    ("get", "/employers/{employer_id}/services/available_publications"),
+    ("get", "/areas/{area_id}"),
+    ("get", "/professional_roles"),
     ("get", "/dictionaries"),
 ]
 
 
 def main(argv) -> int:
     if argv:
-        raw = open(argv[0], encoding="utf-8").read()
+        with open(argv[0], encoding="utf-8") as f:
+            raw = f.read()
     else:
         req = urllib.request.Request(SPEC_URL, headers={"User-Agent": "hermes-recruiter-ci/1.0"})
         with urllib.request.urlopen(req, timeout=60) as r:

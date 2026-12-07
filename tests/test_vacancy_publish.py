@@ -929,6 +929,28 @@ class Publish(Base):
         self.assertEqual(len(self.hh.publish_writes()), 2, results)          # the lost one and one retry
         self.assertEqual(sum(1 for r in results if isinstance(r, Refused)), 1, results)
 
+    def test_a_refused_retry_after_unknown_keeps_unknown_and_named_vacancy_ids(self):
+        d = self.draft()
+        # Attempt A gets an unclear non-201 answer that still names a vacancy id -> unknown with vacancy_ids kept
+        self.hh.fail_next[("POST", f"/vacancies/drafts/{DRAFT}/publish")] = (202, {"vacancy_ids": [9000999]})
+        with self.assertRaises(Refused):
+            self.confirm(d)
+        self.assertEqual(self.journal(), "unknown")
+        self.assertEqual(json.loads(self.state.publication("900001", DRAFT)["vacancy_ids"]), ["9000999"])
+        # Attempt B (retry_unknown) is refused by hh with 400 (e.g. draft was already published by Attempt A)
+        self.clock.now += 120
+        retry = self.draft(retry_unknown=True)
+        self.hh.fail_next[("POST", f"/vacancies/drafts/{DRAFT}/publish")] = (400, {"errors": [{"type": "bad_argument"}]})
+        with self.assertRaises(Refused) as cm:
+            self.confirm(retry)
+        self.assertIn("400", str(cm.exception))
+        self.assertIn("unknown", str(cm.exception))
+        self.assertIn("hh_vacancy_publish_draft", str(cm.exception))
+        row = self.state.publication("900001", DRAFT)
+        self.assertEqual(row["status"], "unknown")
+        self.assertEqual(json.loads(row["vacancy_ids"] or "[]"), ["9000999"])
+        self.refused(self.vac.publish_draft(DRAFT), "unknown state", "9000999")
+
     def test_two_confirmations_at_once_publish_once(self):
         first, second = self.draft(), self.draft()
         self.slow_posts()

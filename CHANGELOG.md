@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.1.1 — 2026-12-08
+
+Hardening release following a full code review and two rounds of Codex CLI review. Not on PyPI: install the wheel
+from the GitHub release or run from the repository.
+
+### Security, privacy and client CVs
+
+- Contact redaction (`recruiter/cv/contacts.py`): detects phones separated by Unicode dashes (`–`, `—`, `−`) and
+  common Russian messenger aliases (`телеграмм`, `тг`, `tg`, `вотсап`, `ватсапп`, `вайбер`); redacts full links after
+  messenger labels (`TG: t.me/...`, `Telegram: https://t.me/...`); preserves employment date ranges (`01.01.2022 —
+  01.01.2024`), tech stacks (`Node.js/Express`, `Vue.js/Nuxt`, `ASP.NET/Core`) and `3ds Max` / `min/max: 500`, while
+  still catching bare `behance.net/...` and phones followed by ` — 5%`.
+- hh.ru resume sanitization (`recruiter/cv/source.py`): redacts contacts across all free-text fields (`title`,
+  `position`, `education`, `courses`, `attestation`, `skill_set`) before sending to the model and in L0, while
+  preserving plain company websites (`www.example.com`) in employer names.
+- Blind CVs (`recruiter/cv/contract.py`, `recruiter/cv/service.py`): inflects short Russian names (4–5 letters) using
+  real case endings (`SHORT_ENDING`, so «Лиза» does not match «Лизинг»); checks file-resume employers across the full
+  L3 CV text.
+- Markdown shortlist (`recruiter/assess/scoring.py`): redacts candidate contacts in resume titles, criterion
+  explanations, verdicts and interview questions.
+- DOCX/file extraction (`recruiter/cv/extract.py`): checks the 10 MB limit before reading bytes into memory and
+  enforces a 30 MB total unpacked XML budget against DOCX zip bombs.
+- Local L0 PDF rendering (`recruiter/cv/render.py`): ends the header block on the first blank line so multi-page local
+  resumes without `## ` headings flow cleanly without ReportLab `LayoutError`.
+- Reference deletion & consent (`recruiter/core/state.py`): enables `PRAGMA secure_delete = ON`, runs best-effort
+  `PRAGMA wal_checkpoint(TRUNCATE)` on reference deletion, and refreshes `created_at` when consent is renewed.
+- Company verification (`recruiter/verify/companies.py`): blocks uppercase/lowercase person names, `И.П.` forms and
+  the candidate's own name from being sent to DaData.
+
+### Reliability and shells
+
+- Vacancy publications (`recruiter/vacancy/service.py`, `recruiter/core/state.py`): a 4xx refusal on a `retry_unknown`
+  attempt keeps the journal status `unknown`, preserves and merges previously returned `vacancy_ids`, and returns a
+  clear `Refused` message telling the recruiter to verify the hh account.
+- Vacancy check (`recruiter/vacancy/check.py`): decodes HTML entities before checking protected-attribute rules and
+  requires a closing `>` in `TAG` so plain `< T` comparisons are not flagged as markup.
+- Assessment & scoring (`recruiter/assess/service.py`, `recruiter/assess/fit.py`, `recruiter/assess/pair.py`,
+  `recruiter/assess/summary.py`, `recruiter/assess/comparison.py`): `score_pass` pins `card_version` and records
+  missing-resume / 403 / 404 negotiation failures from the queue without stalling or overwriting existing scores on
+  `/me` or manual errors; `one_place` verifies both ends of every knockout quote; `absence_reason`,
+  `insufficient_evidence[].reason`, `warnings[]` and `position` are checked by protected-attribute and anti-ranking
+  filters; `_check_arithmetic` guards non-numeric `score`.
+- SuperJob (`recruiter/boards/superjob/client.py`): preserves existing `refresh_token` when omitted on refresh,
+  classifies 5xx (other than 503) as transient `SJError`, validates `expires_at` on load and IDs as positive integers,
+  and shields token rotation on an isolated HTTP session.
+- Hermes & market (`recruiter/hermes/plugin.py`, `recruiter/market/snapshot.py`): adds `ScoreError` to `EXPLAINED`;
+  allows `recruiter_market` without `HH_USER_AGENT` while keeping transient `SignInUnavailable` out of the paid Apify
+  fallback; validates `trudvsem_region` as digits.
+- Files, locking, doctor, CLI & CI (`recruiter/core/home.py`, `recruiter/core/locking.py`, `recruiter/boards/hh/client.py`,
+  `recruiter/doctor.py`, `recruiter/etalon.py`, `.github/scripts/hh_spec_check.py`, `skills/`): atomic
+  `write_private_bytes` for resume PDFs, `os.fchmod(0o600)` on POSIX, contention-only retry in `FileLock`,
+  transactional `insert_batch_items`, POSIX permission checks for `.env`/`sj_tokens.json`/`state.sqlite`,
+  `.expanduser()` for `etalon sample --dir`, 10 more hh endpoints in `hh_spec_check.py`, and updated setup/vacancy/market
+  skills.
+
 ## 0.1.0 — 2026-12-06
 
 The first release. Everything in 0.1.0a2, plus a working Avito source and complete README quick starts. Not on

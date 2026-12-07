@@ -59,6 +59,13 @@ class Check(unittest.TestCase):
         self.assertTrue(out["ok"])
         self.assertIn("div, table", out["warnings"][0])
 
+    def test_plain_less_than_is_not_a_tag_and_html_entities_do_not_bypass_forbidden_topic(self):
+        out = check(vacancy(description=TEXT + " Время ответа < T секунд, бюджет < N тыс."))
+        self.assertEqual(out, {"ok": True, "problems": [], "warnings": []})
+        sneaky = check(vacancy(description=TEXT + " &#1058;олько мужчины."))
+        self.assertFalse(sneaky["ok"])
+        self.assertTrue(any("gender" in p for p in sneaky["problems"]), sneaky["problems"])
+
 
 if __name__ == "__main__":
     unittest.main()

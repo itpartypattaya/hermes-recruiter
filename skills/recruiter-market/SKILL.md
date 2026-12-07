@@ -10,7 +10,7 @@ description: Look at the market for a role before writing or pricing a vacancy �
 1. Ask what role and where, if the request does not say. Turn it into a short search phrase of the role as job
    boards name it («менеджер по продажам ПО для ресторанов», not a whole job description).
 2. Call `recruiter_market` with `text`, and `area_id` (hh area: 1 Москва, 2 Санкт-Петербург, 4 Новосибирск — or
-   look it up with `hh_dictionaries`) and `trudvsem_region` if the user named a region.
+   ask the user if unsure) and `trudvsem_region` if the user named a region.
 3. Show the table as it is. The program computed the medians and quartiles; do not recompute, round or average
    them yourself.
 4. Say what the numbers are: offers in listings, not wages; only listings with a sum count; hh marks «до вычета» /

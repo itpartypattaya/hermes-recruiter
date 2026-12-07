@@ -49,6 +49,14 @@ def model_text(summary: dict) -> list[tuple[str, object]]:
     for i, f in items("findings"):
         if isinstance(f, dict):
             places += [(f"findings[{i}].{k}", f.get(k)) for k in ("title", "explanation", "recommended_question")]
+            for ev_i, ev in enumerate(f.get("evidence") if isinstance(f.get("evidence"), list) else []):
+                if isinstance(ev, dict):
+                    places.append((f"findings[{i}].evidence[{ev_i}].absence_reason", ev.get("absence_reason")))
+    for i, item in items("insufficient_evidence"):
+        if isinstance(item, dict):
+            places.append((f"insufficient_evidence[{i}].reason", item.get("reason")))
+    for i, w in items("warnings"):
+        places.append((f"warnings[{i}]", w))
     return places
 
 

@@ -364,7 +364,8 @@ async def _main(args, service, settings: dict) -> int:
     home = service.cfg.home
     a = Assessments(service.client, service.state)
     if args.step == "sample":
-        m = await sample(a, home, args.vacancy, args.model, args.base_url, folder=Path(args.dir) if args.dir else None,
+        m = await sample(a, home, args.vacancy, args.model, args.base_url,
+                         folder=Path(args.dir).expanduser() if args.dir else None,
                          per_class=args.per_class, seed=args.seed, cut_score=args.cut_score, invited=args.invited,
                          rejected=args.rejected, history=args.history, reasoning_effort=args.reasoning_effort)
         counts = {label: sum(1 for i in m["sample"] if i["label"] == label) for label in E.LABELS}

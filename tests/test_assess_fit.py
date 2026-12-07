@@ -335,6 +335,18 @@ class ReviewThreeTest(unittest.TestCase):
             prepared, "conflicting", ["Город: Новосибирск", "Переезд: не готов к переезду"]))
         self.assertEqual(proper.scorecard.knocked_out, ["location"])
 
+    def test_knockout_quote_spanning_two_elements_does_not_count_as_one_place(self):
+        stored, prepared = self.prepare(LOCATION_CARD)
+        e1, e2 = self.resume.elements[0], self.resume.elements[1]
+        # A single quote starting in e1 (with location evidence) and crossing the \n\n boundary into e2
+        loc_idx = self.resume.text.index("Город: Новосибирск")
+        cross = self.resume.text[loc_idx:e2.start + 35]
+        self.assertIn("\n\n", cross)
+        result = submit_fit(prepared.task, stored, [self.resume],
+                            self.location_answer(prepared, "conflicting", [cross]))
+        self.assertEqual(result.scorecard.knocked_out, [])
+        self.assertIn("location", result.scorecard.review)
+
     def test_silence_is_not_a_zero(self):
         stored, prepared = self.prepare(LOCATION_CARD)
         result = submit_fit(prepared.task, stored, [self.resume], self.answer(
