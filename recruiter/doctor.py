@@ -119,10 +119,12 @@ def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None
         for label, private_file in ((".env", cfg.home / ".env"), ("sj_tokens.json", cfg.home / "sj_tokens.json"),
                                     *((name, cfg.home / name) for name in ("state.sqlite", "state.sqlite-wal",
                                                                           "state.sqlite-shm"))):
-            if private_file.exists():
+            try:
                 mode = stat.S_IMODE(private_file.stat().st_mode)
-                if mode & 0o077:
-                    add(WARN, f"файл {label} доступен не только вам (права {mode:o}): chmod 600 {private_file}")
+            except FileNotFoundError:       # never made, or -wal/-shm removed as another process closed the database
+                continue
+            if mode & 0o077:
+                add(WARN, f"файл {label} доступен не только вам (права {mode:o}): chmod 600 {private_file}")
     if pair is not None:
         if not missing:
             status, body = get_me(cfg, pair[0])

@@ -125,8 +125,9 @@ class Find(unittest.TestCase):
                 self.assertEqual(C.personal(text), ())
                 self.assertEqual(C.redact(text)[0], text)
         # the same hyphen before a contact itself, or a spaced one before a handle, still marks a contact
+        # a handle is Latin, a compound word is Russian: «Telegram-samplehandle» in a contact line is a contact
         for text in ("Telegram-@ivan_jobs", "WhatsApp-+7 (000) 000-45-67", "ТГ-t.me/ivan_jobs", "Telegram - ivan_jobs",
-                     "Skype-ivan.petrov99"):
+                     "Skype-ivan.petrov99", "Contact: Telegram-samplehandle", "Skype-ivanpetrov"):
             with self.subTest(text=text):
                 self.assertEqual([c.kind for c in C.personal(text)], ["messenger"], text)
 

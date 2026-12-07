@@ -42,9 +42,9 @@ MESSENGER = re.compile(r"(?im)(?<!\w)" + MESSENGER_NAMES
                        + r"(?:[ \t]*(?:[:\u2013\u2014-]|\bis\b)[ \t]*(?:"
                        + r"(?:https?://|www\.)[^\s<>{}\[\]\"']+|"
                        + r"(?:t\.me|tg\.me|wa\.me|vk\.com|ok\.ru|telegram\.me|max\.ru)/[^\s<>{}\[\]\"']+|"
-                       # a word right after a hyphen joined to the name («ТГ-канал», «WhatsApp-рассылки») is a
-                       # compound word, work experience; joined, only an @, a handle with a digit or _ is a contact
-                       + r"(?:@|(?<!\S-)|(?=[A-Za-z0-9_.]*[_0-9]))[A-Za-zА-Яа-яЁё0-9_][A-Za-zА-Яа-яЁё0-9_.-]{2,31}|"
+                       # a Russian word right after a hyphen joined to the name («ТГ-канал», «WhatsApp-рассылки») is
+                       # a compound word, work experience; a handle is Latin, so «Telegram-samplehandle» stays a contact
+                       + r"(?:@|(?<!\S-)|(?=[A-Za-z0-9_]))[A-Za-zА-Яа-яЁё0-9_][A-Za-zА-Яа-яЁё0-9_.-]{2,31}|"
                        + r"\+?\d[\d" + SPACES + r"()." + DASHES + r"]{7,}\d)|"
                        + r"[ \t]+@?(?=[A-Za-z0-9_.]*[_0-9])[A-Za-z][A-Za-z0-9_.]{3,31}(?![\w@]))")
 ADDRESS = re.compile(r"(?im)^[ \t]*(?:(?:почтовый[ \t]+)?адрес(?:[ \t]+\w+){0,2}|место[ \t]+(?:проживания|жительства)|"

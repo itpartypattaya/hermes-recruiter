@@ -555,7 +555,7 @@ class State:
         if referee is not None:
             query, args = query + " AND referee = ?", args + [referee]
         deleted = self._db.execute(query, args).rowcount
-        return deleted, (self.wipe_journal() if deleted else True)
+        return deleted, self.wipe_journal()       # also when nothing matched: a repeat finishes an earlier wipe
 
     def wipe_journal(self, wait: bool = True) -> bool:
         """Move the WAL into the database and empty it, so a deleted row (zeroed there by secure_delete) leaves no

@@ -325,7 +325,12 @@ class ReferencesReview(RefBase):
         self.assertEqual(out["deleted"], 1)
         self.assertEqual(run(self.r.show(resume_id=R1))["references"], [])
         self.assertIn("warning", out)                            # the human learns the text is not wiped yet
+        again = run(self.r.delete(resume_id=R1))                 # asked again while the reader still holds it
+        self.assertEqual(again["deleted"], 0)
+        self.assertIn("warning", again)                          # nothing to delete, but the copy is still there
         reader.execute("COMMIT")
+        self.assertNotIn("warning", run(self.r.delete(resume_id=R1)))  # the reader let go: the retry wipes it
+        self.assertEqual(self.files_hold(b"NOTE-7731-B"), [])
         State(self.state.path).close()                           # the next start of any process wipes it
         self.assertEqual(self.files_hold(b"NOTE-7731-B"), [])
 

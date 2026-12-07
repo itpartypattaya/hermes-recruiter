@@ -13,6 +13,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from recruiter import doctor
@@ -126,6 +127,18 @@ class Doctor(Tmp):
         self.assertIn("state.sqlite-wal доступен не только вам (права 644)", out)
         self.assertIn("state.sqlite-shm доступен не только вам (права 640)", out)
         self.assertNotIn("файл state.sqlite доступен", out)
+
+    @unittest.skipUnless(os.name == "posix", "file modes are POSIX")
+    def test_a_journal_file_gone_between_two_looks_is_skipped_not_a_crash(self):
+        # the last connection of another process closes: SQLite removes -wal right after doctor saw it
+        self.tokens()
+        (self.dir / "hh_tokens.json").chmod(0o600)
+        real_exists = Path.exists
+        with unittest.mock.patch.object(Path, "exists", lambda path: path.name == "state.sqlite-wal"
+                                        or real_exists(path)):
+            ok, out, _ = self.run_doctor(self.cfg(), (200, fixture("me_employer.json")))
+        self.assertTrue(ok, out)
+        self.assertNotIn("state.sqlite-wal", out)
 
     def test_ready_machine_is_ok_and_names_the_employer(self):
         self.tokens()
