@@ -1,6 +1,6 @@
 # hermes-recruiter
 
-[Читать по-русски](README.ru.md) · [Quick start](#quick-start) · [Tool reference](#what-it-does) · [Setup guides](#setup-guides)
+[Читать по-русски](https://github.com/itpartypattaya/hermes-recruiter/blob/main/README.ru.md) · [Quick start](#quick-start) · [Tool reference](#what-it-does) · [Setup guides](#setup-guides)
 
 A recruiter's toolkit for AI agents, built around hh.ru, the largest job board in Russia. Your agent reads
 vacancies, responses and resumes, scores candidates against the criteria you set, builds a shortlist and a
@@ -19,10 +19,10 @@ and want an agent to do the reading and the paperwork, not the deciding.
 > 83–100% of the applicants the recruiter invited and filtered out 0–14% of those they rejected. Review the
 > evidence yourself before deciding who moves forward. See the [benchmark](#check-the-screening-against-your-own-decisions).
 
-![A one-minute demo: the responses to a vacancy, scoring with quotes, the shortlist, a draft reply and the approval](docs/demo/demo.gif)
+![A one-minute demo: the responses to a vacancy, scoring with quotes, the shortlist, a draft reply and the approval](https://raw.githubusercontent.com/itpartypattaya/hermes-recruiter/main/docs/demo/demo.gif)
 
 One minute on invented data: the real server, the fake hh.ru of the tests, canned model answers. The MP4 and how
-it is built — [docs/demo](docs/demo/README.md).
+it is built — [docs/demo](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/demo/README.md).
 
 <!-- mcp-name: io.github.itpartypattaya/hermes-recruiter -->
 
@@ -68,7 +68,7 @@ For Claude Desktop and other stdio clients that use an `mcpServers` JSON block:
 
 If a desktop client cannot find `uvx`, use its absolute path as `command`.
 
-1. Use the [hh.ru setup guide](docs/setup/hh.md) to register a redirect URL you control. Put `HH_CLIENT_ID`,
+1. Use the [hh.ru setup guide](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/hh.md) to register a redirect URL you control. Put `HH_CLIENT_ID`,
    `HH_CLIENT_SECRET` and `HH_USER_AGENT` in `~/.recruiter/.env`. Set `HH_REDIRECT_URI` to the URL
    registered for your app. Enter the secrets directly in the file.
 2. Print the sign-in URL, open it as an employer, and exchange the code returned by hh.ru. Replace `YOUR_CODE`
@@ -87,7 +87,7 @@ If a desktop client cannot find `uvx`, use its absolute path as `command`.
 
 For frequent CLI use, install from GitHub with
 `uv tool install git+https://github.com/itpartypattaya/hermes-recruiter@main`. The CLI also includes
-`hermes-recruiter watch` for scheduled token health checks. See the [watch setup](docs/setup/hh.md).
+`hermes-recruiter watch` for scheduled token health checks. See the [watch setup](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/hh.md).
 
 ### Hermes Agent plugin
 
@@ -95,7 +95,7 @@ For frequent CLI use, install from GitHub with
 hermes plugins install itpartypattaya/hermes-recruiter --enable
 ```
 
-Accept the dependency installation. Follow the [Hermes guide](docs/setup/hermes.md) to register the callback
+Accept the dependency installation. Follow the [Hermes guide](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/hermes.md) to register the callback
 `http://127.0.0.1:18765/callback` with hh.ru and configure the Hermes profile. Then run
 `hermes auth add hermes-recruiter:hh` and ask the agent to run `recruiter_doctor`. See [In Hermes](#in-hermes)
 for the callback and token-refresh caveats.
@@ -110,7 +110,7 @@ The same Python core runs in two shells. Pick the one that matches where you alr
 - **An MCP server** for Claude Code, Claude Desktop, Codex, Kimi Code, Codewhale and other MCP clients over stdio.
   The client's model does the reasoning; the server checks its work, keeps the drafts and talks to hh.
 
-![Architecture: where you work, the two shells, the core and the network](docs/diagrams/architecture.svg)
+![Architecture: where you work, the two shells, the core and the network](https://raw.githubusercontent.com/itpartypattaya/hermes-recruiter/main/docs/diagrams/architecture.svg)
 
 | | Hermes plugin | MCP server |
 |---|---|---|
@@ -118,7 +118,7 @@ The same Python core runs in two shells. Pick the one that matches where you alr
 | Who approves a write | Hermes's approval of this one call | a form in a client you enabled, or your own Telegram bot |
 | Who runs the model | Hermes, through the plugin's auxiliary task `recruiter_assess` | your MCP client |
 | Data folder | `plugin-data/hermes-recruiter` in Hermes's home | `~/.recruiter` (`RECRUITER_HOME`) |
-| Setup guide (Russian) | [docs/setup/hermes.md](docs/setup/hermes.md) | [docs/setup/hh.md](docs/setup/hh.md) |
+| Setup guide (Russian) | [docs/setup/hermes.md](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/hermes.md) | [docs/setup/hh.md](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/hh.md) |
 
 ## A draft and its confirmation are separate steps
 
@@ -132,14 +132,14 @@ it does not know, one of another kind, one older than 10 minutes, one made in an
 account, one already used or being confirmed right now, or one whose values differ from the draft. A message carries
 an idempotency key derived from its draft, so a retry after a network failure does not send it twice.
 
-![A message to a candidate: the draft, the checks, the person's answer, the send](docs/diagrams/confirm-flow.svg)
+![A message to a candidate: the draft, the checks, the person's answer, the send](https://raw.githubusercontent.com/itpartypattaya/hermes-recruiter/main/docs/diagrams/confirm-flow.svg)
 
 **In the MCP server** the question goes out as MCP elicitation: a form with a box to tick, shown by the client to
 you and not to the model. Clients behave differently with such forms in auto-approve modes, so writing stays off
 until you enable a client you have checked: put its name into `RECRUITER_MCP_CONFIRM_CLIENTS` in
 `~/.recruiter/.env` (comma-separated; `name@2.` pins a version prefix). Any other client can confirm through
 **your own Telegram bot** (`RECRUITER_TELEGRAM_BOT_TOKEN`, `RECRUITER_TELEGRAM_CHAT_ID`, see
-[docs/setup/telegram-confirm.md](docs/setup/telegram-confirm.md)): the server sends the preview to your private
+[docs/setup/telegram-confirm.md](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/telegram-confirm.md)): the server sends the preview to your private
 chat with ✅/❌ and acts only on a press it reads from Telegram itself. The order is fixed — the form of an enabled
 client, else the bot, else read-only — and a "no", a cancel or a timeout ends the attempt without asking again in
 the other channel.
@@ -197,18 +197,18 @@ response twice covers one data folder and 180 days.
 | `recruiter_market` | the market for a role: similar vacancies on hh.ru and «Работа России» (with your Apify token also Avito Rabota, rabota.ru, LinkedIn, Indeed), pay ranges computed by the program, who hires most |
 | `recruiter_verify_companies` | the employers of a resume in the Russian company register (DaData, your key): a reference, not a verdict |
 | `recruiter_reference_consent`, `recruiter_reference_request`, `recruiter_reference_note`, `recruiter_references`, `recruiter_reference_delete` | references from people the candidate agreed to have asked: the consent recorded first, the letter sent by you |
-| `sj_vacancies`, `sj_responses`, `sj_resume` | SuperJob, **experimental and read-only**: built from SuperJob's API docs, not checked on a live account ([docs/setup/superjob.md](docs/setup/superjob.md)). **SuperJob's employer API is paid** (SuperJob's own docs; the price is in its price list, ask SuperJob): without paid access these tools cannot read your vacancies and responses |
+| `sj_vacancies`, `sj_responses`, `sj_resume` | SuperJob, **experimental and read-only**: built from SuperJob's API docs, not checked on a live account ([docs/setup/superjob.md](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/superjob.md)). **SuperJob's employer API is paid** (SuperJob's own docs; the price is in its price list, ask SuperJob): without paid access these tools cannot read your vacancies and responses |
 
 The table lists the MCP tools. The Hermes plugin has the same hh, market, company-check and reference tools and
 `recruiter_cv_clean`; there the assessment runs on Hermes's model under other names — `recruiter_card_draft`, `recruiter_fit`, `recruiter_compare`,
 `recruiter_summary`, `recruiter_score_responses` (a few responses per call), and `recruiter_client_cv` for client
-versions. SuperJob is MCP-only. The full list is in [plugin.yaml](plugin.yaml).
+versions. SuperJob is MCP-only. The full list is in [plugin.yaml](https://github.com/itpartypattaya/hermes-recruiter/blob/main/plugin.yaml).
 
 **Other boards (optional).** `recruiter_market` can add Avito Rabota, rabota.ru, LinkedIn and Indeed with your
 `APIFY_TOKEN`. It sets a dollar cap per run based on its estimate and `RECRUITER_APIFY_MAX_USD` (default ceiling
 $0.25). [Apify Free](https://apify.com/pricing) includes $5 monthly credit with no card and pauses access when the credit runs out. Based on the documented
 prices and a batch of 50 Avito listings, that is roughly 14,000 Avito listings per month, or 1,600 on rabota.ru.
-The updated Avito collector returned 20 vacancies in a live search. See [Apify setup, costs and test results](docs/setup/apify.md).
+The updated Avito collector returned 20 vacancies in a live search. See [Apify setup, costs and test results](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/apify.md).
 
 The repository also ships agent skills for MCP clients (setup, client CV, market, vacancy, company check and a
 TenHunter assistant that makes no network calls): `hermes-recruiter skills install` copies them into
@@ -229,7 +229,7 @@ silence is not a zero. An answer that breaks the format is refused with the reas
 fixes it and submits again; in Hermes the plugin asks once more, and after a second failure that response is marked
 as not scored.
 
-![Assessing a candidate: the card, the model's judgement, the checks and the score](docs/diagrams/assessment.svg)
+![Assessing a candidate: the card, the model's judgement, the checks and the score](https://raw.githubusercontent.com/itpartypattaya/hermes-recruiter/main/docs/diagrams/assessment.svg)
 
 Two resumes side by side get no winner and no score: the comparison only lays out the evidence. In a candidate
 summary, a company, a period or a number that the resume does not contain is dropped.
@@ -241,7 +241,7 @@ summary, a company, a period or a number that the resume does not contain is dro
   it. Whether hh accepts a `127.0.0.1` address in an app's settings has not been checked yet.
 - **The Hermes version.** hh refuses to refresh a token before it expires, and Hermes up to 0.23.6 refreshes two
   minutes early and then drops the sign-in. The plugin asks Hermes to refresh at expiry (`refresh_margin_seconds: 0`
-  in [plugin.yaml](plugin.yaml)), which Hermes honours only after
+  in [plugin.yaml](https://github.com/itpartypattaya/hermes-recruiter/blob/main/plugin.yaml)), which Hermes honours only after
   [NousResearch/hermes-agent#164074](https://github.com/NousResearch/hermes-agent/pull/164074), not merged yet.
   Until then the sign-in is lost if the agent calls hh in the last two minutes of the token's two-week life: sign in
   again. `recruiter_doctor` warns about it.
@@ -252,8 +252,11 @@ summary, a company, a period or a number that the resume does not contain is dro
   Scheduled jobs, kanban workers and `hermes -z` get none of the tools that read candidates or write (only the static
   setup guide).
 - **Files sent to the chat.** The resume-file tools read the documents Hermes's gateway saved for this profile —
-  from any chat of the profile, not only the current one — so anyone allowed to use the tools can process a file
-  someone sent in another chat of the same profile if they know its path.
+  by default from any chat of the profile, not only the current one — so anyone allowed to use the tools can
+  process a file someone sent in another chat of the same profile if they know its path. To keep resumes to one
+  chat, set `attachments_chat: "<platform>:<chat id>"` in the plugin's settings, and `attachments_thread` for one
+  forum topic of it:
+  elsewhere, local sessions included, the tools then read only the plugin's inbox and `RECRUITER_CV_DIRS`.
 - **The model.** The assessment and client versions use the plugin's auxiliary task `recruiter_assess`: the
   profile's main model until you pick another one in `hermes model`.
 - **Long previews** (batches, a vacancy draft) are posted as a message of their own, which needs a chat of the
@@ -272,7 +275,7 @@ documents sent to the Hermes chat, and from the folders you list in `RECRUITER_C
 you to list what to hide. The finished PDF or DOCX is released only after the text that can be extracted from it —
 pages, footer, properties — passed the contact scan and the fact checks; pictures in it are not read. Your brand:
 `brand/brand.json` in the data folder (name, footer, colours, logo, the contacts printed in the header), see
-[docs/brand-demo](docs/brand-demo); house rules for the wording: `house-rules.md` next to it. This hides data; it
+[docs/brand-demo](https://github.com/itpartypattaya/hermes-recruiter/tree/main/docs/brand-demo); house rules for the wording: `house-rules.md` next to it. This hides data; it
 is not anonymisation under Russian law 152-FZ.
 
 ## Publishing a vacancy
@@ -355,7 +358,7 @@ lazy: old rows and files go the next time the plugin works with that table or fo
 | The Telegram bot lock | `~/.recruiter/locks` (MCP) | an empty file per bot, left in place |
 
 Outside its folder the plugin reads only what you point it to: documents Hermes's gateway saved for the profile
-(`HERMES_HOME/cache/documents`, from any chat of the profile) and the folders in `RECRUITER_CV_DIRS`. It runs no shell
+(`HERMES_HOME/cache/documents`, from any chat of the profile or only the one in `attachments_chat`) and the folders in `RECRUITER_CV_DIRS`. It runs no shell
 commands and no background processes; the MCP server is a process your client starts and stops.
 
 ## Privacy and the hh.ru terms
@@ -379,14 +382,14 @@ from [Quick start](#quick-start) or the `hermes-recruiter` command after install
 
 | Need | Guide |
 |---|---|
-| Connect the MCP server to an hh.ru employer account | [hh.ru](docs/setup/hh.md) |
-| Configure the plugin, sign-in and access in Hermes | [Hermes Agent](docs/setup/hermes.md) |
-| Confirm MCP writes in a private Telegram chat | [Telegram confirmation](docs/setup/telegram-confirm.md) |
-| Add public vacancy sources and control their costs | [Apify](docs/setup/apify.md) |
-| Read SuperJob vacancies and applications over MCP | [SuperJob](docs/setup/superjob.md) |
-| Customize the PDF/DOCX brand | [Brand example](docs/brand-demo/README.md) |
+| Connect the MCP server to an hh.ru employer account | [hh.ru](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/hh.md) |
+| Configure the plugin, sign-in and access in Hermes | [Hermes Agent](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/hermes.md) |
+| Confirm MCP writes in a private Telegram chat | [Telegram confirmation](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/telegram-confirm.md) |
+| Add public vacancy sources and control their costs | [Apify](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/apify.md) |
+| Read SuperJob vacancies and applications over MCP | [SuperJob](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/superjob.md) |
+| Customize the PDF/DOCX brand | [Brand example](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/brand-demo/README.md) |
 
-See the [changelog](CHANGELOG.md), [roadmap](ROADMAP.md) and [GitHub issues](https://github.com/itpartypattaya/hermes-recruiter/issues).
+See the [changelog](https://github.com/itpartypattaya/hermes-recruiter/blob/main/CHANGELOG.md), [roadmap](https://github.com/itpartypattaya/hermes-recruiter/blob/main/ROADMAP.md) and [GitHub issues](https://github.com/itpartypattaya/hermes-recruiter/issues).
 When reporting a problem, include the shell, client version and the error with secrets and candidate data removed.
 
 ### Optional settings
@@ -414,14 +417,14 @@ profile’s `.env`. For MCP, values passed in the client’s `env` block overrid
 
 ## Licenses and credits
 
-The code is MIT-licensed ([LICENSE](LICENSE)). Parts of the core — the contact scan, the quote grounding, the
+The code is MIT-licensed ([LICENSE](https://github.com/itpartypattaya/hermes-recruiter/blob/main/LICENSE)). Parts of the core — the contact scan, the quote grounding, the
 comparison schema and the resume renderer — were ported from the author's own earlier projects and are released
 here under the same license.
 
 The PDF renderer bundles **DejaVu Sans** (`recruiter/cv/fonts`): Bitstream Vera fonts with DejaVu's changes in the
 public domain, under the Bitstream Vera license, which allows using and redistributing the fonts with software
 (not selling them on their own). The full text is in
-[recruiter/cv/fonts/LICENSE](recruiter/cv/fonts/LICENSE).
+[recruiter/cv/fonts/LICENSE](https://github.com/itpartypattaya/hermes-recruiter/blob/main/recruiter/cv/fonts/LICENSE).
 
 The dependencies are installed, not bundled: aiohttp (Apache-2.0), the MCP Python SDK (MIT), pypdf (BSD-3-Clause),
 reportlab (BSD).

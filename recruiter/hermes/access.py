@@ -23,8 +23,12 @@ _NAMES = {
     "platform": "HERMES_SESSION_PLATFORM",
     "chat_type": "HERMES_SESSION_CHAT_TYPE",
     "actor_id": "HERMES_SESSION_ACTOR_ID",
+    "chat_id": "HERMES_SESSION_CHAT_ID",
+    "thread_id": "HERMES_SESSION_THREAD_ID",
     "cron": "HERMES_CRON_SESSION",
 }
+# `attachments_chat` of another shape: matches no chat, so files people sent are read nowhere.
+NO_CHAT = ("", "", "")
 # Creation labels of interactive local clients (`gui` is Desktop), as `gateway.session_policy.SURFACES`.
 LOCAL_CLIENTS = frozenset({"cli", "tui", "gui", "acp"})
 
@@ -106,6 +110,41 @@ def refusal(facts: dict | None, get_config: Callable, *, writing: bool = False) 
     if not switch(get_config, "allow_local_sessions", True):
         return "local_not_allowed"
     return None
+
+
+def attachments_chat(get_config: Callable) -> tuple[str, str, str] | None:
+    """Where files people send through the bot may be read: `attachments_chat` `"<platform>:<chat id>"` (the chat id
+    may hold colons, as a Matrix room's does) and, for one forum topic or thread, `attachments_thread` → (platform,
+    chat, thread or ""). None: neither is set, any chat of the profile. A value of another shape, or a thread without
+    a chat → NO_CHAT."""
+    chat, thread = get_config("attachments_chat", default=""), get_config("attachments_thread", default="")
+    if chat in (None, "") and thread in (None, ""):
+        return None
+    if not isinstance(chat, str) or isinstance(thread, bool) or not isinstance(thread, (str, int, type(None))):
+        return NO_CHAT
+    platform, sep, chat_id = chat.strip().partition(":")
+    thread = "" if thread is None else str(thread).strip()
+    if not (sep and platform.strip() and chat_id.strip()):
+        return NO_CHAT
+    return platform.strip().lower(), chat_id.strip(), thread
+
+
+def attachments_here(facts: dict | None, get_config: Callable) -> bool:
+    """May this turn read the documents Hermes's gateway saved? The gateway keeps one folder for every chat of the
+    profile, so the chat is checked here, by the turn's bound chat and thread. A Telegram forum's General topic is 1
+    in its links, and Hermes binds no thread there."""
+    chat = attachments_chat(get_config)
+    if chat is None:
+        return True
+    if chat == NO_CHAT or not facts:
+        return False
+    platform, chat_id, thread = chat
+    here = str(facts.get("thread_id") or "").strip()
+    if platform == "telegram" and thread == "1" and here == "":
+        here = "1"
+    return (str(facts.get("platform") or "").strip().lower() == platform
+            and str(facts.get("chat_id") or "").strip() == chat_id
+            and (not thread or here == thread))
 
 
 def explain(reason: str) -> str:

@@ -74,10 +74,21 @@ jobs:
       - name: No data of the pilot install in the tree
         # The list itself is private: one string per line in the PILOT_DENYLIST secret, matched as
         # whole words, case-insensitive. Only file names are printed, never the matching lines.
+        # A pull request from a fork or from Dependabot gets no secrets: there the check is skipped with a warning,
+        # the maintainer reads the diff (AGENTS.md), and the check runs on the push to main. Anywhere else a missing
+        # secret fails the job.
         env:
           DENYLIST: ${{ secrets.PILOT_DENYLIST }}
+          EVENT: ${{ github.event_name }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
         run: |
           if [ -z "$DENYLIST" ]; then
+            if [ "$EVENT" = "pull_request" ] && { [ "$HEAD_REPO" != "$REPO" ] || [ "$ACTOR" = "dependabot[bot]" ]; }; then
+              echo "::warning::A pull request from a fork or Dependabot gets no secrets, so the PILOT_DENYLIST check did not run here; it runs on the push to main after the merge."
+              exit 0
+            fi
             echo "::error::The PILOT_DENYLIST secret is not set, so this check cannot run."
             exit 1
           fi

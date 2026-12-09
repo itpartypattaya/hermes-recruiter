@@ -1,0 +1,119 @@
+name: publish
+
+# A version tag (vX.Y.Z, or a pre-release such as v0.2.0a1) on a commit of main builds the wheel and the sdist and
+# publishes them to PyPI through Trusted Publishing: no token is stored anywhere. PyPI knows this repository, this
+# file and the `pypi` environment as the project's publisher (pypi.org → the project → Publishing).
+# The tests and the build run in separate jobs, so the tests' dependencies never share a runner with the files that
+# get published; every action is pinned to a commit.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - name: The tag is a version on main, and every manifest names it
+        run: |
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v([0-9]+\.[0-9]+\.[0-9]+((a|b|rc)[0-9]+)?)$ ]] || { echo "::error::$tag is not vX.Y.Z[a|b|rcN]"; exit 1; }
+          version="${BASH_REMATCH[1]}"
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/main || { echo "::error::$tag is not on main"; exit 1; }
+          python3 - "$version" <<'EOF'
+          import json, re, sys
+          v = sys.argv[1]
+          found = {
+              "pyproject.toml": re.findall(r'^version = "([^"]+)"$', open("pyproject.toml", encoding="utf-8").read(), re.M),
+              "plugin.yaml": re.findall(r"^version: (\S+)$", open("plugin.yaml", encoding="utf-8").read(), re.M),
+              "recruiter/__init__.py": re.findall(r'^__version__ = "([^"]+)"$',
+                                                  open("recruiter/__init__.py", encoding="utf-8").read(), re.M),
+          }
+          server = json.load(open("server.json", encoding="utf-8"))
+          found["server.json"] = [server["version"]] + [p["version"] for p in server.get("packages", [])]
+          bad = {name: got for name, got in found.items() if not got or any(x != v for x in got)}
+          if bad:
+              sys.exit(f"::error::not {v}: {bad}")
+          EOF
+      - name: No real phones, e-mails or live ids
+        run: python3 .github/scripts/pii_scan.py
+      - name: No data of the pilot install in the tree
+        env:
+          DENYLIST: ${{ secrets.PILOT_DENYLIST }}
+        run: |
+          [ -n "$DENYLIST" ] || { echo "::error::The PILOT_DENYLIST secret is not set."; exit 1; }
+          list="$RUNNER_TEMP/denylist"
+          printf '%s\n' "$DENYLIST" | sed -e 's/\r$//' -e '/^[[:space:]]*$/d' > "$list"
+          if git grep -l -I -i -w -F -f "$list" -- .; then
+            echo "::error::The files above contain strings from PILOT_DENYLIST."
+            exit 1
+          fi
+
+  tests:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: "0.13.8"
+      - name: Tests
+        run: uv run python -m unittest discover -s tests -t .
+        env:
+          PYTHONIOENCODING: utf-8
+
+  build:
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: "0.13.8"
+      - name: Build
+        run: uv build --out-dir dist
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist
+          path: dist/
+
+  smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist
+          path: dist/
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          version: "0.13.8"
+      - name: The built wheel installs and runs; its metadata passes PyPI's check
+        shell: bash
+        env:
+          PYTHONIOENCODING: utf-8
+        run: |
+          wheel=$(ls dist/*.whl)
+          uvx --from "$wheel" hermes-recruiter version | grep -qF "${GITHUB_REF_NAME#v}"
+          uvx --from "$wheel" hermes-recruiter setup-guide | grep -q "dev.hh.ru"
+          uvx --from "$wheel" hermes-recruiter skills install --dest "$RUNNER_TEMP/skills"
+          test -f "$RUNNER_TEMP/skills/recruiter-setup/SKILL.md"
+          uvx twine@6 check --strict dist/*
+
+  pypi:
+    needs: smoke
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1

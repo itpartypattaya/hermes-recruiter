@@ -47,7 +47,8 @@ packages = ["recruiter"]
 "skills" = "recruiter/_data/skills"
 
 [tool.hatch.build.targets.sdist]
-include = ["recruiter", "docs", "skills", "tests", "README.md", "README.ru.md", "CHANGELOG.md", "LICENSE"]
+include = ["recruiter", "docs", "skills", "tests", "README.md", "README.ru.md", "CHANGELOG.md", "LICENSE", "__init__.py",
+           "plugin.yaml", "server.json"]
 
 [tool.ruff]
 line-length = 120

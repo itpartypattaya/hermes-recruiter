@@ -544,7 +544,21 @@ class Shell:
                 raise
             client = None
         home = Path(self.data_dir())
-        dirs = resume_dirs(home, self.secret("RECRUITER_CV_DIRS") or "", attachment_dirs())
+        sent = attachment_dirs()
+        if not access.attachments_here(self.facts(), self.get_config):
+            # Even when RECRUITER_CV_DIRS covers it. Same-file, not same-spelling: on a case-insensitive disk (macOS)
+            # «Cache/Documents» is this folder too, and resolve() keeps the spelling it was given.
+            real = Path(str(args.get("path") or "")).expanduser().resolve() if args.get("path") else None
+            folders = [d for d in sent if d.exists()]
+            if real and any(os.path.samefile(p, d) for p in (real, *real.parents) if p.exists() for d in folders):
+                broken = access.attachments_chat(self.get_config) == access.NO_CHAT
+                raise Refused("files people send through the bot are read only in the chat set in the plugin's "
+                              "attachments_chat / attachments_thread settings; "
+                              + ("those settings are not of the right shape, so no chat reads them — run "
+                                 "recruiter_doctor" if broken else "this is another chat. Ask for the file there")
+                              + ", or put it in the plugin's inbox folder. Nothing was read")
+            sent = ()
+        dirs = resume_dirs(home, self.secret("RECRUITER_CV_DIRS") or "", sent)
         v = ClientVersions(client, state, home, clock=self.clock, dirs=dirs)
         source = {f: str(args[f]) for f in ("resume_id", "path") if args.get(f) not in (None, "")}
         fmt = str(args.get("format") or "pdf")
@@ -697,6 +711,16 @@ class Shell:
             add(warn, f"Apify: {exc}")
 
         add(ok, "эта сессия может пользоваться тулами рекрутера")   # the gate let this doctor run
+        chat = access.attachments_chat(self.get_config)
+        if chat is None:
+            add(ok, "файлы резюме, присланные боту, тулы читают из любого чата профиля; оставить один чат или ветку — "
+                    "настройки attachments_chat и attachments_thread")
+        elif chat == access.NO_CHAT:
+            add(warn, "attachments_chat не в виде \"<платформа>:<id чата>\" (или attachments_thread задана без чата) — "
+                      "присланные боту файлы резюме не читаются ни в одном чате")
+        else:
+            where = f"{chat[0]}:{chat[1]}" + (f", ветка {chat[2]}" if chat[2] else ", все ветки")
+            add(ok, f"файлы резюме, присланные боту, читаются только в чате {where} (attachments_chat)")
         if self.refused_here(writing=True):
             add(warn, "в этом чате — только чтение: сообщения кандидатам и смены стадий готовятся и одобряются в "
                       "личном чате с ботом или в Hermes на компьютере")

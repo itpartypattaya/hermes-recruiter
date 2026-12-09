@@ -337,7 +337,7 @@ class ReviewThreeTest(unittest.TestCase):
 
     def test_knockout_quote_spanning_two_elements_does_not_count_as_one_place(self):
         stored, prepared = self.prepare(LOCATION_CARD)
-        e1, e2 = self.resume.elements[0], self.resume.elements[1]
+        e2 = self.resume.elements[1]
         # A single quote starting in e1 (with location evidence) and crossing the \n\n boundary into e2
         loc_idx = self.resume.text.index("Город: Новосибирск")
         cross = self.resume.text[loc_idx:e2.start + 35]

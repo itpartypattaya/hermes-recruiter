@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Hermes
+
+- New settings `attachments_chat` and `attachments_thread`: the resume-file tools read the documents people send
+  through the bot only in that chat (`"<platform>:<chat id>"`; a Matrix room id keeps its colon) and, if set, that
+  forum topic (a Telegram forum's General is `"1"`, as in its links). Elsewhere, local sessions included, such a file
+  is refused with the settings' names — even under `RECRUITER_CV_DIRS`, and on a case-insensitive disk whatever the
+  spelling of the path — and only the plugin's inbox and `RECRUITER_CV_DIRS` are read. A value of another shape, or a
+  topic without a chat, lets no chat read them, and both the refusal and `recruiter_doctor` say so. Empty (the
+  default) keeps the old behaviour: any chat of the profile.
+
+### Packaging and CI
+
+- A version tag on `main` publishes to PyPI through Trusted Publishing (`.github/workflows/publish.yml`): the tag and
+  every manifest must name the same version; the privacy scans, the tests, the build and a check of the built wheel
+  run in separate jobs before the upload; every action is pinned to a commit.
+- The sdist carries the plugin's root files (`__init__.py`, `plugin.yaml`, `server.json`), so its tests pass.
+- README links are absolute, so they work on the PyPI page.
+- A pull request from a fork or Dependabot no longer fails for want of the `PILOT_DENYLIST` secret: the check warns
+  and runs on the push to `main`. `uv.lock` is no longer left untracked: it is ignored.
+
 ## 0.1.2 — 2026-12-08
 
 Fixes from a review of 0.1.1 and a Codex CLI review of those fixes. Not on PyPI: install the wheel from the GitHub

@@ -139,3 +139,11 @@ config_schema:
     type: bool
     default: true
     description: "Allow the tools in Hermes CLI, TUI, Desktop and editor (ACP) sessions on this machine. Scheduled jobs, kanban workers and `hermes -z` never use them."
+  attachments_chat:
+    type: string
+    default: ""
+    description: "Read resume files people send through the bot only in this chat, as \"<platform>:<chat id>\", e.g. \"telegram:-1001234567890\" (a Matrix room id with its colon is fine). Empty: in any chat of this profile. Elsewhere, local sessions included, only the plugin's inbox and RECRUITER_CV_DIRS are read."
+  attachments_thread:
+    type: string
+    default: ""
+    description: "With attachments_chat: only this forum topic or thread of that chat, e.g. \"42\" (a Telegram forum's General is \"1\", as in its links). Empty: all topics of that chat."
