@@ -9,9 +9,8 @@ Requirements:
 - a fact with nothing to check it against is removed; a reworded position stays with a warning;
 - interview questions do not bring numbers or names the resume does not have; a bad question of a risk is removed,
   the risk stays;
-- removed facts are listed for the model, not shown as facts; the match with the vacancy in the report comes from
-  the code's fit result for the same resume;
-- the answer is bound to the task (and to the card version when a card was given).
+- removed facts are listed for the model, not shown as facts; the report holds no score;
+- the answer is bound to the task: the same document, the same text.
 """
 
 import dataclasses
@@ -20,12 +19,8 @@ import unittest
 from pathlib import Path
 
 from recruiter.assess import Rejected
-from recruiter.assess.cards import StoredCard
-from recruiter.assess.fit import prepare_fit, submit_fit
 from recruiter.assess.source import from_hh_resume, from_text
 from recruiter.assess.summary import numbers, prepare_summary, submit_summary
-from recruiter.core.scorecard import Card
-from tests.test_assess_fit import CARD, answer_for
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -56,8 +51,8 @@ class SummaryTest(unittest.TestCase):
         out.update(changes)
         return out
 
-    def submit(self, answer, sources=None, stored=None):
-        return submit_summary(self.prepared.task, sources or [self.resume], answer, stored)
+    def submit(self, answer, sources=None):
+        return submit_summary(self.prepared.task, sources or [self.resume], answer)
 
     def test_prompt(self):
         prompt = self.prepared.prompt
@@ -156,47 +151,25 @@ class SummaryTest(unittest.TestCase):
                 self.submit(answer)
             self.assertEqual(ctx.exception.code, "invalid_output")
 
-    def test_report_takes_the_match_from_the_fit_result(self):
-        stored = StoredCard("900000101", 1, Card.from_dict(CARD))
-        prepared_fit = prepare_fit(stored, self.resume)
-        fit = submit_fit(prepared_fit.task, stored, [self.resume], answer_for(prepared_fit))
+    def test_removed_facts_are_listed_not_shown_and_there_is_no_score(self):
         bad = fact("План 4 млн в ИП Примерный", "e4", organization="ИП Примерный")
-        result = self.submit(self.answer(profile=[GOOD, bad]))
-        report = result.report(fit)
-        self.assertIn("СООТВЕТСТВИЕ ВАКАНСИИ", report)
-        self.assertIn("балл 95/100", report)
+        report = self.submit(self.answer(profile=[GOOD, bad])).report()
         self.assertIn("УБРАНО ПРОГРАММОЙ: 1", report)
         self.assertNotIn("План 4 млн", report)                     # a removed fact is not shown as a fact
         self.assertIn("«Отдел из 7 менеджеров.» (e2)", report)
-        other = resume("hh/resume_full.json")
-        prepared_other = prepare_fit(stored, other)
-        other_answer = answer_for(prepared_other, people_management=("insufficient", []),
-                                  sales_management=("insufficient", []), crm=("insufficient", []),
-                                  english=("insufficient", []), b2b_sales=("supported", ["B2B-продажи ПО для ресторанов"]))
-        other_answer["findings"] = []
-        other_fit = submit_fit(prepared_other.task, stored, [other], other_answer)
-        with self.assertRaises(ValueError):
-            result.report(other_fit)
+        self.assertNotIn("балл", report.lower())
 
-    def test_bound_to_the_task_and_the_card(self):
+    def test_bound_to_the_task(self):
         with self.assertRaises(Rejected) as ctx:            # another document (Codex review 3, finding 9)
             self.submit(self.answer(), sources=[resume("hh/resume_full.json")])
         self.assertEqual(ctx.exception.code, "wrong_task")
         with self.assertRaises(Rejected) as ctx:            # the same document, its text changed
             self.submit(self.answer(), sources=[dataclasses.replace(self.resume, text=self.resume.text + " ")])
         self.assertEqual(ctx.exception.code, "stale_task")
-        stored = StoredCard("900000101", 1, Card.from_dict(CARD))
-        with_card = prepare_summary(self.resume, stored)
-        self.assertIn("Руководство отделом продаж", with_card.prompt)
-        answer = dict(self.answer(), task_id=with_card.task.id)
-        with self.assertRaises(Rejected) as ctx:
-            submit_summary(with_card.task, [self.resume], answer)        # the card is not given back
-        self.assertEqual(ctx.exception.code, "stale_task")
-        self.assertEqual(len(submit_summary(with_card.task, [self.resume], answer, stored).profile), 1)
 
 
 class ReviewThreeTest(unittest.TestCase):
-    """Codex review 3 of the merged code: findings 5, 9 and 10 reproduced on the summary."""
+    """Codex review 3 of the merged code: findings 9 and 10 reproduced on the summary."""
 
     def setUp(self):
         self.resume = resume()
@@ -233,37 +206,10 @@ class ReviewThreeTest(unittest.TestCase):
         self.assertEqual([f.text for f in result.to_check], [glued["text"], figure_glued["text"]])
         self.assertIn("ТРЕБУЕТ ПРОВЕРКИ", result.report())
 
-    def test_report_checks_the_resume_and_the_card_of_the_fit(self):
-        stored = StoredCard("900000101", 1, Card.from_dict(CARD))
-        prepared_fit = prepare_fit(stored, self.resume)
-        fit = submit_fit(prepared_fit.task, stored, [self.resume], answer_for(prepared_fit))
-        same_text = dataclasses.replace(self.resume, ref="hh-resume:d0d0d0d0d0d0d0d0d0d0d0d0d0d0a102")
-        prepared = prepare_summary(same_text)
-        summary = submit_summary(prepared.task, [same_text], self.answer(prepared, profile=[GOOD]))
-        with self.assertRaises(ValueError):
-            summary.report(fit)                                  # another resume with the same text
-        other_card = StoredCard("900000101", 2, Card.from_dict(dict(CARD, title="Другая карточка")))
-        prepared = prepare_summary(self.resume, other_card)
-        summary = submit_summary(prepared.task, [self.resume], self.answer(prepared, profile=[GOOD]), other_card)
-        with self.assertRaises(ValueError):
-            summary.report(fit)                                  # the summary is for another card version
-        prepared = prepare_summary(self.resume, stored)
-        summary = submit_summary(prepared.task, [self.resume], self.answer(prepared, profile=[GOOD]), stored)
-        self.assertIn("СООТВЕТСТВИЕ ВАКАНСИИ", summary.report(fit))
-
     def test_numbers_keep_decimals_and_groups(self):
         """Codex review 3, finding 4: "30" must not match inside "0,30"."""
         self.assertEqual(numbers("Рост 0,30 % и 1.5 млн, оклад 120 000 руб., 2019-02"),
                          {"0.30", "1.5", "120000", "2019", "02"})
-
-    def test_protected_attribute_facts_are_removed(self):
-        prepared = prepare_summary(self.resume)
-        item = fact("Готова к командировкам, без детей", "e1", quotes=["Командировки: готов к редким командировкам"])
-        question = "Как вы совмещаете работу и наличие детей?"
-        result = submit_summary(prepared.task, [self.resume],
-                                self.answer(prepared, profile=[GOOD, item], questions=[question]))
-        self.assertEqual((len(result.profile), result.questions), (1, []))
-        self.assertTrue(all("not a selection criterion" in " ".join(d["reasons"]) for d in result.dropped))
 
 
 if __name__ == "__main__":

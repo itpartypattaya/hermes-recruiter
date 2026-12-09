@@ -68,7 +68,6 @@
   "warnings": []
 }
 <<<КОНЕЦ СВОДКИ>>>
-{{CARD_BLOCK}}
 <<<ИСТОЧНИК resume — document_id={{RESUME_DOC_ID}}, version_id={{RESUME_VERSION_ID}}>>>
 {{RESUME_TEXT}}
 <<<КОНЕЦ ИСТОЧНИКА>>>

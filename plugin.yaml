@@ -12,11 +12,9 @@ description: >
   and publishes a draft (paid) after a person approves the publication type and
   the quota left. Signs in to hh through Hermes
   (hermes auth add hermes-recruiter:hh); the plugin never holds the token.
-  Assesses candidates against a criteria card the person sets: the model of the
-  plugin's auxiliary task writes the judgement, the plugin checks every quote
-  against the resume and computes the score. Scores the responses to a vacancy
-  and keeps the scores locally for a sortable candidates × criteria matrix and
-  a shortlist. Makes client versions of a resume (hh or a PDF/DOCX/TXT file) as
+  Lays two resumes side by side and summarises a candidate, without a score:
+  the model of the plugin's auxiliary task writes them, the plugin checks every
+  quote against the resume. Makes client versions of a resume (hh or a PDF/DOCX/TXT file) as
   PDF or DOCX in the agency's brand: the model words them, the plugin checks
   every number against the resume and releases the file only without the
   candidate's contacts (and, blind, without name, age or employers).
@@ -61,15 +59,8 @@ provides_tools:
   - hh_vacancy_publish_check_confirm
   - recruiter_doctor
   - recruiter_setup_guide
-  - recruiter_card
-  - recruiter_card_save
-  - recruiter_card_draft
-  - recruiter_fit
   - recruiter_compare
   - recruiter_summary
-  - recruiter_score_responses
-  - recruiter_matrix
-  - recruiter_shortlist
   - recruiter_client_cv
   - recruiter_cv_clean
   - recruiter_market

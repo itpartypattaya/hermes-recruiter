@@ -14,9 +14,9 @@ description: Write a vacancy from the user's brief, check it, save it as a draft
    Russian: a short opening about the company and the role, then «Задачи», «Требования», «Условия» as lists. Plain
    text with an empty line between paragraphs is fine; the program turns it into hh's markup.
 3. **The check.** Call `hh_vacancy_check` with the fields (name, description, area_id, professional_role_id,
-   salary {from, to, currency, gross}, key_skills). Fix every problem it names: a limit by age, sex, family status,
-   appearance or nationality is not allowed in a vacancy (hh refuses it, Russian law 1032-1) — rewrite the sentence
-   about the work instead («опыт работы с …», not «до 35 лет»). Show the warnings to the user and let them decide.
+   salary {from, to, currency, gross}, key_skills). Fix every problem it names. The check does not look for a
+   limit by age, sex, family status, appearance or nationality, but hh refuses such a vacancy (Russian law 1032-1):
+   do not write one — describe the work instead («опыт работы с …», not «до 35 лет»). Show the warnings to the user and let them decide.
    Region (`area_id`, e.g. 1 Москва, 2 Санкт-Петербург, 4 Новосибирск) and role (`professional_role_id`) ids: use
    known hh ids or ask the user (`hh_dictionaries` returns employment/schedule/experience dictionaries, not areas or roles).
 4. **The package.** Call `hh_vacancy_publications` for the region and role. Show the publication types and the

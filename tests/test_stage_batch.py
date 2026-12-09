@@ -425,8 +425,8 @@ class StageMcp(SBase):
 
 
 class OldJournal(SBase):
-    """A journal of schema 7 — a batch of messages under way — opens under schema 8 with every pair as it was, in
-    the same order: what was sent or waits for a check is still never sent again, and the batch goes on."""
+    """A journal of schema 7 — a batch of messages under way — opens under the current schema with every pair as it
+    was, in the same order: what was sent or waits for a check is still never sent again, and the batch goes on."""
 
     def test_a_batch_of_schema_7_keeps_its_pairs_and_goes_on(self):
         path, op = self.home / "old.sqlite", str(uuid.uuid4())
@@ -445,7 +445,7 @@ class OldJournal(SBase):
         con.close()
         state = State(path)
         self.addCleanup(state.close)
-        self.assertEqual(state.version, 8)
+        self.assertEqual(state.version, 9)
         rows = state.batch_items(op)
         self.assertEqual([(r["negotiation"], r["status"], r["action"], r["checked"]) for r in rows],
                          [(NIDS[2], "sent", "", None), (NIDS[0], "unknown", "", None), (NIDS[1], "pending", "", None)])

@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+### Removed: scoring of candidates
+
+- Scoring against a criteria card is gone, with everything built on it: the criteria cards and their role templates,
+  the fit assessment, the scoring queue of a vacancy's responses, the candidates × criteria matrix, the shortlist
+  (Markdown, PDF, DOCX) and the `etalon` command with its OpenAI-compatible model client. MCP tools removed:
+  `recruiter_card`, `recruiter_card_save`, `recruiter_card_prepare`, `recruiter_fit_prepare`,
+  `recruiter_score_queue`, `recruiter_matrix`, `recruiter_shortlist`; Hermes tools removed: `recruiter_card`,
+  `recruiter_card_save`, `recruiter_card_draft`, `recruiter_fit`, `recruiter_score_responses`, `recruiter_matrix`,
+  `recruiter_shortlist`. Why: measured against a recruiter's own decisions on three real vacancies, the scores kept
+  83–100% of the invited but cut only 0–14% of the rejected, and the decisions rested largely on what a resume does
+  not show (when the person responded, the call, things that are not a criterion).
+- Stay, without a score: two resumes side by side (`recruiter_pair_prepare` / `recruiter_compare`) and a candidate
+  summary (`recruiter_summary_prepare` / `recruiter_summary`, no longer tied to a vacancy's card).
+  `recruiter_submit` now only checks an answer and writes nothing, so it is read-only.
+- The state file goes to schema 9: the tables of criteria cards and of scores are dropped (the scores named
+  candidates and their age; their 180-day cleanup lived in the removed code) and the unanswerable tasks of the
+  removed kinds are deleted. If you ran `etalon`, remove the `etalon` folder in `RECRUITER_HOME` yourself.
+- The check of protected topics (age, sex, photo, family status, citizenship, nationality, race, religion) is gone
+  too: the comparison and the summary no longer refuse an answer that writes about them, and `hh_vacancy_check` no
+  longer flags a vacancy that limits candidates by them (hh still refuses such a vacancy). The prompts still ask the
+  model to leave these topics out, and the resume still reaches the model without hh's fields for them.
+- The demo (`docs/demo`) and the assessment diagram showed the scoring and are removed.
+
 ### Hermes
 
 - New setting `allowed_chats`: group chats or forum topics where the tools also work while `dm_only` is true —

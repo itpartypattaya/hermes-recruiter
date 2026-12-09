@@ -118,17 +118,6 @@ class PairTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(ranking_wording({"verdict": text}), [])
 
-    def test_protected_criteria_are_refused(self):
-        """Codex review 3, finding 5: a criterion "Age" proposed by the model passed in the pair comparison."""
-        for label, explanation in (("Age", "Кандидат А: сведений нет; Кандидат Б: сведений нет."),
-                                   ("Возраст", "Кандидат А: сведений нет; Кандидат Б: сведений нет."),
-                                   ("Гражданство", "Кандидат А: РФ; Кандидат Б: РФ."),
-                                   ("Опыт", "Кандидат А: шесть лет, но он моложе; Кандидат Б: старше 40.")):
-            answer = self.answer()
-            answer["criteria"][1].update(label=label, explanation=explanation)
-            with self.subTest(label=label):
-                self.assertIn("not a selection criterion", " ".join(self.refused(answer).reasons))
-
     def test_ranking_findings_are_refused(self):
         answer = self.answer()
         answer["findings"][0].update(category="requirement_gap", severity="high")

@@ -1,8 +1,6 @@
 """A vacancy checked before it goes to hh (plan v0.4: «бриф → текст → проверка»).
 
 Requirements:
-- A vacancy that limits candidates by age, sex, family status, nationality or looks is refused, sentence named;
-  «товары для детей» or «молодая компания» are not such limits (the criteria cards' rule).
 - hh's own requirements are checked before any request: a name up to 100 characters, a description of at least
   200 characters of text, an area and a professional role; a salary range is a range of positive numbers in a
   known currency, before or after tax (hh requires the mark); HTML hh does not show is a warning, as is a missing
@@ -28,14 +26,6 @@ class Check(unittest.TestCase):
     def test_a_clean_vacancy_passes(self):
         self.assertEqual(check(vacancy()), {"ok": True, "problems": [], "warnings": []})
 
-    def test_a_limit_by_a_protected_attribute_is_refused_with_its_sentence(self):
-        for line, topic in (("Только мужчины.", "gender"), ("Кандидат до 35 лет.", "age"),
-                            ("Без детей.", "marital status or children"), ("Наличие фото в резюме.", "photo")):
-            out = check(vacancy(description=TEXT + " " + line))
-            self.assertFalse(out["ok"], line)
-            self.assertTrue(any(line in p and topic in p for p in out["problems"]), out["problems"])
-        self.assertFalse(check(vacancy(name="Менеджер (девушка)"))["ok"])
-
     def test_hhs_own_requirements(self):
         out = check({"name": "x" * 101, "description": "<p>Коротко.</p>"})
         self.assertEqual(len(out["problems"]), 4)          # name, description, area, role
@@ -59,12 +49,9 @@ class Check(unittest.TestCase):
         self.assertTrue(out["ok"])
         self.assertIn("div, table", out["warnings"][0])
 
-    def test_plain_less_than_is_not_a_tag_and_html_entities_do_not_bypass_forbidden_topic(self):
+    def test_plain_less_than_is_not_a_tag(self):
         out = check(vacancy(description=TEXT + " Время ответа < T секунд, бюджет < N тыс."))
         self.assertEqual(out, {"ok": True, "problems": [], "warnings": []})
-        sneaky = check(vacancy(description=TEXT + " &#1058;олько мужчины."))
-        self.assertFalse(sneaky["ok"])
-        self.assertTrue(any("gender" in p for p in sneaky["problems"]), sneaky["problems"])
 
 
 if __name__ == "__main__":

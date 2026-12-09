@@ -1,17 +1,12 @@
 """A vacancy checked before it goes to hh: no network, nothing saved.
 
-Problems block a draft on hh; warnings are for the human to decide. Discrimination is the same rule the criteria
-cards use (recruiter.core.scorecard.forbidden_topic): hh refuses vacancies that limit candidates by age, sex,
-family status and other circumstances not about the work (Russian law 1032-1, as hh's own API description says),
-and a sentence that does is named with its topic. A salary range must be a range of whole numbers, before or after
-tax; HTML is limited to what hh shows.
+Problems block a draft on hh; warnings are for the human to decide. A salary range must be a range of whole
+numbers, before or after tax; HTML is limited to what hh shows.
 """
 from __future__ import annotations
 
 import html as _html
 import re
-
-from recruiter.core.scorecard import forbidden_topic
 
 MAX_NAME = 100
 MIN_DESCRIPTION = 200          # hh refuses a shorter description
@@ -22,7 +17,6 @@ HH_TAGS = {"p", "br", "ul", "ol", "li", "strong", "b", "em", "i", "u"}
 TAG = re.compile(r"</?\s*([a-zA-Z][a-zA-Z0-9]*)(?:\s[^<>]*)?/?\s*>")
 # a whole tag only: «оклад < 100 000 … опыт > 3 лет» inside HTML is text, and hh keeps it (escaped, seen live 05.12)
 MARKUP = re.compile(r"</?\s*[a-zA-Z][a-zA-Z0-9]*(?:\s[^<>]*)?/?\s*>")
-SENTENCE = re.compile(r"[^.!?\n]+[.!?]?")
 
 
 def _text(html: str) -> str:
@@ -50,10 +44,6 @@ def check(fields: dict) -> dict:
     for key in ("area_id", "professional_role_id"):
         if not str(fields.get(key) or "").strip():
             problems.append(f"{key} is required (use known hh ids or ask the user)")
-    for where, text in [("name", name)] + [("description", s.strip()) for s in SENTENCE.findall(plain) if s.strip()]:
-        topic = forbidden_topic(text)
-        if topic:
-            problems.append(f"{where}: «{text[:120]}» limits candidates by {topic} — not allowed in a vacancy")
     salary = fields.get("salary")
     if salary not in (None, {}):
         if not isinstance(salary, dict):

@@ -24,14 +24,13 @@ SETTINGS = {"HH_CLIENT_ID": "cid", "HH_CLIENT_SECRET": "csecret", "HH_USER_AGENT
 READS = {"hh_vacancies", "hh_response_collections", "hh_responses", "hh_response", "hh_resume",
          "hh_dictionaries", "hh_message_draft", "hh_stage_draft", "hh_message_batch_draft", "recruiter_doctor",
          "recruiter_setup_guide",
-         "recruiter_card", "recruiter_card_prepare", "recruiter_fit_prepare", "recruiter_pair_prepare",
-         "recruiter_summary_prepare", "recruiter_score_queue", "recruiter_matrix", "recruiter_shortlist",
+         "recruiter_pair_prepare", "recruiter_summary_prepare", "recruiter_submit",
          "recruiter_cv_prepare", "recruiter_verify_companies", "recruiter_reference_request",
          "recruiter_references", "sj_vacancies", "sj_responses", "sj_resume", "hh_vacancy_check",
          "hh_vacancy_publications", "hh_vacancy_save_draft", "hh_vacancy_publish_draft", "hh_stage_batch_draft",
          "hh_batch_check_draft", "hh_vacancy_publish_check_draft"}
-# write nothing a candidate sees: a PDF, a criteria card, the kept score of a response, a client version file
-LOCAL_WRITES = {"hh_resume_pdf", "recruiter_card_save", "recruiter_submit", "recruiter_cv_submit", "recruiter_cv_clean",
+# write nothing a candidate sees: a PDF, a client version file
+LOCAL_WRITES = {"hh_resume_pdf", "recruiter_cv_submit", "recruiter_cv_clean",
                 "recruiter_reference_consent", "recruiter_reference_note", "recruiter_reference_delete",
                 # marks after a check by hand: local, each approved by the human
                 "hh_batch_check_confirm", "hh_vacancy_publish_check_confirm"}

@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.itpartypattaya/hermes-recruiter",
   "title": "Recruiter for hh.ru",
-  "description": "hh.ru recruiter tools: responses, resumes, scores; each write to hh waits for a person's approval",
+  "description": "hh.ru recruiter tools: responses, resumes, client CVs; each write to hh waits for a person's approval",
   "version": "0.1.2",
   "websiteUrl": "https://github.com/itpartypattaya/hermes-recruiter",
   "repository": {

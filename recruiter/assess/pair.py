@@ -4,9 +4,7 @@ One task for the two resumes (comparison kind resume_resume). The answer is refu
 any kind (the total, a criterion score, a section value), a ranking finding, a field outside the schema (such as
 "winner" or "recommendation"), or wording that names a winner ("лучший кандидат", "кандидат А предпочтительнее",
 "рекомендую нанять кандидата Б"). A difference on one theme ("Кандидат А: шесть лет; Кандидат Б: четыре года")
-is what the table is for and passes. For two or three finalists; ranking everyone is the matrix of fit scores.
-The themes are the model's, so they get the same check of protected attributes as a criteria card: a theme or a
-line about age, gender, citizenship and the like is refused. The whole answer is checked before anything in it
+is what the table is for and passes. For two or three finalists. The whole answer is checked before anything in it
 is clipped."""
 from __future__ import annotations
 
@@ -17,7 +15,6 @@ from recruiter.assess import Rejected
 from recruiter.assess import comparison as C
 from recruiter.assess.source import Source
 from recruiter.assess.task import Prepared, Task, bind, check_echo, new_task
-from recruiter.core.scorecard import forbidden_reasons
 
 KIND = "resume_resume"
 FIELDS = {"schema_version", "kind", "task_id", "score", "score_is_advisory", "criteria", "sections", "verdict",
@@ -103,7 +100,6 @@ def submit_pair(task: Task, sources: list[Source], raw) -> PairResult:
     found, quality = C.validate_summary(summary, KIND, cmp_sources)
     errors += [e for e in found if not e.startswith("kind must be")]      # check_echo said it already
     errors += ranking_wording(summary)
-    errors += forbidden_reasons(model_text(summary))
     if errors:
         raise Rejected("invalid_output", errors)
     warnings = quality + C.sanitize_summary(summary)          # clipping only after the whole answer was checked

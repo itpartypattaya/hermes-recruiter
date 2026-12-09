@@ -56,7 +56,6 @@
   <line x1="830" y1="267" x2="878" y2="267" stroke="#64748b" stroke-width="1.2" marker-end="url(#arrow)"/>
   <line x1="830" y1="333" x2="878" y2="333" stroke="#64748b" stroke-width="1.2" marker-end="url(#arrow)"/>
   <line x1="830" y1="399" x2="878" y2="399" stroke="#64748b" stroke-width="1.2" marker-end="url(#arrow)"/>
-  <line x1="830" y1="465" x2="878" y2="465" stroke="#64748b" stroke-width="1.2" marker-end="url(#arrow)"/>
 
   <!-- 4–6. column A: where you work -->
   <rect x="40" y="110" width="210" height="92" rx="6" fill="#0f172a"/>
@@ -107,7 +106,7 @@
   <rect x="590" y="228" width="220" height="46" rx="6" fill="#0f172a"/>
   <rect x="590" y="228" width="220" height="46" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
   <text x="700" y="247" class="name" text-anchor="middle">assess</text>
-  <text x="700" y="263" class="sub" text-anchor="middle">cards · quotes checked · score</text>
+  <text x="700" y="263" class="sub" text-anchor="middle">compare · summary · quotes checked</text>
 
   <rect x="590" y="286" width="220" height="46" rx="6" fill="#0f172a"/>
   <rect x="590" y="286" width="220" height="46" rx="6" fill="rgba(6,78,59,0.4)" stroke="#34d399" stroke-width="1.5"/>
@@ -165,14 +164,9 @@
   <text x="980" y="394" class="name" text-anchor="middle">api.superjob.ru</text>
   <text x="980" y="410" class="sub" text-anchor="middle">experimental · MCP only</text>
 
-  <rect x="880" y="440" width="200" height="50" rx="6" fill="#0f172a"/>
-  <rect x="880" y="440" width="200" height="50" rx="6" fill="rgba(30,41,59,0.5)" stroke="#94a3b8" stroke-width="1.5"/>
-  <text x="980" y="460" class="name" text-anchor="middle">model API</text>
-  <text x="980" y="476" class="sub" text-anchor="middle">direct: etalon CLI only</text>
-
-  <text x="880" y="512" class="note">In Hermes, api.hh.ru calls go through</text>
-  <text x="880" y="524" class="note">Hermes, which attaches the sign-in:</text>
-  <text x="880" y="536" class="note">the plugin never holds the token.</text>
+  <text x="880" y="458" class="note">In Hermes, api.hh.ru calls go through</text>
+  <text x="880" y="470" class="note">Hermes, which attaches the sign-in:</text>
+  <text x="880" y="482" class="note">the plugin never holds the token.</text>
 
   <!-- 7. legend -->
   <rect x="40" y="648" width="12" height="12" rx="2" fill="rgba(8,51,68,0.4)" stroke="#22d3ee"/>

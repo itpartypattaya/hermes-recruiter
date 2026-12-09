@@ -5,7 +5,6 @@
     auth superjob url | exchange <code> | check   sign in to SuperJob (experimental)
     doctor                      check the setup; exit code 0 when ready
     watch [--report]            access watch for a scheduler; empty output means all is well
-    etalon sample|run|report    check the fit check against the recruiter's own decisions (see recruiter.etalon)
     setup-guide                 print the guide to register an hh.ru app (Russian)
     skills install [--dest DIR] copy the agent skills into ~/.agents/skills (or DIR)
     version
@@ -71,9 +70,6 @@ def main(argv: list[str] | None = None) -> int:
     if command == "watch":
         from recruiter.boards.hh import watch
         return watch.main(rest)
-    if command == "etalon":
-        from recruiter.etalon import main as etalon_main
-        return etalon_main(rest)
     if command == "setup-guide":
         from recruiter.service import setup_guide_text
         print(setup_guide_text())
