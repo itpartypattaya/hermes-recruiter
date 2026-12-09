@@ -3,7 +3,8 @@
 The tools read candidates' personal data and act in the employer's hh account, so:
 - in a messaging platform (Telegram, Discord, …) only people the owner listed in `allowed_user_ids`
   (`"<platform>:<user id>"`, e.g. `"telegram:12345"`), and by default only in a direct chat with the bot
-  (`dm_only`), where nobody else reads the answers. Writing (a draft or a confirmation of a message or a
+  (`dm_only`), where nobody else reads the answers, and in the group chats or topics listed in `allowed_chats`
+  (`"<platform>:<chat id>[/<thread id>]"`). Writing (a draft or a confirmation of a message or a
   stage change) only in a direct chat, whatever `dm_only` says: in a group Hermes lets another member answer
   the approval, and the plugin cannot check who answered — a group gets reads only;
 - locally (Hermes CLI, TUI, Desktop, an editor over ACP) — the owner of the machine, unless the owner turned
@@ -27,7 +28,7 @@ _NAMES = {
     "thread_id": "HERMES_SESSION_THREAD_ID",
     "cron": "HERMES_CRON_SESSION",
 }
-# `attachments_chat` of another shape: matches no chat, so files people sent are read nowhere.
+# A place (`allowed_chats` entry, `attachments_chat`) of another shape: matches no chat.
 NO_CHAT = ("", "", "")
 # Creation labels of interactive local clients (`gui` is Desktop), as `gateway.session_policy.SURFACES`.
 LOCAL_CLIENTS = frozenset({"cli", "tui", "gui", "acp"})
@@ -39,7 +40,8 @@ REASONS = {
     "surface_not_allowed": "only interactive sessions (a chat with an allowed person, or Hermes on this machine) "
                            "can use the recruiter tools",
     "local_not_allowed": "local sessions are turned off in the plugin settings (allow_local_sessions)",
-    "not_dm": "only a direct chat with the bot can use the recruiter tools (dm_only)",
+    "not_dm": "only a direct chat with the bot, or a chat or topic listed in allowed_chats, can use the recruiter "
+              "tools (dm_only)",
     "user_not_allowed": "this person is not in allowed_user_ids of the plugin settings",
     "no_session": "this session has no id",
     "write_not_in_dm": "messages to candidates and stage changes are prepared and approved only in a direct chat "
@@ -96,7 +98,8 @@ def refusal(facts: dict | None, get_config: Callable, *, writing: bool = False) 
         return "cron"
     platform = str(facts["platform"] or "").strip().lower()
     if platform:
-        if switch(get_config, "dm_only", True) and facts["chat_type"] != "dm":
+        if (switch(get_config, "dm_only", True) and facts["chat_type"] != "dm"
+                and not any(here(p, facts) for p in places(get_config("allowed_chats", default=[]))[0])):
             return "not_dm"
         actor = str(facts["actor_id"] or "").strip()
         if not actor or f"{platform}:{actor}" not in allowed_users(get_config("allowed_user_ids", default=[])):
@@ -112,39 +115,65 @@ def refusal(facts: dict | None, get_config: Callable, *, writing: bool = False) 
     return None
 
 
+def place(value) -> tuple[str, str, str]:
+    """`"<platform>:<chat id>"` (the whole chat, all its topics) or `"<platform>:<chat id>/<thread id>"` (one forum
+    topic or thread) → (platform, chat, thread or ""). The chat id may hold colons, as a Matrix room's does. Another
+    shape → NO_CHAT."""
+    if not isinstance(value, str):
+        return NO_CHAT
+    platform, sep, rest = value.strip().partition(":")
+    chat_id, slash, thread = rest.partition("/")
+    platform, chat_id, thread = platform.strip().lower(), chat_id.strip(), thread.strip()
+    if not (sep and platform and chat_id) or (slash and not thread) or "/" in thread:
+        return NO_CHAT
+    return platform, chat_id, thread
+
+
+def places(value) -> tuple[list[tuple[str, str, str]], list]:
+    """`allowed_chats` → (the places, the entries of another shape). Not a list → nothing, and the value is wrong."""
+    if value in (None, "", []):
+        return [], []
+    if not isinstance(value, list):
+        return [], [value]
+    parsed = [(item, place(item)) for item in value]
+    return [p for _, p in parsed if p != NO_CHAT], [item for item, p in parsed if p == NO_CHAT]
+
+
+def here(chat: tuple[str, str, str], facts: dict) -> bool:
+    """Is this turn in that place? A Telegram forum's General is topic 1 in its links, and Hermes binds no thread
+    there — as in a group without topics, so `/1` also covers that chat if its topics are turned off."""
+    platform, chat_id, thread = chat
+    if chat == NO_CHAT:
+        return False
+    bound = str(facts.get("thread_id") or "").strip()
+    if platform == "telegram" and thread == "1" and bound == "":
+        bound = "1"
+    return (str(facts.get("platform") or "").strip().lower() == platform
+            and str(facts.get("chat_id") or "").strip() == chat_id
+            and (not thread or bound == thread))
+
+
+def place_of(facts: dict) -> str:
+    """This turn's place, written as allowed_chats and attachments_chat take it."""
+    thread = str(facts.get("thread_id") or "").strip()
+    return (f"{str(facts.get('platform') or '').strip().lower()}:{str(facts.get('chat_id') or '').strip() or '?'}"
+            + (f"/{thread}" if thread else ""))
+
+
 def attachments_chat(get_config: Callable) -> tuple[str, str, str] | None:
-    """Where files people send through the bot may be read: `attachments_chat` `"<platform>:<chat id>"` (the chat id
-    may hold colons, as a Matrix room's does) and, for one forum topic or thread, `attachments_thread` → (platform,
-    chat, thread or ""). None: neither is set, any chat of the profile. A value of another shape, or a thread without
-    a chat → NO_CHAT."""
-    chat, thread = get_config("attachments_chat", default=""), get_config("attachments_thread", default="")
-    if chat in (None, "") and thread in (None, ""):
-        return None
-    if not isinstance(chat, str) or isinstance(thread, bool) or not isinstance(thread, (str, int, type(None))):
-        return NO_CHAT
-    platform, sep, chat_id = chat.strip().partition(":")
-    thread = "" if thread is None else str(thread).strip()
-    if not (sep and platform.strip() and chat_id.strip()):
-        return NO_CHAT
-    return platform.strip().lower(), chat_id.strip(), thread
+    """Where files people send through the bot may be read (`attachments_chat`, a place). None: not set, any chat of
+    the profile. Another shape → NO_CHAT."""
+    value = get_config("attachments_chat", default="")
+    return None if value in (None, "") else place(value)
 
 
 def attachments_here(facts: dict | None, get_config: Callable) -> bool:
     """May this turn read the documents Hermes's gateway saved? The gateway keeps one folder for every chat of the
-    profile, so the chat is checked here, by the turn's bound chat and thread. A Telegram forum's General topic is 1
-    in its links, and Hermes binds no thread there."""
+    profile, so the chat is checked here, by the turn's bound chat and thread."""
     chat = attachments_chat(get_config)
     if chat is None:
         return True
-    if chat == NO_CHAT or not facts:
-        return False
-    platform, chat_id, thread = chat
-    here = str(facts.get("thread_id") or "").strip()
-    if platform == "telegram" and thread == "1" and here == "":
-        here = "1"
-    return (str(facts.get("platform") or "").strip().lower() == platform
-            and str(facts.get("chat_id") or "").strip() == chat_id
-            and (not thread or here == thread))
+    return bool(facts) and here(chat, facts)
 
 
 def explain(reason: str) -> str:

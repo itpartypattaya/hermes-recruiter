@@ -4,12 +4,18 @@
 
 ### Hermes
 
-- New settings `attachments_chat` and `attachments_thread`: the resume-file tools read the documents people send
-  through the bot only in that chat (`"<platform>:<chat id>"`; a Matrix room id keeps its colon) and, if set, that
-  forum topic (a Telegram forum's General is `"1"`, as in its links). Elsewhere, local sessions included, such a file
-  is refused with the settings' names — even under `RECRUITER_CV_DIRS`, and on a case-insensitive disk whatever the
-  spelling of the path — and only the plugin's inbox and `RECRUITER_CV_DIRS` are read. A value of another shape, or a
-  topic without a chat, lets no chat read them, and both the refusal and `recruiter_doctor` say so. Empty (the
+- New setting `allowed_chats`: group chats or forum topics where the tools also work while `dm_only` is true —
+  `"<platform>:<chat id>"` (the whole chat) or `"<platform>:<chat id>/<thread id>"` (one topic; a Telegram forum's
+  General is 1, as in its links; a Matrix room id keeps its colon). Reads only there, for the people in
+  `allowed_user_ids`; messages to candidates and stage changes stay in the direct chat. Before, the only way to a work
+  group was `dm_only: false`, which opens every group. An entry of another shape opens nothing; doctor names it, and
+  warns that `dm_only: false` lifts the list. The refusal in a group not yet listed names the entry for that place,
+  and doctor shows it as `этот чат: …`.
+- New setting `attachments_chat`, a place in the same form: the resume-file tools read the documents people send
+  through the bot only there. Elsewhere, local sessions included, such a file
+  is refused with the setting's name — even under `RECRUITER_CV_DIRS`, and on a case-insensitive disk whatever the
+  spelling of the path — and only the plugin's inbox and `RECRUITER_CV_DIRS` are read. A value of another shape lets
+  no chat read them, and both the refusal and `recruiter_doctor` say so. Empty (the
   default) keeps the old behaviour: any chat of the profile.
 
 ### Packaging and CI

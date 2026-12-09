@@ -4,12 +4,12 @@ Hermes's gateway saves every document anyone sends to the profile into one folde
 setting the resume tools read that folder from any chat of the profile, so a person allowed to use the tools could
 process a resume someone sent in another chat. With the setting the
 owner keeps resumes to one chat (`attachments_chat: "<platform>:<chat id>"`; a Matrix room id holds a colon) or one
-forum topic of it (`attachments_thread`; a Telegram forum's General is 1, as in its links):
+forum topic of it (`"<platform>:<chat id>/<thread id>"`; a Telegram forum's General is 1, as in its links):
 - there the tools read the saved documents as before;
 - in another chat, another topic of the same chat, or a local session they refuse such a file and say which
   setting decides it, and nothing of it is read; files in the plugin's inbox and RECRUITER_CV_DIRS still work;
-- a value of another shape, or a thread without a chat, lets no chat read the saved documents (closed, not open),
-  and both the refusal and doctor say so.
+- a value of another shape lets no chat read the saved documents (closed, not open), and both the refusal and
+  doctor say so.
 """
 import json
 import os
@@ -23,7 +23,7 @@ from tests._fakehermes import FakeHermes
 from tests._fakehh import FakeHH, install
 
 CHAT, TOPIC = "-1000000000042", "77"
-TOPIC_SETTINGS = {"attachments_chat": f"telegram:{CHAT}", "attachments_thread": TOPIC}
+TOPIC_SETTINGS = {"attachments_chat": f"telegram:{CHAT}/{TOPIC}"}
 CV = "Иван Примеров\nМенеджер по продажам\nОпыт: 2018 — 2024, продажи ПО для ресторанов.\n"
 
 
@@ -119,10 +119,10 @@ class AttachmentsChat(unittest.TestCase):
         self.assert_read(self.inbox)
 
     def test_a_value_of_another_shape_lets_no_chat_read_sent_files(self):
-        for chat, thread in (("telegram", TOPIC), (CHAT, TOPIC), ("telegram:", TOPIC), (["telegram", CHAT], TOPIC),
-                             (42, TOPIC), (f"telegram:{CHAT}", True), (f"telegram:{CHAT}", ["77"]), ("", TOPIC)):
-            with self.subTest(chat=chat, thread=thread):
-                self.hermes.settings.update({"attachments_chat": chat, "attachments_thread": thread})
+        for chat in ("telegram", f"{CHAT}/{TOPIC}", "telegram:", f"telegram:/{TOPIC}", f"telegram:{CHAT}/",
+                     ["telegram", CHAT], 42, True):
+            with self.subTest(chat=chat):
+                self.hermes.settings["attachments_chat"] = chat
                 self.chat()
                 out = self.clean(self.sent)
                 self.assertIn("not of the right shape", out.get("error", ""), out)
@@ -136,16 +136,11 @@ class AttachmentsChat(unittest.TestCase):
         self.assert_refused_by_setting(self.sent)
 
     def test_a_telegram_forum_general_is_topic_1_as_in_its_links(self):
-        self.hermes.settings.update({"attachments_chat": f"telegram:{CHAT}", "attachments_thread": "1"})
+        self.hermes.settings["attachments_chat"] = f"telegram:{CHAT}/1"
         self.chat(thread_id="")                       # Hermes binds no thread in General
         self.assert_read(self.sent)
         self.chat(thread_id=TOPIC)
         self.assert_refused_by_setting(self.sent)
-
-    def test_a_topic_number_written_without_quotes_works(self):
-        self.hermes.settings.update({"attachments_chat": f"telegram:{CHAT}", "attachments_thread": int(TOPIC)})
-        self.chat()
-        self.assert_read(self.sent)
 
     def test_a_folder_in_recruiter_cv_dirs_that_holds_the_sent_files_does_not_open_them(self):
         self.hermes.settings.update(TOPIC_SETTINGS)
@@ -157,7 +152,7 @@ class AttachmentsChat(unittest.TestCase):
         self.local()
         self.assertIn("attachments_chat", self.hermes.call("recruiter_doctor", {}))
         self.hermes.settings.update(TOPIC_SETTINGS)
-        self.assertIn(f"telegram:{CHAT}, ветка {TOPIC}", self.hermes.call("recruiter_doctor", {}))
+        self.assertIn(f"telegram:{CHAT}/{TOPIC}", self.hermes.call("recruiter_doctor", {}))
         self.hermes.settings["attachments_chat"] = "telegram"
         broken = self.hermes.call("recruiter_doctor", {})
         [line] = [line for line in broken.splitlines() if "attachments_chat" in line]
@@ -166,8 +161,8 @@ class AttachmentsChat(unittest.TestCase):
     def test_the_setting_is_declared_for_the_person_installing_the_plugin(self):
         text = (Path(__file__).resolve().parents[1] / "plugin.yaml").read_text(encoding="utf-8")
         schema = text.split("\nconfig_schema:\n", 1)[1]
-        for name in ("attachments_chat", "attachments_thread"):
-            self.assertIn(f"\n  {name}:\n", "\n" + schema)
+        self.assertIn("\n  attachments_chat:\n", "\n" + schema)
+        self.assertNotIn("attachments_thread", schema)          # one place format for both settings
 
 
 if __name__ == "__main__":

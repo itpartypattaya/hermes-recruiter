@@ -278,8 +278,13 @@ class Shell:
         return State(ensure_dir(Path(self.data_dir())) / STATE_FILE)
 
     def refused_here(self, writing: bool = False) -> str | None:
-        reason = access.refusal(self.facts(), self.get_config, writing=writing)
-        return access.explain(reason) if reason else None
+        facts = self.facts()
+        reason = access.refusal(facts, self.get_config, writing=writing)
+        if not reason:
+            return None
+        if reason == "not_dm":                          # the owner learns the entry for this place here
+            return access.explain(reason) + f" This place is \"{access.place_of(facts)}\" in allowed_chats."
+        return access.explain(reason)
 
     def platform(self) -> str:
         """The messaging platform of this session ("" locally): where Hermes will ask the person."""
@@ -553,8 +558,8 @@ class Shell:
             if real and any(os.path.samefile(p, d) for p in (real, *real.parents) if p.exists() for d in folders):
                 broken = access.attachments_chat(self.get_config) == access.NO_CHAT
                 raise Refused("files people send through the bot are read only in the chat set in the plugin's "
-                              "attachments_chat / attachments_thread settings; "
-                              + ("those settings are not of the right shape, so no chat reads them — run "
+                              "attachments_chat setting; "
+                              + ("it is not of the right shape, so no chat reads them — run "
                                  "recruiter_doctor" if broken else "this is another chat. Ask for the file there")
                               + ", or put it in the plugin's inbox folder. Nothing was read")
             sent = ()
@@ -711,16 +716,35 @@ class Shell:
             add(warn, f"Apify: {exc}")
 
         add(ok, "эта сессия может пользоваться тулами рекрутера")   # the gate let this doctor run
+        shape = "\"<платформа>:<id чата>\" или \"<платформа>:<id чата>/<id ветки>\""
+        facts = self.facts() or {}
+        if facts.get("platform"):
+            add(ok, f"этот чат: {access.place_of(facts)} — так его записывать в allowed_chats и attachments_chat")
+        raw = self.get_config("allowed_chats", default=[])
+        listed, broken = access.places(raw)
+        if not access.switch(self.get_config, "dm_only", True):
+            add(warn, "dm_only: false — тулы читают кандидатов в любой группе, где пишет человек из allowed_user_ids"
+                      + ("; allowed_chats при этом ничего не ограничивает" if listed or broken else "")
+                      + ". Оставить только рабочие группы и ветки — dm_only: true и список allowed_chats")
+        elif listed:
+            add(ok, "в группах тулы работают только в: " + ", ".join(f"{p[0]}:{p[1]}" + (f"/{p[2]}" if p[2] else "")
+                                                                  for p in listed) + " (allowed_chats)")
+        if raw not in (None, "", []) and not isinstance(raw, list):
+            add(warn, f"allowed_chats должен быть списком, например [\"telegram:-1001234567890/42\"], а не "
+                      f"{json.dumps(raw, ensure_ascii=False, default=str)} — сейчас он ничего не открывает")
+        else:
+            for item in broken:
+                add(warn, f"allowed_chats: запись {json.dumps(item, ensure_ascii=False, default=str)} не в виде "
+                          f"{shape} — она ничего не открывает")
         chat = access.attachments_chat(self.get_config)
         if chat is None:
             add(ok, "файлы резюме, присланные боту, тулы читают из любого чата профиля; оставить один чат или ветку — "
-                    "настройки attachments_chat и attachments_thread")
+                    "настройка attachments_chat")
         elif chat == access.NO_CHAT:
-            add(warn, "attachments_chat не в виде \"<платформа>:<id чата>\" (или attachments_thread задана без чата) — "
-                      "присланные боту файлы резюме не читаются ни в одном чате")
+            add(warn, f"attachments_chat не в виде {shape} — присланные боту файлы резюме не читаются ни в одном чате")
         else:
-            where = f"{chat[0]}:{chat[1]}" + (f", ветка {chat[2]}" if chat[2] else ", все ветки")
-            add(ok, f"файлы резюме, присланные боту, читаются только в чате {where} (attachments_chat)")
+            add(ok, f"файлы резюме, присланные боту, читаются только в {chat[0]}:{chat[1]}"
+                    + (f"/{chat[2]}" if chat[2] else " (все ветки)") + " (attachments_chat)")
         if self.refused_here(writing=True):
             add(warn, "в этом чате — только чтение: сообщения кандидатам и смены стадий готовятся и одобряются в "
                       "личном чате с ботом или в Hermes на компьютере")

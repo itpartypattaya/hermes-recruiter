@@ -246,7 +246,9 @@ summary, a company, a period or a number that the resume does not contain is dro
   Until then the sign-in is lost if the agent calls hh in the last two minutes of the token's two-week life: sign in
   again. `recruiter_doctor` warns about it.
 - **Who may use the tools.** On this machine (CLI, TUI, Desktop, editor) — yes by default. In Telegram and other
-  messengers — only the people in `allowed_user_ids`, and by default only in a direct chat with the bot. Writes are
+  messengers — only the people in `allowed_user_ids`, and by default only in a direct chat with the bot, plus the
+  group chats or forum topics listed in `allowed_chats` (`"<platform>:<chat id>"` or `"<platform>:<chat id>/<thread
+  id>"`) — reads only there. `dm_only: false` opens every group instead. Writes are
   approved only in a direct chat or on this machine: in a group, anyone allowed to `/approve` could press the
   button. Of the messengers, writes are approved in Telegram, Discord and Slack; in others the plugin does not ask.
   Scheduled jobs, kanban workers and `hermes -z` get none of the tools that read candidates or write (only the static
@@ -254,8 +256,7 @@ summary, a company, a period or a number that the resume does not contain is dro
 - **Files sent to the chat.** The resume-file tools read the documents Hermes's gateway saved for this profile —
   by default from any chat of the profile, not only the current one — so anyone allowed to use the tools can
   process a file someone sent in another chat of the same profile if they know its path. To keep resumes to one
-  chat, set `attachments_chat: "<platform>:<chat id>"` in the plugin's settings, and `attachments_thread` for one
-  forum topic of it:
+  chat or topic, set `attachments_chat` in the plugin's settings, in the same form as an `allowed_chats` entry:
   elsewhere, local sessions included, the tools then read only the plugin's inbox and `RECRUITER_CV_DIRS`.
 - **The model.** The assessment and client versions use the plugin's auxiliary task `recruiter_assess`: the
   profile's main model until you pick another one in `hermes model`.
