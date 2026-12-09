@@ -10,9 +10,10 @@ against the resume, makes a client-ready resume in your agency's brand, and draf
 It is for agency recruiters, freelance recruiters and in-house HR who already live in the hh.ru employer account
 and want an agent to do the reading and the paperwork, not the deciding.
 
-> **Release · [v0.1.0](https://github.com/itpartypattaya/hermes-recruiter/releases/tag/v0.1.0).**
-> Reading hh.ru and saving vacancy drafts were tried on a live employer account through MCP. Candidate messages,
-> stage changes, paid publication and the Hermes integration have test coverage using simulated services.
+> **Release · [v0.1.3](https://github.com/itpartypattaya/hermes-recruiter/releases/tag/v0.1.3).**
+> Reading hh.ru and saving vacancy drafts were tried on a live employer account through MCP. In Hermes, the sign-in
+> and reading vacancies and responses were tried on a live account. Candidate messages, stage changes and paid
+> publication have test coverage using simulated services.
 > SuperJob is experimental, read-only and has only been tested with synthetic responses.
 >
 > **No candidate scoring.** Scoring responses against a criteria card was removed: in a benchmark on three real
@@ -31,9 +32,9 @@ and want an agent to do the reading and the paperwork, not the deciding.
 
 ### MCP server
 
-Use [uv](https://docs.astral.sh/uv/), Git and Python 3.11 or later. These examples use `main`. To use a fixed release,
-replace `@main` with `@v0.1.0`. GitHub also provides a
-wheel and source archive on the [release page](https://github.com/itpartypattaya/hermes-recruiter/releases/tag/v0.1.0).
+Use [uv](https://docs.astral.sh/uv/) and Python 3.11 or later. `uvx` takes the package from
+[PyPI](https://pypi.org/project/hermes-recruiter/); to pin a release, run it as
+`uvx --from hermes-recruiter==0.1.3 hermes-recruiter …`. GitHub also provides the wheel and source archive on the [release page](https://github.com/itpartypattaya/hermes-recruiter/releases/tag/v0.1.3).
 
 Start by checking that the tool launches and reading the built-in setup guide in Russian:
 
@@ -341,8 +342,7 @@ the Nous Research maintainer added this disclosure to [its entry](https://github
 
 ## Setup guides
 
-The detailed guides are in Russian. Where a guide shows `uvx hermes-recruiter`, use the full GitHub invocation
-from [Quick start](#quick-start) or the `hermes-recruiter` command after installing it.
+The detailed guides are in Russian.
 
 | Need | Guide |
 |---|---|
