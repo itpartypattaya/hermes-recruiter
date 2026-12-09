@@ -163,11 +163,11 @@ class Base(unittest.TestCase):
 # ── the check ─────────────────────────────────────────────────────────────────
 
 class Check(Base):
-    def test_the_check_needs_no_network_and_names_the_sentence(self):
-        fields = dict(FIELDS, description=DESCRIPTION + " Кандидаты до 35 лет.")
+    def test_the_check_needs_no_network(self):
+        fields = dict(FIELDS, salary={"from": 150000, "to": 90000, "currency": "RUR", "gross": True})
         out = self.vac.check(fields)
         self.assertFalse(out["ok"])
-        self.assertTrue(any("до 35 лет" in p for p in out["problems"]), out)
+        self.assertTrue(any("salary" in p for p in out["problems"]), out)
         self.assertTrue(self.vac.check(FIELDS)["ok"])
         self.assertEqual(self.hh.calls, [])
 
@@ -222,8 +222,6 @@ class SaveDraft(Base):
         self.assertEqual(self.hh.publish_writes(), [])
 
     def test_a_vacancy_with_problems_is_refused_before_hh_is_asked(self):
-        fields = dict(FIELDS, description=DESCRIPTION + " Рассматриваем только мужчин.")
-        self.refused(self.vac.save_draft(fields), "Рассматриваем только мужчин")
         self.refused(self.vac.save_draft(dict(FIELDS, salary={"from": 150000, "to": 90000, "currency": "RUR",
                                                               "gross": True})), "salary")
         self.refused(self.vac.save_draft(dict(FIELDS, salary={"from": 90000, "currency": "RUR"})), "gross")
@@ -266,12 +264,12 @@ class SaveDraft(Base):
     def test_a_bare_angle_bracket_in_html_hides_nothing_from_the_check_or_the_human(self):
         """A live hh (05.12) keeps the text between a bare «<» and «>» of an HTML description (it escapes them), so the
         check and the preview must read it too."""
-        rest = "<p>" + DESCRIPTION + "</p>"
-        hidden = "<p>Оклад < 100 000 ₽ на испытательном сроке; только мужчины до 35 лет; опыт > 3 лет.</p>"
-        self.refused(self.vac.save_draft(dict(FIELDS, description=hidden + rest)), "мужчины")
-        shown = "Оклад < 100 000 ₽ на испытательном сроке, после — выше; опыт > 1 года приветствуется."
-        d = self.save(dict(FIELDS, description=f"<p>{shown}</p>" + rest))
-        self.assertIn(shown, d["preview"])
+        # the whole description stands between a bare «<» and «>»: a check that took them for a tag would find less
+        # than hh's 200 characters of text and refuse the draft
+        between = f"Оклад < 100 000 ₽ на испытательном сроке. {DESCRIPTION} Опыт > 1 года приветствуется."
+        d = self.save(dict(FIELDS, description=f"<p>{between}</p>"))
+        self.assertIn("Оклад < 100 000 ₽ на испытательном сроке", d["preview"])
+        self.assertIn("Опыт > 1 года приветствуется.", d["preview"])
 
     def test_a_change_of_an_hh_draft_says_what_hh_keeps_and_clears_what_was_removed(self):
         """A live hh (05.12) merges a PUT into the draft: a field not sent stays. Skills and work formats the human

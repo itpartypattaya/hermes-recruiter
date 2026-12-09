@@ -5,15 +5,12 @@ request) and `*_confirm` (`destructiveHint`). The hint is not the safeguard: `*_
 human accepted the server's own question — in the client, if the owner enabled it, or else in the owner's
 Telegram bot, if it is set up (recruiter.mcp.approval, recruiter.mcp.telegram); otherwise the server is read-only.
 
-Assessment (criteria cards, fit, comparison, summary) uses the harness's own model: `recruiter_*_prepare` gives
-it a task, `recruiter_submit` checks its answer and computes the score (recruiter.assess.service). A fit made for an
-hh response keeps its score locally: `recruiter_score_queue` lists the responses still to score, `recruiter_matrix`
-and `recruiter_shortlist` show the kept scores. Client versions of a resume (recruiter.cv.service) go the same way:
+Assessment without a score (two resumes side by side, a candidate summary) uses the harness's own model:
+`recruiter_*_prepare` gives it a task, `recruiter_submit` checks its answer (recruiter.assess.service). Client versions of a resume (recruiter.cv.service) go the same way:
 `recruiter_cv_prepare` → `recruiter_cv_submit`; `recruiter_cv_clean` is a cleanup made by the program alone.
 """
 
 import asyncio
-import time
 from typing import Annotated
 
 from mcp.server.elicitation import ElicitationResult
@@ -24,14 +21,12 @@ from mcp.types import ToolAnnotations
 from recruiter import __version__, doctor
 from recruiter.assess import Rejected
 from recruiter.assess.service import Assessments
-from recruiter.assess.scoring import ScoreError
 from recruiter.assess.service import explain as explain_rejected
 from recruiter.boards.hh import client as hh
 from recruiter.boards.hh.oauth import HHConfig
 from recruiter.core.confirm import ConfirmError
 from recruiter.core.home import load_settings
 from recruiter.core.locking import LockTimeout
-from recruiter.core.scorecard import CardError
 from recruiter.core.state import NewerSchema
 from recruiter.cv.brand import BrandError
 from recruiter.market.apify import ApifyError, Where
@@ -40,7 +35,7 @@ from recruiter.market.snapshot import MarketError, snapshot
 from recruiter.boards.superjob.client import SJClient, SJConfig, SJError
 from recruiter.verify.companies import VerifyError, verify
 from recruiter.verify.references import ReferenceError_, References
-from recruiter.cv.service import ClientVersions, CvError, ReleaseBlocked, resume_dirs, shortlist_file
+from recruiter.cv.service import ClientVersions, CvError, ReleaseBlocked, resume_dirs
 from recruiter.vacancy import publish as vacancy
 from recruiter.mcp import telegram as tg
 from recruiter.mcp.approval import (SETTING, Approval, accepted, ask, client_identity, parse_clients, telegram_for,
@@ -68,8 +63,8 @@ optional text, then hh_stage_batch_confirm — one approval; each response's sta
 message. When the human has checked in hh a response that waits for a check, record what they found with
 hh_batch_check_draft → hh_batch_check_confirm (delivered: the message is in the chat; not_delivered: it is not —
 then a new draft of the batch may send it again). Never mark it on your own guess.
-Vacancies: write the text from the human's brief, check it with hh_vacancy_check (no network: a limit by age, sex
-and the like is refused, as hh refuses it), see the publication types and packages with hh_vacancy_publications,
+Vacancies: write the text from the human's brief, check it with hh_vacancy_check (no network: hh's required
+fields, the salary range, the HTML), see the publication types and packages with hh_vacancy_publications,
 save it as a draft in the hh account (hh_vacancy_save_draft → hh_vacancy_save_confirm: candidates do not see it),
 then publish that hh draft (hh_vacancy_publish_draft → hh_vacancy_publish_confirm: paid, candidates see it; the
 preview shows the publication type, what is left of the quota and the duplicates hh found). A publication whose
@@ -78,16 +73,11 @@ the human found it published in hh, record it with hh_vacancy_publish_check_draf
 if not, a retry is hh_vacancy_publish_draft with retry_unknown.
 If hh tools fail with a sign-in or settings problem, call recruiter_doctor and follow recruiter_setup_guide.
 
-Assessing candidates: a vacancy's criteria card is set by the human (recruiter_card, recruiter_card_save;
-recruiter_card_prepare drafts one from the vacancy for the human to correct). recruiter_fit_prepare,
-recruiter_pair_prepare and recruiter_summary_prepare give you a task: answer its prompt yourself with the JSON
-it asks for and pass it to recruiter_submit with the task_id. The program checks every quote against the resume
-and computes the score itself; show the human the report it returns. Age, gender, photo, family status and
-nationality are never criteria.
-
-Scoring responses: recruiter_score_queue lists the responses to a vacancy not yet scored under its card; for each,
-recruiter_fit_prepare with its negotiation_id, answer, recruiter_submit — the score is kept. recruiter_matrix shows
-the candidates × criteria table, sorted as the human asks; recruiter_shortlist writes the shortlist document.
+Looking at candidates (no score, no ranking): recruiter_pair_prepare (two resumes side by side, without naming who
+is better) and recruiter_summary_prepare (a grounded summary of one candidate) give you a task: answer its prompt
+yourself with the JSON it asks for and pass it to recruiter_submit with the task_id. The program checks every quote
+against the resume; show the human the report it returns. Age, gender, photo, family status and nationality never
+go into what you write about a candidate.
 
 Client versions of a resume (for a client of an agency): recruiter_cv_prepare (an hh resume_id, or a path to a
 PDF, DOCX or TXT file in RECRUITER_HOME/inbox or a folder of RECRUITER_CV_DIRS; level L1 client version, L2 blind, L3 blind with employers generalised) gives you a task:
@@ -107,7 +97,7 @@ PAID = ToolAnnotations(readOnlyHint=False, destructiveHint=False, idempotentHint
 # Refusals the model must read to act on (wrong draft, hh limit, sign-in lost): their text is safe by
 # construction (no tokens, only hh codes). Anything else stays a generic "Error executing tool".
 EXPLAINED = (ConfirmError, Refused, hh.HHError, hh.HHAuthError, hh.NoChatError, hh.StageActionError,
-             hh.UnsafeId, hh.UnsafeURL, hh.VacancyWritesDisabled, LockTimeout, NewerSchema, CardError, ScoreError,
+             hh.UnsafeId, hh.UnsafeURL, hh.VacancyWritesDisabled, LockTimeout, NewerSchema,
              CvError, ReleaseBlocked, BrandError, MarketError, VerifyError, ReferenceError_,
              SJError)
 
@@ -407,92 +397,23 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         return await getattr(Assessments(service.client, service.state), method)(*args, **kwargs)
 
     @server.tool(annotations=READ)
-    async def recruiter_card(vacancy_id: str, version: int | None = None) -> dict:
-        """The criteria card of a vacancy (the latest version, or the one given) with its version history; without a
-        card, the role templates to start from. Cards are kept per hh employer account, locally."""
-        return await explained(assessing("card", vacancy_id, version))
-
-    @server.tool(annotations=CARD)
-    async def recruiter_card_save(vacancy_id: str, card: dict | None = None, edits: list[dict] | None = None,
-                                  note: str | None = None) -> dict:
-        """Save the criteria card of a vacancy as the human set it; every save is a new version. Pass either
-        `card` — {"title", "instructions", "criteria": [{"id": "snake_case", "label", "kind": "knockout" |
-        "required" | "preferred" | "red_flag", "weight": 1-100 (required and preferred only), "hint",
-        "basis" (knockout only: location, work_permit, license, experience, education, language, schedule,
-        salary, other)}]} — or `edits` to the latest version: {"op": "add", "criterion": {...}},
-        {"op": "update", "id", "set": {...}}, {"op": "remove", "id"}, {"op": "title" | "instructions", "text"}.
-        Age, gender, photo, family status and nationality are refused as criteria. Local only: hh is not touched."""
-        return await explained(assessing("card_save", vacancy_id, card, edits, note))
-
-    @server.tool(annotations=READ)
-    async def recruiter_card_prepare(vacancy_id: str, template: str | None = None) -> dict:
-        """A task for you: draft a criteria card from the hh vacancy (optionally from a role template listed by
-        recruiter_card). Answer the prompt and pass the JSON to recruiter_submit; the result is a proposal the
-        human corrects before recruiter_card_save."""
-        return await explained(assessing("prepare", "card", vacancy_id=vacancy_id, template=template))
-
-    @server.tool(annotations=READ)
-    async def recruiter_fit_prepare(negotiation_id: str | None = None, vacancy_id: str | None = None,
-                                    resume_id: str | None = None) -> dict:
-        """A task for you: judge a resume against the saved criteria card of the vacancy, criterion by criterion,
-        with verbatim quotes. Pass negotiation_id (an hh response: its resume and vacancy are used, and the score is
-        kept for recruiter_matrix), or vacancy_id and resume_id. Answer the prompt and pass the JSON to
-        recruiter_submit."""
-        return await explained(assessing("prepare", "fit", negotiation_id=negotiation_id, vacancy_id=vacancy_id,
-                                         resume_id=resume_id))
-
-    @server.tool(annotations=READ)
     async def recruiter_pair_prepare(resume_a_id: str, resume_b_id: str) -> dict:
         """A task for you: compare two resumes side by side, without a score and without naming who is better.
         Answer the prompt and pass the JSON to recruiter_submit."""
         return await explained(assessing("prepare", "pair", resume_a_id=resume_a_id, resume_b_id=resume_b_id))
 
     @server.tool(annotations=READ)
-    async def recruiter_summary_prepare(resume_id: str, vacancy_id: str | None = None) -> dict:
-        """A task for you: a grounded summary of a candidate (who, strengths, risks, questions), in the light of the
-        vacancy's criteria card when vacancy_id is given. Answer the prompt and pass the JSON to recruiter_submit."""
-        return await explained(assessing("prepare", "summary", resume_id=resume_id, vacancy_id=vacancy_id))
+    async def recruiter_summary_prepare(resume_id: str) -> dict:
+        """A task for you: a grounded summary of a candidate (who, strengths, risks, questions), without a score.
+        Answer the prompt and pass the JSON to recruiter_submit."""
+        return await explained(assessing("prepare", "summary", resume_id=resume_id))
 
-    @server.tool(annotations=CARD)
+    @server.tool(annotations=READ)
     async def recruiter_submit(task_id: str, answer: dict | str) -> dict:
         """Your answer to a task from a recruiter_*_prepare tool: the JSON object it asked for. The program checks
-        it (the task, the criteria, every quote against the resume) and returns the report with the score it
-        computed; the score of a fit prepared for an hh response is kept locally. A refusal lists what to fix —
-        then submit the whole corrected answer again."""
+        it (the task, every quote against the resume) and returns the report. A refusal lists what to fix — then
+        submit the whole corrected answer again."""
         return await explained(assessing("submit", task_id, answer))
-
-    @server.tool(annotations=READ)
-    async def recruiter_score_queue(vacancy_id: str, collection: str = "response", limit: int = 20,
-                                    retry_failed: bool = False) -> dict:
-        """The responses to a vacancy not yet scored under the latest version of its criteria card (the whole hh
-        list of the collection is read). Score each with recruiter_fit_prepare(negotiation_id) and recruiter_submit.
-        Responses that could not be scored (resume gone from hh) are listed apart; retry_failed lists them again."""
-        return await explained(assessing("score_queue", vacancy_id, collection, limit, retry_failed))
-
-    @server.tool(annotations=READ)
-    async def recruiter_matrix(vacancy_id: str, sort: str = "score", order: str | None = None,
-                               card_version: int | None = None) -> dict:
-        """The kept scores of a vacancy's responses as a table «candidates × criteria» of one card version (the
-        latest by default). sort: score (default; without a score after, knock-outs last), date, experience, age;
-        order: asc or desc (each sort has its own default). Age is shown only when sorting by it."""
-        return await explained(assessing("matrix", vacancy_id, sort, order, card_version))
-
-    @server.tool(annotations=READ)
-    async def recruiter_shortlist(vacancy_id: str, negotiation_ids: list[str] | None = None, top: int | None = None,
-                                  card_version: int | None = None, format: str | None = None) -> dict:
-        """The shortlist document (Markdown) of a vacancy: the responses named in negotiation_ids, in that order,
-        or the top by score without knock-outs (5 by default): criteria with explanations, verdict, interview
-        questions. No contacts and no age. format pdf or docx also writes it as a file in the brand of
-        RECRUITER_HOME/brand (released only without a candidate's contact)."""
-        async def make():
-            out = await assessing("shortlist", vacancy_id, negotiation_ids, top, card_version)
-            if format:
-                out["file"] = str(shortlist_file(out["document"], service.cfg.home,
-                                                 f"shortlist-{hh.seg(vacancy_id)}-v{out['card_version']}",
-                                                 str(format).lower(), time.time()))
-                out["next"] = "Give the human the file; it holds no contacts and no age."
-            return out
-        return await explained(make())
 
     async def versions(method: str, *args, **kwargs):
         home = service.cfg.home

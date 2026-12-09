@@ -62,7 +62,7 @@ CRITERIA_REQUIRED_KINDS = {"resume_vacancy", "interview_vacancy", "resume_resume
 
 # For these kinds the code checks the arithmetic of the model's score: insufficient ⇔ criterion score null;
 # under half of the weight covered ⇒ the total is null; otherwise it is the weighted mean of the covered
-# criteria (±1 for rounding). A score of a criteria card is computed by recruiter.core.scorecard instead.
+# criteria (±1 for rounding).
 SCORE_ARITHMETIC_KINDS = {"interview_vacancy"}
 
 # Prompt templates shipped with the package (recruiter/assess/prompts).

@@ -8,9 +8,9 @@ recruiter.service for what happens to the draft on each outcome. A confirmation 
 the whole preview will be shown where they answer (display.py), and writing happens only in a direct chat or
 locally (access.py).
 
-Assessment tools ask the model of the plugin's own auxiliary task (`recruiter_assess`: the profile's main model
-until the person picks another one in Hermes) through `ctx.llm`, and the program checks and scores its answer
-(recruiter.assess.service). They read hh and write only the plugin's own database, so they pass the gate as reads.
+Assessment tools (two resumes side by side, a candidate summary; no score) ask the model of the plugin's own
+auxiliary task (`recruiter_assess`: the profile's main model until the person picks another one in Hermes) through
+`ctx.llm`, and the program checks its answer (recruiter.assess.service). They read hh and write only the plugin's own database, so they pass the gate as reads.
 
 Hermes runs tool handlers on worker threads and their own event loops, so each call opens its own SQLite
 handle and closes it before returning; only the approval evidence is shared, under a lock.
@@ -28,14 +28,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 from recruiter.assess import Rejected
-from recruiter.assess.scoring import ScoreError
 from recruiter.assess.service import Assessments
 from recruiter.boards.hh import client as hh
 from recruiter.boards.hh.oauth import HHConfig, code
 from recruiter.core.confirm import TTL_SECONDS, ConfirmError, Draft, Gate
 from recruiter.core.home import ensure_dir
 from recruiter.core.locking import LockTimeout
-from recruiter.core.scorecard import CardError
 from recruiter.core.state import NewerSchema, State
 from recruiter.cv.brand import BrandError
 from recruiter.market.apify import ApifyError, Where
@@ -43,7 +41,7 @@ from recruiter.market.apify import from_settings as apify_from_settings
 from recruiter.market.snapshot import MarketError, snapshot
 from recruiter.verify.companies import VerifyError, verify
 from recruiter.verify.references import ReferenceError_, References
-from recruiter.cv.service import ClientVersions, CvError, ReleaseBlocked, resume_dirs, shortlist_file
+from recruiter.cv.service import ClientVersions, CvError, ReleaseBlocked, resume_dirs
 from recruiter.hermes import access, display, schemas
 from recruiter.hermes.approvals import Approvals, Busy, hermes_tool_call_id
 from recruiter.hermes.auth import SIGN_IN, HermesAuth, NotRouted, Request, SignInUnavailable
@@ -57,13 +55,9 @@ PLUGIN = "hermes-recruiter"
 SETTINGS = ("HH_CLIENT_ID", "HH_CLIENT_SECRET", "HH_USER_AGENT")
 STATE_FILE = "state.sqlite"
 AUX_TASK = "recruiter_assess"
-AUX_TIMEOUT = 240           # seconds: a fit answer is a long JSON; Hermes's default for a task is 60
+AUX_TIMEOUT = 240           # seconds: a comparison or a client version is a long JSON; Hermes's default is 60
 
 
-
-def _version(value) -> int | None:
-    """A card version the model passed: an integer, or none for the latest."""
-    return int(value) if value not in (None, "") else None
 
 class ModelError(RuntimeError):
     """The model of the assessment task did not answer, or answered twice with nothing the program could use."""
@@ -72,7 +66,7 @@ class ModelError(RuntimeError):
 # Refusals the model must read to act on; their text is safe by construction (no tokens, only hh codes).
 EXPLAINED = (ConfirmError, Refused, hh.HHError, hh.HHAuthError, hh.NoChatError, hh.StageActionError, hh.UnsafeId,
              hh.UnsafeURL, hh.VacancyWritesDisabled, LockTimeout, NewerSchema, SignInUnavailable, NotRouted,
-             CardError, ScoreError, ModelError, CvError, ReleaseBlocked, BrandError, MarketError, ApifyError,
+             ModelError, CvError, ReleaseBlocked, BrandError, MarketError, ApifyError,
              VerifyError, ReferenceError_)
 ASSESS = {s["name"] for s in schemas.ASSESS}
 MODEL_HINT = (f"pick another model for the auxiliary task {AUX_TASK} (`hermes model` → auxiliary models, or "
@@ -471,44 +465,13 @@ class Shell:
                                       boards=args.get("boards") or (), apify=apify_from_settings(self.secret),
                                       where=where, limit=int(limit) if limit not in (None, "") else None)
             a = Assessments(self.service("-", state).client, state, clock=self.clock)
-            vacancy = str(args.get("vacancy_id") or "")
-            if name == "recruiter_card":
-                version = args.get("version")
-                return await a.card(vacancy, _version(version))
-            if name == "recruiter_card_save":
-                return await a.card_save(vacancy, args.get("card"), args.get("edits"), args.get("note"))
-            if name == "recruiter_matrix":
-                return await a.matrix(vacancy, args.get("sort") or "score", args.get("order"),
-                                      _version(args.get("card_version")))
-            if name == "recruiter_shortlist":
-                ids = args.get("negotiation_ids")
-                out = await a.shortlist(vacancy, [str(i) for i in ids] if isinstance(ids, list) else None,
-                                        args.get("top"), _version(args.get("card_version")))
-                if args.get("format"):
-                    out["file"] = str(shortlist_file(out["document"], Path(self.data_dir()),
-                                                     f"shortlist-{hh.seg(vacancy)}-v{out['card_version']}",
-                                                     str(args["format"]).lower(), self.clock()))
-                    out["next"] = f"Send the human the file: the line MEDIA:{out['file']} in your reply."
-                return out
-            if name == "recruiter_score_responses":
-                try:
-                    return await a.score_pass(vacancy, self.generate("fit"), str(args.get("collection") or "response"),
-                                              args.get("limit"), bool(args.get("retry_failed")))
-                except ModelError as exc:
-                    raise ModelError(f"{exc} The scores made before this stay kept; call again to go on.") from None
-            by_response = name == "recruiter_fit" and args.get("negotiation_id") not in (None, "")
-            kind, required, optional = {
-                "recruiter_card_draft": ("card", ("vacancy_id",), ("template",)),
-                "recruiter_fit": (("fit", ("negotiation_id",), ("vacancy_id", "resume_id")) if by_response else
-                                  ("fit", ("vacancy_id", "resume_id"), ())),
-                "recruiter_compare": ("pair", ("resume_a_id", "resume_b_id"), ()),
-                "recruiter_summary": ("summary", ("resume_id",), ("vacancy_id",))}[name]
+            kind, required = {"recruiter_compare": ("pair", ("resume_a_id", "resume_b_id")),
+                              "recruiter_summary": ("summary", ("resume_id",))}[name]
             missing = [f for f in required if args.get(f) in (None, "")]
             if missing:
                 raise Refused(f"{name} needs {', '.join(missing)}.")
             try:
-                return await a.run(kind, self.generate(kind), **{f: str(args[f]) for f in required + optional
-                                                                 if args.get(f) not in (None, "")})
+                return await a.run(kind, self.generate(kind), **{f: str(args[f]) for f in required})
             except Rejected as exc:
                 if exc.code == "invalid_output":
                     raise ModelError("The model gave no answer the program could use, twice: " + "; ".join(exc.reasons)
@@ -798,9 +761,8 @@ def register(ctx, request: Request) -> Shell:
     shell = Shell(ctx.get_config, request, llm=lambda: ctx.llm, post=getattr(ctx, "post_message", None))
     # The assessment model is a slot of its own, so the person can give it another model than the chat's.
     ctx.register_auxiliary_task(AUX_TASK, display_name="Recruiter: assessing candidates",
-                                description="Judges resumes against a vacancy's criteria card, compares and "
-                                            "summarises candidates for hermes-recruiter; the plugin checks every "
-                                            "answer and computes the score.",
+                                description="Compares and summarises candidates and writes client versions of "
+                                            "resumes for hermes-recruiter; the plugin checks every answer.",
                                 defaults={"timeout": AUX_TIMEOUT})
     for schema in schemas.ALL:
         ctx.register_tool(name=schema["name"], toolset=PLUGIN, schema=schema, handler=shell.handler(schema["name"]),

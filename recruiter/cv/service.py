@@ -26,7 +26,6 @@ from recruiter.assess.source import from_hh_vacancy
 from recruiter.boards.hh import client as hh
 from recruiter.core.home import ensure_dir
 from recruiter.cv import brand as B
-from recruiter.cv import contacts as C
 from recruiter.cv import compose, contract, extract, render
 from recruiter.cv.source import CvSource, from_file, from_hh
 
@@ -316,19 +315,6 @@ def release(md: str, home: Path, stem: str, fmt: str, brand: B.Brand | None, now
         return final
     finally:
         tmp.unlink(missing_ok=True)
-
-
-GLYPHS = str.maketrans({"✅": "✓", "❌": "✗"})     # emoji the bundled font has no glyph for
-
-
-def shortlist_file(document: str, home: Path, stem: str, fmt: str, now: float) -> Path:
-    """The shortlist document as a PDF or DOCX in the brand; released only without a candidate's contact."""
-    brand = B.load(home)
-
-    def check(seen: str) -> list[str]:
-        found = C.personal(seen, brand.contacts)
-        return ["a contact: " + ", ".join(sorted({c.kind for c in found}))] if found else []
-    return release(document.translate(GLYPHS), home, stem, fmt, brand, now, check, "Шортлист кандидатов")
 
 
 def compose_text(md: str) -> str:

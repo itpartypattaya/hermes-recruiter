@@ -22,16 +22,12 @@ Each version is a finished release. Dates are not promised; the order is.
 - Contacts removed before the model (optional) and checked in the finished file; brand kit from config
   (name, logo, colours, footer, font); PDF text extraction without AGPL dependencies; resume cache with a TTL.
 
-## v0.3 — screening by your criteria
-- A criteria card per vacancy, written by the user in plain words and versioned: knock-outs, must-haves,
-  weighted nice-to-haves, red flags. Age, gender, photo, family status and nationality are never criteria;
-  age (when given) is only a sort key.
-- Fit assessment: the model returns per-criterion evidence with quotes; the score is computed by code, and
-  is empty when less than half of the weight is covered. Interview questions for gaps and contradictions.
-- Candidate vs candidate comparison (no score, no winner), a grounded candidate summary, a shortlist document.
+## v0.3 — candidates side by side, without a score
+- Candidate vs candidate comparison (no score, no winner) and a grounded candidate summary.
 - In MCP the model of the client does the reading (`*_prepare` / `*_submit` with schema checks).
-- The etalon: the screening measured against the recruiter's own decisions in the hh funnel, with the model,
-  the sample and the thresholds fixed before the run (`recruiter etalon`).
+- Removed: scoring responses against a criteria card (with its matrix, shortlist and etalon). Measured against the
+  recruiter's own decisions on three real vacancies, it kept the invited but cut few of the rejected, and those
+  decisions rested largely on what a resume does not show. Releases up to v0.1.2 still include it.
 
 ## v0.3.1 — batch replies
 - One confirmation for a list of replies: a digest of the list, the status of each pair stored, stop on rate
@@ -40,7 +36,7 @@ Each version is a finished release. Dates are not promised; the order is.
   got no clear answer (a message, a publication), approved like any write.
 
 ## v0.4 — vacancies and the market
-- Brief → vacancy text → checks (discriminatory requirements, salary range, empty fields) → draft in the hh
+- Brief → vacancy text → checks (hh's required fields, salary range) → draft in the hh
   account (confirmed) → publication with the publication type and the remaining quota (confirmed).
 - Market research by role and region: hh search with the user's token (salary ranges, skills, who hires) and
   the open data of trudvsem.ru.

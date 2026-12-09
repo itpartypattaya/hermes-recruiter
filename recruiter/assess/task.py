@@ -1,11 +1,10 @@
 """An assessment task given to a model, and the binding of its answer to the task.
 
-prepare_*() builds the prompt and a Task: the kind, the version of the prompt template, the card version it was
-built for, the sha256 of every source text. The task id is a digest of all that, so the same input gives the same
-task. The task (without any source text) is stored under the employer account (State.insert_task); an answer is
-accepted only for a task issued under the same account, against the same card version and the same source
-texts, and it must repeat the task id. A model that answers a task for another candidate, or after the resume
-changed, is refused instead of scored.
+prepare_*() builds the prompt and a Task: the kind, the version of the prompt template, the sha256 of every
+source text. The task id is a digest of all that, so the same input gives the same task. The task (without any
+source text) is stored under the employer account (State.insert_task); an answer is accepted only for a task
+issued under the same account, against the same source texts, and it must repeat the task id. A model that
+answers a task for another candidate, or after the resume changed, is refused instead of taken.
 """
 from __future__ import annotations
 
@@ -22,20 +21,16 @@ from recruiter.core.state import State
 @dataclass(frozen=True)
 class Task:
     id: str
-    kind: str                     # fit | pair | summary | card
+    kind: str                     # pair | summary
     prompt_version: str
     sources: dict                 # role → {"ref": ..., "digest": sha256 of the text}
-    card: dict | None = None      # {"vacancy": ..., "version": ..., "digest": ...} for a fit or a summary
-    negotiation: str | None = None  # the hh response a fit scores: its score is kept (recruiter.assess.scoring)
 
     def to_dict(self) -> dict:
-        return {"id": self.id, "kind": self.kind, "prompt_version": self.prompt_version, "sources": self.sources,
-                "card": self.card, "negotiation": self.negotiation}
+        return {"id": self.id, "kind": self.kind, "prompt_version": self.prompt_version, "sources": self.sources}
 
     @classmethod
     def from_dict(cls, data: dict) -> Task:
-        return cls(id=data["id"], kind=data["kind"], prompt_version=data["prompt_version"], sources=data["sources"],
-                   card=data.get("card"), negotiation=data.get("negotiation"))
+        return cls(id=data["id"], kind=data["kind"], prompt_version=data["prompt_version"], sources=data["sources"])
 
 
 @dataclass(frozen=True)
@@ -44,12 +39,9 @@ class Prepared:
     prompt: str
 
 
-def new_task(kind: str, prompt_version: str, sources: list[Source], card: dict | None = None,
-             negotiation: str | None = None) -> Task:
-    body = {"kind": kind, "prompt_version": prompt_version, "card": card,
+def new_task(kind: str, prompt_version: str, sources: list[Source]) -> Task:
+    body = {"kind": kind, "prompt_version": prompt_version,
             "sources": {s.role: {"ref": s.ref, "digest": s.digest} for s in sources}}
-    if negotiation is not None:      # a task bound to a response is another task than the same resume alone
-        body["negotiation"] = negotiation
     canonical = json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return Task(id=hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:24], **body)
 
@@ -68,9 +60,9 @@ def load(state: State, employer: str, task_id: str, kind: str | None = None) -> 
     return Task.from_dict(json.loads(row["payload"]))
 
 
-def bind(task: Task, kind: str, sources: list[Source], card: dict | None = None) -> dict[str, Source]:
+def bind(task: Task, kind: str, sources: list[Source]) -> dict[str, Source]:
     """The sources by role, checked against the task: the same roles, the same documents (two resumes stripped of
-    names can have the same text, so the id counts too), the same texts, the same card version."""
+    names can have the same text, so the id counts too), the same texts."""
     if task.kind != kind:
         raise Rejected("wrong_task", f"Task {task.id} is a {task.kind} task, not {kind}.")
     by_role = {s.role: s for s in sources}
@@ -82,9 +74,6 @@ def bind(task: Task, kind: str, sources: list[Source], card: dict | None = None)
                                          f"not {by_role[role].ref}.")
         if by_role[role].digest != ref["digest"]:
             raise Rejected("stale_task", f"The {role} changed since task {task.id} was prepared: prepare it again.")
-    if task.card != card:
-        raise Rejected("stale_task", f"Task {task.id} was prepared for another version of the criteria card: "
-                                     "prepare it again.")
     return by_role
 
 

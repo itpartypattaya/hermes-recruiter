@@ -22,9 +22,20 @@ from typing import NamedTuple
 
 from recruiter.assess import Rejected
 from recruiter.core import grounding
-from recruiter.core.scorecard import stems
 from recruiter.cv import contacts as C
 from recruiter.cv.source import CvSource
+
+
+WORD = re.compile(r"[0-9a-zа-яё]+", re.IGNORECASE)
+# Stems of words every resume line or criterion may carry ("Опыт работы:", "Должность:", "Период:").
+NO_SIGNAL = {"опыт", "работ", "есть", "налич", "должн", "перио", "более", "менее"}
+
+
+def stems(text: str) -> set[str]:
+    """Crude stems: the first five letters of words of three letters or more (or with a digit)."""
+    words = (w.lower().replace("ё", "е") for w in WORD.findall(text or ""))
+    return {w[:5] for w in words if len(w) >= 3 or any(ch.isdigit() for ch in w)} - NO_SIGNAL
+
 
 LEVELS = ("L0", "L1", "L2", "L3")
 MAX = {"profile": 1500, "item": 300, "competency": 90, "line": 200, "generalized": 90, "items": 12, "jobs": 20}

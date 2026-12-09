@@ -1,9 +1,9 @@
-"""Local state in SQLite: drafts waiting for a human and what was done with them; criteria cards, the
-assessment tasks given to a model and the scores of responses.
+"""Local state in SQLite: drafts waiting for a human and what was done with them; the assessment tasks given to a
+model.
 
 No candidate database (hh.ru terms, 4.3): rows hold ids, statuses, the text the human approved (a draft with a
-known outcome is kept 30 days, core.confirm.KEEP_SECONDS; one whose outcome is unknown stays), criteria
-cards, digests of sources and scores of responses to the employer's own vacancies (kept 180 days), not resumes. Every row carries the hh employer it was made under: after a sign-in to another employer
+known outcome is kept 30 days, core.confirm.KEEP_SECONDS; one whose outcome is unknown stays) and digests of
+sources, not resumes. Every row carries the hh employer it was made under: after a sign-in to another employer
 account the old rows are not used. The schema version lives in `PRAGMA user_version`; each migration runs in its own
 write transaction and re-reads the version inside it, so two processes opening a new file at once
 do not both run the same migration.
@@ -14,7 +14,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 MIGRATIONS: dict[int, tuple[str, ...]] = {
     1: (
@@ -66,7 +66,7 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         "ALTER TABLE drafts ADD COLUMN manager TEXT NOT NULL DEFAULT ''",
     ),
     4: (
-        # The score of a response under one version of the vacancy's criteria card (recruiter.assess.scoring): the
+        # The score of a response under one version of the vacancy's criteria card (dropped in schema 9): the
         # numbers and statuses the program computed, the model's explanations without quotes from the resume, and
         # what the matrix sorts by. 'failed': the response could not be scored (its resume is gone, the model gave
         # no usable answer); the matrix lists it apart and a pass skips it unless asked to retry.
@@ -190,6 +190,14 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         # A publication a person marked as published after checking the hh account: when, and the approved draft.
         "ALTER TABLE vacancy_publications ADD COLUMN checked_at REAL",
         "ALTER TABLE vacancy_publications ADD COLUMN check_draft TEXT",
+    ),
+    9: (
+        # The scoring against criteria cards is gone: its scores (with the candidates' names and ages) and the cards
+        # go with it. Their 180-day cleanup lived in the removed code, so the rows would otherwise stay for good;
+        # secure_delete zeroes the freed pages. The tasks of the removed kinds can no longer be answered.
+        "DROP TABLE scores",
+        "DROP TABLE cards",
+        "DELETE FROM assess_tasks WHERE kind IN ('card', 'fit')",
     ),
 }
 
@@ -455,46 +463,6 @@ class State:
             (ids, ids, now, check_draft, now, employer, hh_draft, attempt, stale_before))
         return cur.rowcount == 1
 
-    # ── criteria cards ────────────────────────────────────────────────────────
-
-    def save_card(self, employer: str, vacancy: str, body: dict, digest: str, created_at: float,
-                  note: str | None = None) -> tuple[int, bool]:
-        """(version, created). A new version is the latest + 1, numbered inside one write transaction, so two
-        processes saving at once get two versions; saving what the latest version already holds creates nothing."""
-        self._db.execute("BEGIN IMMEDIATE")
-        try:
-            row = self._db.execute(
-                "SELECT version, digest FROM cards WHERE employer = ? AND vacancy = ? ORDER BY version DESC LIMIT 1",
-                (employer, vacancy)).fetchone()
-            if row and row["digest"] == digest:
-                self._db.execute("COMMIT")
-                return row["version"], False
-            version = (row["version"] if row else 0) + 1
-            self._db.execute(
-                "INSERT INTO cards (employer, vacancy, version, body, digest, note, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (employer, vacancy, version, json.dumps(body, ensure_ascii=False, sort_keys=True), digest, note,
-                 created_at))
-            self._db.execute("COMMIT")
-            return version, True
-        except BaseException:
-            self._db.execute("ROLLBACK")
-            raise
-
-    def get_card(self, employer: str, vacancy: str, version: int | None = None) -> sqlite3.Row | None:
-        """One version of the card, the latest when version is None."""
-        if version is None:
-            return self._db.execute(
-                "SELECT * FROM cards WHERE employer = ? AND vacancy = ? ORDER BY version DESC LIMIT 1",
-                (employer, vacancy)).fetchone()
-        return self._db.execute("SELECT * FROM cards WHERE employer = ? AND vacancy = ? AND version = ?",
-                                (employer, vacancy, version)).fetchone()
-
-    def card_versions(self, employer: str, vacancy: str) -> list[sqlite3.Row]:
-        return self._db.execute(
-            "SELECT version, digest, note, created_at FROM cards WHERE employer = ? AND vacancy = ? ORDER BY version",
-            (employer, vacancy)).fetchall()
-
     # ── assessment tasks ──────────────────────────────────────────────────────
 
     def insert_task(self, employer: str, task_id: str, kind: str, payload: dict, created_at: float) -> None:
@@ -506,19 +474,6 @@ class State:
     def get_task(self, employer: str, task_id: str) -> sqlite3.Row | None:
         return self._db.execute("SELECT * FROM assess_tasks WHERE employer = ? AND id = ?",
                                 (employer, task_id)).fetchone()
-
-    # ── scores of responses ───────────────────────────────────────────────────
-
-    SCORE_COLUMNS = ("employer", "vacancy", "negotiation", "card_version", "status", "score", "coverage", "outcome",
-                     "resume", "candidate", "resume_title", "responded_at", "experience_months", "age", "body",
-                     "created_at")
-
-    def save_score(self, row: dict) -> None:
-        """One response under one card version: a new score replaces the old one (a retry, a re-assessment)."""
-        values = [json.dumps(row["body"], ensure_ascii=False, sort_keys=True) if c == "body" else row.get(c)
-                  for c in self.SCORE_COLUMNS]
-        self._db.execute(f"INSERT OR REPLACE INTO scores ({', '.join(self.SCORE_COLUMNS)}) "
-                         f"VALUES ({', '.join('?' * len(self.SCORE_COLUMNS))})", values)
 
     # ── references ────────────────────────────────────────────────────────────
 
@@ -569,17 +524,3 @@ class State:
             if not wait:
                 self._db.execute(f"PRAGMA busy_timeout = {BUSY_TIMEOUT_MS}")
         return not busy
-
-    def scores(self, employer: str, vacancy: str, keep_after: float, card_version: int | None = None) -> list[dict]:
-        """The scores of a vacancy's responses under this employer, of one card version or of all. Rows older than
-        keep_after — of every vacancy and account — are deleted first: every use of the scores goes through here."""
-        self._db.execute("DELETE FROM scores WHERE created_at < ?", (keep_after,))
-        query, args = "SELECT * FROM scores WHERE employer = ? AND vacancy = ?", [employer, vacancy]
-        if card_version is not None:
-            query, args = query + " AND card_version = ?", args + [card_version]
-        rows = []
-        for row in self._db.execute(query + " ORDER BY negotiation, card_version", args).fetchall():
-            item = dict(row)
-            item["body"] = json.loads(item["body"])
-            rows.append(item)
-        return rows

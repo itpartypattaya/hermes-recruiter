@@ -1,8 +1,8 @@
-"""Candidate assessment: fit to a criteria card, candidate-to-candidate comparison, grounded summary.
+"""Candidate assessment without a score: candidate-to-candidate comparison and a grounded summary.
 
 The core never calls a model. It builds a task for the model (rules, the expected JSON and the source texts)
-and strictly checks the JSON that comes back: the structure, the exact set of criteria, every quote against
-the source. The score is computed by the code (recruiter.core.scorecard), never taken from the model.
+and strictly checks the JSON that comes back: the structure, every quote against the source. Neither tool scores
+a candidate.
 """
 
 
