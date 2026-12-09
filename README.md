@@ -366,6 +366,12 @@ user's knowledge. This tool takes no visible action without your approval, build
 resumes only in a short cache; the legal decision stays with you. Hiding data in client versions is not
 anonymisation under Russian law 152-FZ. This is not legal advice.
 
+**What the Hermes catalog says.** When the plugin was accepted into the Hermes plugin catalog (8 December 2026),
+the Nous Research maintainer added this disclosure to [its entry](https://github.com/NousResearch/hermes-agent/blob/main/plugin-catalog/hermes-recruiter.yaml):
+
+> Disclosure — resumes, responses and other candidate personal data from hh.ru are sent to your model provider (the chat model and the plugin's auxiliary assessment task) and stored in the profile's plugin-data/hermes-recruiter folder; messages to candidates, stage changes and vacancy saves are made on your hh employer account, and vacancy publication spends paid hh publications, each only after you approve that call in Hermes; with your APIFY_TOKEN the market tool runs paid Apify scrapers billed to your Apify account.
+
+
 ## Setup guides
 
 The detailed guides are in Russian. Where a guide shows `uvx hermes-recruiter`, use the full GitHub invocation
