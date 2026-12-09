@@ -52,10 +52,6 @@ HH_REDIRECT_URI=https://адрес-из-шага-1
 
 ## Шаг 3. Войти
 
-Пакета пока нет на PyPI: в командах ниже вместо `uvx hermes-recruiter` пишите
-`uvx --from git+https://github.com/itpartypattaya/hermes-recruiter hermes-recruiter` (или поставьте пакет из
-репозитория и вызывайте `hermes-recruiter`).
-
 ```
 uvx hermes-recruiter auth url
 ```

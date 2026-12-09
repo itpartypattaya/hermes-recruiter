@@ -105,7 +105,7 @@ class SummaryResult:
             lines.append("")
         if self.dropped:
             lines.append(f"УБРАНО ПРОГРАММОЙ: {len(self.dropped)} — не нашлись в указанном месте резюме "
-                         "(компания, период, цитата или число) либо касались защищённых признаков.")
+                         "(компания, период, цитата или число).")
         if self.warnings or self.model_warnings:
             lines.append("ПРЕДУПРЕЖДЕНИЯ КАЧЕСТВА: " + "; ".join(self.model_warnings + self.warnings))
         lines += ["", "—" * 3,

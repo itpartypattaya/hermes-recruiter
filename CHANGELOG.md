@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.3 — 2026-12-09
+
+The first release on PyPI (`uvx hermes-recruiter …`, `uv tool install hermes-recruiter`). Scoring of candidates is
+removed; the Hermes plugin gets chat-scoped access and signs in with the redirect already registered in the hh app.
 
 ### Removed: scoring of candidates
 
@@ -24,6 +27,12 @@
   longer flags a vacancy that limits candidates by them (hh still refuses such a vacancy). The prompts still ask the
   model to leave these topics out, and the resume still reaches the model without hh's fields for them.
 - The demo (`docs/demo`) and the assessment diagram showed the scoring and are removed.
+- From the review of the removal (Codex CLI, Antigravity): a summary prepared against a criteria card before the
+  upgrade is dropped by the migration, not answered as a general one; the migration opens a file whose scores or
+  cards table is already gone; the summary reads the referees' notes without deleting anything (`recruiter_submit`
+  is read-only); a client-CV task passed to `recruiter_submit` is refused with `recruiter_cv_submit` named; the
+  reports and prompts no longer promise a score, a verdict or a filter of protected topics, and the README and the
+  architecture diagram no longer speak of assessment.
 
 ### Hermes
 

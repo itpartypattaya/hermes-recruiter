@@ -363,6 +363,30 @@ class Summary(HermesBase):
         out = self.hermes.call("recruiter_summary", {"resume_id": R1})
         self.assertNotIn("Мария Пример", out["report"])
 
+    def test_the_summary_reads_the_notes_and_changes_nothing(self):
+        """recruiter_submit / recruiter_summary are read-only: an answer past its keeping time is left out of the
+        report, and it is the reference tools, not the summary, that delete it."""
+        for name, args in (("recruiter_reference_consent", {"resume_id": R1, "referee": "Мария Пример",
+                                                            "purpose": "РОП", "evidence": "в чате hh"}),
+                           ("recruiter_reference_note", {"resume_id": R1, "referee": "Мария Пример",
+                                                         "text": "Надёжный, выполнял план."})):
+            self.assertNotIn("error", self.hermes.call(name, args))
+        db = Path(self.hermes.plugin_data_dir("hermes-recruiter")) / "state.sqlite"
+        con = sqlite3.connect(db)
+        try:
+            con.execute("UPDATE references_ SET created_at = 1.0")          # far past its keeping time
+            con.commit()
+        finally:
+            con.close()
+        self.answers(as_json(summary_answer))
+        out = self.hermes.call("recruiter_summary", {"resume_id": R1})
+        self.assertNotIn("Мария Пример", out["report"])
+        con = sqlite3.connect(db)
+        try:
+            self.assertEqual(con.execute("SELECT COUNT(*) FROM references_").fetchone()[0], 1)
+        finally:
+            con.close()
+
     def test_a_file_check_without_hh_settings(self):
         self.hermes.secrets.pop("HH_USER_AGENT")
         out = self.hermes.call("recruiter_verify_companies",

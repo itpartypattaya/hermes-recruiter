@@ -81,10 +81,10 @@ EVIDENCE_STATUS_LABELS = {"supported": "подтверждено", "partial": "�
                           "conflicting": "противоречиво", "insufficient": "мало данных",
                           "not_mentioned": "не упомянуто"}
 
-# The report promises only what the code checks: findings are grounded in quotes; a score and a verdict are the
-# model's reading of them.
-REPORT_CLAIM = ("Инструмент скрининга: находки подкреплены цитатами из документов, балл и вердикт — оценка "
-                "модели по ним, а не цитата. Решение всегда за рекрутером.")
+# The report promises only what the code checks: findings are grounded in quotes; the conclusions are the model's
+# reading of them.
+REPORT_CLAIM = ("Находки подкреплены цитатами из документов; выводы — прочтение модели по ним, а не цитата. "
+                "Решение всегда за рекрутером.")
 
 
 # ── prompt ────────────────────────────────────────────────────────────────────

@@ -195,9 +195,11 @@ MIGRATIONS: dict[int, tuple[str, ...]] = {
         # The scoring against criteria cards is gone: its scores (with the candidates' names and ages) and the cards
         # go with it. Their 180-day cleanup lived in the removed code, so the rows would otherwise stay for good;
         # secure_delete zeroes the freed pages. The tasks of the removed kinds can no longer be answered.
-        "DROP TABLE scores",
-        "DROP TABLE cards",
+        "DROP TABLE IF EXISTS scores",
+        "DROP TABLE IF EXISTS cards",
         "DELETE FROM assess_tasks WHERE kind IN ('card', 'fit')",
+        # A summary prepared against a card would be answered as a general one without it: prepare it again.
+        "DELETE FROM assess_tasks WHERE kind = 'summary' AND json_extract(payload, '$.card') IS NOT NULL",
     ),
 }
 
@@ -498,11 +500,14 @@ class State:
                                "AND referee = ?", (note, now, employer, candidate, referee))
         return cur.rowcount == 1
 
-    def references(self, employer: str, candidate: str, keep_after: float) -> list[dict]:
-        """The references of a candidate under this employer; rows older than keep_after go first, of every account."""
-        self._db.execute("DELETE FROM references_ WHERE created_at < ?", (keep_after,))
+    def references(self, employer: str, candidate: str, keep_after: float, purge: bool = True) -> list[dict]:
+        """The references of a candidate under this employer kept after keep_after. purge: the older rows, of every
+        account, are deleted first (the reference tools); False for a read-only caller (the summary)."""
+        if purge:
+            self._db.execute("DELETE FROM references_ WHERE created_at < ?", (keep_after,))
         return [dict(r) for r in self._db.execute(
-            "SELECT * FROM references_ WHERE employer = ? AND candidate = ? ORDER BY referee", (employer, candidate))]
+            "SELECT * FROM references_ WHERE employer = ? AND candidate = ? AND created_at >= ? ORDER BY referee",
+            (employer, candidate, keep_after))]
 
     def delete_references(self, employer: str, candidate: str, referee: str | None = None) -> tuple[int, bool]:
         """The references deleted, and whether no copy of them is left in the database files."""

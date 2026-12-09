@@ -63,14 +63,14 @@
   <text x="145" y="134" class="name" text-anchor="middle">Hermes Agent</text>
   <text x="145" y="152" class="sub" text-anchor="middle">CLI · Desktop · editor (ACP)</text>
   <text x="145" y="166" class="sub" text-anchor="middle">Telegram · Discord · Slack</text>
-  <text x="145" y="186" class="sub" text-anchor="middle">assessment: Hermes's own model</text>
+  <text x="145" y="186" class="sub" text-anchor="middle">model: Hermes's own</text>
 
   <rect x="40" y="330" width="210" height="92" rx="6" fill="#0f172a"/>
   <rect x="40" y="330" width="210" height="92" rx="6" fill="rgba(8,51,68,0.4)" stroke="#22d3ee" stroke-width="1.5"/>
   <text x="145" y="354" class="name" text-anchor="middle">MCP client</text>
   <text x="145" y="372" class="sub" text-anchor="middle">Claude Code · Claude Desktop</text>
   <text x="145" y="386" class="sub" text-anchor="middle">Codex · Kimi Code · Codewhale</text>
-  <text x="145" y="406" class="sub" text-anchor="middle">assessment: the client's model</text>
+  <text x="145" y="406" class="sub" text-anchor="middle">model: the client's own</text>
 
   <!-- column B: shells -->
   <rect x="300" y="110" width="220" height="92" rx="6" fill="#0f172a"/>

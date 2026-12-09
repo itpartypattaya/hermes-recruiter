@@ -12,7 +12,7 @@ A resume from hh.ru is rendered without what is not a selection criterion and th
 names, contacts, photo, age and birth date, gender, citizenship, recommenders. Location, relocation, the
 permission to work, the salary expectation, experience, education, skills and languages stay.
 
-A vacancy from hh.ru keeps what a criteria card is made of: the title, the city, the required experience, the
+A vacancy from hh.ru keeps what a client version needs as its context: the title, the city, the required experience, the
 conditions, the description (its HTML turned into plain lines), key skills, languages and driving licences.
 The contacts, the manager, the address and the age restriction of the vacancy stay out.
 """
@@ -249,7 +249,7 @@ def _salary(salary: dict) -> str:
 
 
 def from_hh_vacancy(vacancy: dict) -> Source:
-    """GET /vacancies/{id} of hh.ru as the source of a criteria card (or the context of a fit)."""
+    """GET /vacancies/{id} of hh.ru as the context of a client version of a resume."""
     languages = [f"{_name(lang)} — {_name(lang.get('level'))}" for lang in vacancy.get("languages") or []
                  if isinstance(lang, dict)]
     blocks = [

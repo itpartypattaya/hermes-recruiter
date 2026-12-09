@@ -136,7 +136,7 @@ class Assessments:
         """A candidate summary shows the referees' answers the recruiter noted, apart from the resume's facts."""
         if t.kind == "summary":
             ref = (t.sources.get("resume") or {}).get("ref", "")
-            out["report"] += notes_section(self.state.references(employer, ref, self.clock() - KEEP_REFERENCES))
+            out["report"] += notes_section(self.state.references(employer, ref, self.clock() - KEEP_REFERENCES, purge=False))
         return out
 
     @staticmethod

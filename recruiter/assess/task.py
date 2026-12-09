@@ -57,6 +57,8 @@ def load(state: State, employer: str, task_id: str, kind: str | None = None) -> 
     if row is None or (kind is not None and row["kind"] != kind):
         raise Rejected("unknown_task", f"No {kind or 'assessment'} task {task_id!r} was prepared under this account: "
                                        "prepare it first.")
+    if row["kind"] == "cv":                     # the same table keeps the client-CV tasks, with another payload
+        raise Rejected("wrong_task", f"Task {task_id} is a client CV task: pass the answer to recruiter_cv_submit.")
     return Task.from_dict(json.loads(row["payload"]))
 
 

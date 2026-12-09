@@ -38,15 +38,15 @@ wheel and source archive on the [release page](https://github.com/itpartypattaya
 Start by checking that the tool launches and reading the built-in setup guide in Russian:
 
 ```text
-uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter version
-uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter setup-guide
+uvx hermes-recruiter version
+uvx hermes-recruiter setup-guide
 ```
 
 Register the MCP server using the example for your client (run one command):
 
 ```text
-claude mcp add recruiter -- uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter mcp
-codex mcp add recruiter -- uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter mcp
+claude mcp add recruiter -- uvx hermes-recruiter mcp
+codex mcp add recruiter -- uvx hermes-recruiter mcp
 ```
 
 For Claude Desktop and other stdio clients that use an `mcpServers` JSON block:
@@ -56,7 +56,7 @@ For Claude Desktop and other stdio clients that use an `mcpServers` JSON block:
   "mcpServers": {
     "recruiter": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/itpartypattaya/hermes-recruiter@main", "hermes-recruiter", "mcp"]
+      "args": ["hermes-recruiter", "mcp"]
     }
   }
 }
@@ -71,9 +71,9 @@ If a desktop client cannot find `uvx`, use its absolute path as `command`.
    with that code. If you set `RECRUITER_HOME`, use the same directory for the CLI and your MCP client.
 
    ```text
-   uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter auth url
-   uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter auth exchange YOUR_CODE
-   uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter doctor
+   uvx hermes-recruiter auth url
+   uvx hermes-recruiter auth exchange YOUR_CODE
+   uvx hermes-recruiter doctor
    ```
 
 3. Once `doctor: OK` appears, restart your MCP client and ask it to list your open hh.ru vacancies. Enable writes
@@ -81,8 +81,7 @@ If a desktop client cannot find `uvx`, use its absolute path as `command`.
 4. To try it without hh.ru, create `inbox` under the data folder, put a synthetic `.txt` resume there, and ask
    the agent to run `recruiter_cv_clean` on the file. This uses the local L0 contact-removal tool.
 
-For frequent CLI use, install from GitHub with
-`uv tool install git+https://github.com/itpartypattaya/hermes-recruiter@main`. The CLI also includes
+For frequent CLI use, install it with `uv tool install hermes-recruiter`. The CLI also includes
 `hermes-recruiter watch` for scheduled token health checks. See the [watch setup](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/hh.md).
 
 ### Hermes Agent plugin
@@ -103,7 +102,7 @@ The same Python core runs in two shells. Pick the one that matches where you alr
 
 - **A [Hermes Agent](https://hermes-agent.nousresearch.com) plugin.** Hermes keeps your hh sign-in, asks you to
   approve each write in its own approval window (the terminal, Desktop, or buttons in Telegram, Discord and Slack),
-  and runs the assessment on its own model.
+  and writes comparisons, summaries and client versions with its own model.
 - **An MCP server** for Claude Code, Claude Desktop, Codex, Kimi Code, Codewhale and other MCP clients over stdio.
   The client's model does the reasoning; the server checks its work, keeps the drafts and talks to hh.
 
@@ -246,7 +245,7 @@ with the reasons: over MCP the client's model fixes it and submits again; in Her
   process a file someone sent in another chat of the same profile if they know its path. To keep resumes to one
   chat or topic, set `attachments_chat` in the plugin's settings, in the same form as an `allowed_chats` entry:
   elsewhere, local sessions included, the tools then read only the plugin's inbox and `RECRUITER_CV_DIRS`.
-- **The model.** The assessment and client versions use the plugin's auxiliary task `recruiter_assess`: the
+- **The model.** Comparisons, summaries and client versions use the plugin's auxiliary task `recruiter_assess`: the
   profile's main model until you pick another one in `hermes model`.
 - **Long previews** (batches, a vacancy draft) are posted as a message of their own, which needs a chat of the
   messaging gateway on Hermes 0.23.6 or later. In Hermes on the computer, use the MCP server or the hh account for
@@ -286,7 +285,7 @@ usage reports and no update checks.
 
 | Service | When | What goes there | Shell |
 |---|---|---|---|
-| `api.hh.ru` | every tool that works with hh data: reading and writing, assessment and client versions of hh resumes, the company check by resume id, `recruiter_market`, `recruiter_doctor`; the CLI's `watch` | your requests to hh. In Hermes they go through Hermes, which attaches your sign-in | both |
+| `api.hh.ru` | every tool that works with hh data: reading and writing, comparisons, summaries and client versions of hh resumes, the company check by resume id, `recruiter_market`, `recruiter_doctor`; the CLI's `watch` | your requests to hh. In Hermes they go through Hermes, which attaches your sign-in | both |
 | `hh.ru` sign-in page, `api.hh.ru` token endpoint | sign-in and token refresh | your app's id to the sign-in page; the app secret with the sign-in code, later with the refresh token, to the token endpoint. In Hermes, Hermes does all of this itself | both |
 | `opendata.trudvsem.ru` («Работа России» open data) | `recruiter_market` | the search text and the region; no key | both |
 | `api.apify.com` (only with your `APIFY_TOKEN`) | `recruiter_market` for Avito Rabota, rabota.ru, LinkedIn, Indeed; hh.ru only when requested explicitly and the direct hh search failed due to missing sign-in | the search text, the region and the board, with your token; each run capped in dollars | both |
@@ -315,7 +314,7 @@ lazy: old rows and files go the next time the plugin works with that table or fo
 | Drafts, approved or not: the text, the recipient, the preview (it names the candidate), the outcome | `state.sqlite` (with its `-wal`/`-shm` files) | a draft with a known outcome is deleted after 30 days; one whose outcome is unknown, or that is stuck mid-confirmation, is kept until checked. Do not delete the file to clean up: it also holds the journals that stop a second send or publication |
 | The batch journal | `state.sqlite` | 180 days after a row last changed |
 | Vacancy publications | `state.sqlite` | a refused one 180 days; a published or unclear one is kept, as it blocks a second publication |
-| Assessment tasks (a digest of the resume, not its text); client-version tasks (the file path and the lines you asked to hide) | `state.sqlite` | kept |
+| Comparison and summary tasks (a digest of the resume, not its text); client-version tasks (the file path and the lines you asked to hide) | `state.sqlite` | kept |
 | References: the consent you recorded and the referee's answer | `state.sqlite` | 180 days from the consent, or earlier with `recruiter_reference_delete` |
 | Downloaded resume PDFs | `cache/resumes` | older than 30 days: deleted at the next download |
 | Client versions you made | `files` | older than 30 days: deleted when the next file is made |
@@ -337,7 +336,7 @@ anonymisation under Russian law 152-FZ. This is not legal advice.
 **What the Hermes catalog says.** When the plugin was accepted into the Hermes plugin catalog (8 December 2026),
 the Nous Research maintainer added this disclosure to [its entry](https://github.com/NousResearch/hermes-agent/blob/main/plugin-catalog/hermes-recruiter.yaml):
 
-> Disclosure — resumes, responses and other candidate personal data from hh.ru are sent to your model provider (the chat model and the plugin's auxiliary assessment task) and stored in the profile's plugin-data/hermes-recruiter folder; messages to candidates, stage changes and vacancy saves are made on your hh employer account, and vacancy publication spends paid hh publications, each only after you approve that call in Hermes; with your APIFY_TOKEN the market tool runs paid Apify scrapers billed to your Apify account.
+> Disclosure — resumes, responses and other candidate personal data from hh.ru are sent to your model provider (the chat model and the plugin's auxiliary task `recruiter_assess`) and stored in the profile's plugin-data/hermes-recruiter folder; messages to candidates, stage changes and vacancy saves are made on your hh employer account, and vacancy publication spends paid hh publications, each only after you approve that call in Hermes; with your APIFY_TOKEN the market tool runs paid Apify scrapers billed to your Apify account.
 
 
 ## Setup guides

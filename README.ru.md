@@ -37,15 +37,15 @@
 Проверьте, что команда запускается, и откройте встроенную инструкцию:
 
 ```text
-uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter version
-uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter setup-guide
+uvx hermes-recruiter version
+uvx hermes-recruiter setup-guide
 ```
 
 Подключите MCP-сервер командой для своего клиента:
 
 ```text
-claude mcp add recruiter -- uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter mcp
-codex mcp add recruiter -- uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter mcp
+claude mcp add recruiter -- uvx hermes-recruiter mcp
+codex mcp add recruiter -- uvx hermes-recruiter mcp
 ```
 
 Для Claude Desktop и других клиентов stdio, которые читают блок `mcpServers` в JSON:
@@ -55,7 +55,7 @@ codex mcp add recruiter -- uvx --from git+https://github.com/itpartypattaya/herm
   "mcpServers": {
     "recruiter": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/itpartypattaya/hermes-recruiter@main", "hermes-recruiter", "mcp"]
+      "args": ["hermes-recruiter", "mcp"]
     }
   }
 }
@@ -70,9 +70,9 @@ codex mcp add recruiter -- uvx --from git+https://github.com/itpartypattaya/herm
    подставьте код из адресной строки. Если задан `RECRUITER_HOME`, используйте одну и ту же папку в CLI и MCP.
 
    ```text
-   uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter auth url
-   uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter auth exchange YOUR_CODE
-   uvx --from git+https://github.com/itpartypattaya/hermes-recruiter@main hermes-recruiter doctor
+   uvx hermes-recruiter auth url
+   uvx hermes-recruiter auth exchange YOUR_CODE
+   uvx hermes-recruiter doctor
    ```
 
 3. Когда появится `doctor: OK`, перезапустите MCP-клиент и попросите агента показать ваши открытые вакансии.
@@ -80,8 +80,7 @@ codex mcp add recruiter -- uvx --from git+https://github.com/itpartypattaya/herm
 4. Чтобы попробовать без hh.ru, создайте `inbox` в папке данных, положите туда выдуманное резюме в `.txt` и
    попросите агента обработать файл через `recruiter_cv_clean`. Инструмент убирает контакты локально в режиме L0.
 
-Для постоянного использования CLI установите его с GitHub командой
-`uv tool install git+https://github.com/itpartypattaya/hermes-recruiter@main`. Команду `hermes-recruiter watch` можно
+Для постоянного использования CLI установите его командой `uv tool install hermes-recruiter`. Команду `hermes-recruiter watch` можно
 запланировать для регулярной проверки доступа. Подробности в [инструкции по настройке](docs/setup/hh.md).
 
 ### Плагин Hermes Agent
@@ -100,8 +99,8 @@ hermes plugins install itpartypattaya/hermes-recruiter --enable
 Одно и то же ядро на Python работает в двух оболочках — выбирайте ту, где вы уже работаете:
 
 - **Плагин [Hermes Agent](https://hermes-agent.nousresearch.com).** Вход в hh держит Hermes, каждую запись вы
-  одобряете в его штатном окне (терминал, Desktop или кнопки в Telegram, Discord и Slack), оценку делает модель
-  самого Hermes.
+  одобряете в его штатном окне (терминал, Desktop или кнопки в Telegram, Discord и Slack), сравнения, саммари и
+  клиентские версии пишет модель самого Hermes.
 - **MCP-сервер** для Claude Code, Claude Desktop, Codex, Kimi Code, Codewhale и других MCP-клиентов по stdio.
   Думает модель клиента; сервер проверяет её работу, хранит черновики и говорит с hh.
 
@@ -282,7 +281,7 @@ DOCX выдаётся только после того, как текст, ко�
 
 | Сервис | Когда | Что уходит | Оболочка |
 |---|---|---|---|
-| `api.hh.ru` | любой тул, который работает с данными hh: чтение и запись, оценка и клиентские версии резюме hh, проверка компаний по id резюме, `recruiter_market`, `recruiter_doctor`; в CLI — `watch` | ваши запросы к hh. В Hermes — через Hermes, который сам добавляет вход | обе |
+| `api.hh.ru` | любой тул, который работает с данными hh: чтение и запись, сравнения, саммари и клиентские версии резюме hh, проверка компаний по id резюме, `recruiter_market`, `recruiter_doctor`; в CLI — `watch` | ваши запросы к hh. В Hermes — через Hermes, который сам добавляет вход | обе |
 | страница входа `hh.ru`, выдача токенов `api.hh.ru` | вход и продление токена | на страницу входа — id вашего приложения; на выдачу токенов — секрет приложения с кодом входа, потом с refresh-токеном. В Hermes всё это делает сам Hermes | обе |
 | `opendata.trudvsem.ru` (открытые данные «Работы России») | `recruiter_market` | текст поиска и регион; без ключа | обе |
 | `api.apify.com` (только с вашим `APIFY_TOKEN`) | `recruiter_market` для Авито Работы, rabota.ru, LinkedIn, Indeed; hh.ru — только по явному запросу и если прямой поиск hh недоступен из-за отсутствия входа | текст поиска, регион и площадка, с вашим токеном; у каждого прогона потолок в долларах | обе |
@@ -311,7 +310,7 @@ DOCX выдаётся только после того, как текст, ко�
 | Черновики, одобренные и нет: текст, адресат, превью (в нём имя кандидата), итог | `state.sqlite` (с файлами `-wal`/`-shm`) | черновик с известным итогом удаляется через 30 дней; с неизвестным итогом или застрявший на подтверждении — хранится, пока его не сверят. Не удаляйте файл ради чистки: в нём же журналы, которые не дают отправить или опубликовать второй раз |
 | Журнал пакетов | `state.sqlite` | 180 дней с последнего изменения строки |
 | Публикации вакансий | `state.sqlite` | отклонённая — 180 дней; опубликованная или неясная хранится, потому что запрещает вторую публикацию |
-| Задания оценки (отпечаток резюме, не его текст); задания клиентских версий (путь к файлу и строки, которые вы просили скрыть) | `state.sqlite` | хранятся |
+| Задания сравнения и саммари (отпечаток резюме, не его текст); задания клиентских версий (путь к файлу и строки, которые вы просили скрыть) | `state.sqlite` | хранятся |
 | Рекомендации: записанное вами согласие и ответ рекомендателя | `state.sqlite` | 180 дней с записи согласия или раньше через `recruiter_reference_delete` |
 | Скачанные PDF резюме | `cache/resumes` | старше 30 дней удаляются при следующем скачивании |
 | Клиентские версии | `files` | старше 30 дней удаляются, когда делается следующий файл |
@@ -334,7 +333,7 @@ DOCX выдаётся только после того, как текст, ко�
 Nous Research дописал в [его запись](https://github.com/NousResearch/hermes-agent/blob/main/plugin-catalog/hermes-recruiter.yaml) раскрытие. Перевод:
 
 > Раскрытие — резюме, отклики и другие персональные данные кандидатов с hh.ru уходят вашему провайдеру модели
-> (чат-модели и вспомогательной задаче оценки в плагине) и хранятся в папке профиля `plugin-data/hermes-recruiter`;
+> (чат-модели и вспомогательной задаче плагина `recruiter_assess`) и хранятся в папке профиля `plugin-data/hermes-recruiter`;
 > сообщения кандидатам, смены стадий и сохранение вакансий делаются от вашего аккаунта работодателя на hh, а
 > публикация вакансии тратит платные публикации hh — каждое действие только после того, как вы одобрите этот вызов в
 > Hermes; с вашим `APIFY_TOKEN` тул рынка запускает платные сборщики Apify за счёт вашего аккаунта Apify.
