@@ -41,6 +41,15 @@
   no chat read them, and both the refusal and `recruiter_doctor` say so. Empty (the
   default) keeps the old behaviour: any chat of the profile.
 
+- Sign-in to hh through Hermes works with the redirect address already registered in the hh app: the `oauth:` entry
+  sets `send_redirect_uri: false` (NousResearch/hermes-agent#166810), so a Hermes that knows the field sends no
+  `redirect_uri` — hh refuses any but the registered one — and the person pastes the address the browser lands on.
+  Checked live with hh. An older Hermes ignores the field and sends the loopback address as before, so
+  `redirect_port`/`redirect_path` stay; `recruiter_doctor` says which applies. After updating to a Hermes that knows
+  the field, sign in again (`hermes auth add hermes-recruiter:hh`): the field is part of the sign-in's fingerprint.
+- `recruiter_doctor` says what reaches the plugin's model as it is: hh's own fields with the name, contacts and photo
+  do not, but what a candidate wrote in the experience or «about me» does, and a resume file keeps the name.
+
 ### Packaging and CI
 
 - A version tag on `main` publishes to PyPI through Trusted Publishing (`.github/workflows/publish.yml`): the tag and

@@ -110,8 +110,11 @@ oauth:
     client_id_env: HH_CLIENT_ID
     client_secret_env: HH_CLIENT_SECRET
     hosts: [api.hh.ru]
-    # hh accepts only the redirect URI registered in the app's settings: register exactly
-    # http://127.0.0.1:18765/callback (docs/setup/hermes.md).
+    # hh refuses a redirect_uri other than the one registered in the app's settings. A Hermes that knows
+    # send_redirect_uri (NousResearch/hermes-agent#166810) sends none, hh uses the registered address, and the
+    # person pastes the address the browser lands on. An older Hermes ignores the field and sends the loopback
+    # address below, so there the app must have exactly http://127.0.0.1:18765/callback (docs/setup/hermes.md).
+    send_redirect_uri: false
     redirect_port: 18765
     redirect_path: /callback
     # hh refuses to refresh a token before it expires and answers with invalid_grant: refresh at expiry, not

@@ -325,10 +325,37 @@ class Doctor(Base):
         self.assertTrue(line.startswith("✅"), line)
         self.assertNotIn("164074", out)
 
+    def test_a_hermes_that_sends_the_loopback_address_names_the_address_to_register(self):
+        out = self.hermes.call("recruiter_doctor", {})          # 0.23.6: no send_redirect_uri
+        line = next(x for x in out.splitlines() if "send_redirect_uri" in x)
+        self.assertIn("http://127.0.0.1:18765/callback", line)
+        self.assertTrue(out.endswith("doctor: OK"), out)        # a fact to know, not a failure
+
+    def test_a_hermes_that_sends_no_redirect_takes_the_registered_address(self):
+        hermes = FakeHermes(self.hh, self.home)
+        hermes.redirect_flag_supported = True
+        hermes.install(self)
+        hermes.load()
+        line = next(x for x in hermes.call("recruiter_doctor", {}).splitlines() if "send_redirect_uri" in x)
+        self.assertNotIn("127.0.0.1", line)
+        self.assertIn("строки браузера", line)
+
+    def test_doctor_does_not_describe_the_removed_scoring(self):
+        """Scoring is gone (01c4d07): the model writes comparisons and summaries, and nothing scores candidates."""
+        line = next(x for x in self.hermes.call("recruiter_doctor", {}).splitlines() if "recruiter_assess" in x)
+        self.assertNotIn("балл", line)
+        self.assertNotIn("оценк", line)
+        self.assertIn("сравнени", line)
+        # what reaches the model, said as it is: hh's own fields go, free text and a file's name do not
+        self.assertNotIn("без имени и контактов", line)
+        self.assertIn("о себе", line)
+
     def test_a_hermes_that_cannot_be_asked_is_a_warning_too(self):
         with mock.patch.dict(sys.modules, {"hermes_cli.plugin_oauth": None}):
             out = self.hermes.call("recruiter_doctor", {})
         line = next(x for x in out.splitlines() if "refresh_margin_seconds" in x)
+        self.assertTrue(line.startswith("⚠️") and "не удалось проверить" in line, line)
+        line = next(x for x in out.splitlines() if "send_redirect_uri" in x)    # no claim either way
         self.assertTrue(line.startswith("⚠️") and "не удалось проверить" in line, line)
 
     def test_missing_settings_and_sign_in_are_reported_without_values(self):
@@ -364,10 +391,13 @@ class Manifest(unittest.TestCase):
         self.assertEqual(sorted(self.items("provides_hooks")), sorted(hermes.hooks))
 
     def test_oauth_entry_is_hermes_owned_and_refreshes_at_expiry(self):
+        """hh refuses a redirect_uri other than the app's registered one, so a Hermes that knows send_redirect_uri
+        sends none and hh uses the registered address; an older Hermes ignores the field and sends the loopback
+        address from redirect_port/redirect_path, which the guide asks to register — so both stay."""
         entry = self.text.split("\noauth:\n", 1)[1].split("\nconfig_schema:", 1)[0]
         for line in ("id: hh", f"token_url: {TOKEN_URL}", "hosts: [api.hh.ru]",
                      "client_id_env: HH_CLIENT_ID", "client_secret_env: HH_CLIENT_SECRET", "refresh_margin_seconds: 0",
-                     "redirect_port: 18765"):
+                     "redirect_port: 18765", "redirect_path: /callback", "send_redirect_uri: false"):
             self.assertIn(line, entry)
         env = self.text.split("\noptional_env:\n", 1)[1].split("\noauth:", 1)[0]
         for name in ("HH_CLIENT_ID", "HH_CLIENT_SECRET", "HH_USER_AGENT", "HH_EMPLOYER_ID"):

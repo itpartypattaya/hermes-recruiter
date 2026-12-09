@@ -90,8 +90,8 @@ codex mcp add recruiter -- uvx --from git+https://github.com/itpartypattaya/herm
 hermes plugins install itpartypattaya/hermes-recruiter --enable
 ```
 
-Подтвердите установку зависимостей. По [инструкции Hermes](docs/setup/hermes.md) зарегистрируйте в hh.ru адрес
-возврата `http://127.0.0.1:18765/callback` и настройте профиль Hermes. Затем выполните
+Подтвердите установку зависимостей. По [инструкции Hermes](docs/setup/hermes.md) задайте адрес возврата приложения hh
+(для Hermes без `send_redirect_uri` — ровно `http://127.0.0.1:18765/callback`) и настройте профиль Hermes. Затем выполните
 `hermes auth add hermes-recruiter:hh` и попросите агента вызвать `recruiter_doctor`. Ограничения для адреса возврата
 и продления токена описаны в разделе [«В Hermes»](#в-hermes).
 
@@ -218,9 +218,13 @@ Hermes плагин спрашивает ещё раз.
 
 ## В Hermes
 
-- **Вход.** Укажите в приложении hh адрес перенаправления `http://127.0.0.1:18765/callback` и выполните
-  `hermes auth add hermes-recruiter:hh` в своём терминале. Hermes хранит вход в профиле и сам его продлевает.
-  Примет ли hh адрес `127.0.0.1` в настройках приложения, ещё не проверяли.
+- **Вход.** Выполните `hermes auth add hermes-recruiter:hh` в своём терминале; Hermes хранит вход в профиле и сам
+  его продлевает. hh отвергает любой адрес возврата, кроме записанного в приложении. Hermes с `send_redirect_uri`
+  ([NousResearch/hermes-agent#166810](https://github.com/NousResearch/hermes-agent/pull/166810)) адрес не
+  отправляет: подойдёт любой записанный, а адрес из строки браузера после входа вы вставите в терминал (проверено на
+  живом hh). Старый Hermes отправляет `http://127.0.0.1:18765/callback` — для него запишите в приложении ровно его
+  (примет ли dev.hh.ru адрес `127.0.0.1`, ещё не проверяли). `recruiter_doctor` скажет, какой у вас; он работает и
+  до входа. После обновления до Hermes с полем войдите заново.
 - **Версия Hermes.** hh не продлевает токен до истечения, а Hermes до 0.23.6 включительно продлевает за две минуты
   до конца и после отказа стирает вход. Плагин просит Hermes продлевать в момент истечения
   (`refresh_margin_seconds: 0` в [plugin.yaml](plugin.yaml)), но Hermes это поле понимает только после

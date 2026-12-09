@@ -86,6 +86,7 @@ class FakeHermes:
         self.requests: list[dict] = []                 # what the plugin asked Hermes to send
         self.yolo = False
         self.margin_supported = False                  # Hermes 0.23.6 has no refresh_margin_seconds
+        self.redirect_flag_supported = False           # nor send_redirect_uri (NousResearch/hermes-agent#166810)
         self.answer_call_id: str | None = None         # tool_call_id the approval hook gets; None: the bound one
         self._calls = itertools.count(1)
         self.saved: set[str] = set()                   # pattern keys a "session"/"always" answer saved
@@ -123,6 +124,7 @@ class FakeHermes:
                ProviderResponse=ProviderResponse, credentialed_provider_request=self.credentialed_provider_request)
         module("hermes_cli.auth_constants", AuthError=AuthError)
         fields = [("id", str), ("token_url", str)] + ([("refresh_margin_seconds", int)] if self.margin_supported else [])
+        fields += [("send_redirect_uri", bool)] if self.redirect_flag_supported else []
         module("hermes_cli.plugin_oauth", OAuthClient=dataclasses.make_dataclass("OAuthClient", fields, frozen=True))
         package("approval")
         module("approval.context", _approval_tool_call_id=TOOL_CALL_ID)
