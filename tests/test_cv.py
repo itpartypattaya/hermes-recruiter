@@ -482,6 +482,9 @@ class Cleanup(Base):
         text = self.seen(out)
         self.assertIn("Алексей Примеров", text)
         self.assertIn("4 млн ₽", text)
+        self.assertIn("Гибрид", text)                     # hh's work format goes to the client too
+        self.assertIn("Подработка", text)                 # and the new employment form, not the legacy one
+        self.assertNotIn("Частичная занятость", text)
         for secret in ("000-00-55", "000-00-01", "candidate@example.com"):
             self.assertNotIn(secret, text)
         self.assertEqual(out["level"], "L0")

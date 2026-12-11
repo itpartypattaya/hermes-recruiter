@@ -49,7 +49,7 @@ class CvSource:
     age: int | None = None
     birth: str = ""
     role: str = ""
-    meta: tuple[str, ...] = ()                  # city, employment, relocation, trips (no age)
+    meta: tuple[str, ...] = ()                  # city, employment, work format, relocation, trips (no age)
     jobs: tuple[Job, ...] = ()
     education: tuple[str, ...] = ()
     courses: tuple[str, ...] = ()
@@ -112,8 +112,10 @@ def from_hh(resume: dict) -> CvSource:
     first, last, middle = (_clean(resume.get(k)) for k in ("first_name", "last_name", "middle_name"))
     area = _name(resume.get("area"))
     relocation = _name((resume.get("relocation") or {}).get("type"))
-    meta = tuple(x for x in (area, _names(resume.get("employments")) or _name(resume.get("employment")),
-                             relocation, _name(resume.get("business_trip_readiness"))) if x)
+    employment = (_names(resume.get("employment_form")) or _names(resume.get("employments"))
+                  or _name(resume.get("employment")))
+    meta = tuple(x for x in (area, employment, _names(resume.get("work_format")), relocation,
+                             _name(resume.get("business_trip_readiness"))) if x)
     jobs = []
     for n, job in enumerate(resume.get("experience") or [], 1):
         if not isinstance(job, dict):

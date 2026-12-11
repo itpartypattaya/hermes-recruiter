@@ -97,6 +97,12 @@
   "id": "part",
   "name": "Частичная занятость"
  },
+ "employment_form": [
+  {
+   "id": "PART_TIME",
+   "name": "Подработка"
+  }
+ ],
  "employments": [
   {
    "id": "part",
@@ -235,6 +241,12 @@
   "name": "Не более часа"
  },
  "updated_at": "2023-05-25T14:22:06+0300",
+ "work_format": [
+  {
+   "id": "HYBRID",
+   "name": "Гибрид"
+  }
+ ],
  "work_ticket": [
   {
    "id": "113",

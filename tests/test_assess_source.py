@@ -64,6 +64,16 @@ class HHResumeTest(unittest.TestCase):
         self.assertIn("Общий стаж: 12 лет 11 месяцев", s.text)
         self.assertNotIn("Водительские права", s.text)                                     # empty section
 
+    def test_work_format_and_the_new_employment_reach_the_model(self):
+        """hh fills `work_format` (on site, remote, hybrid…) and `employment_form` on today's resumes; a recruiter
+        selects on them, so the model sees them. An older resume with only `employments` still shows its employment."""
+        text = from_hh_resume(load("hh/resume_full.json")).text
+        self.assertIn("Формат работы: Гибрид\n", text)
+        self.assertIn("Занятость: Подработка\n", text)
+        self.assertNotIn("Частичная занятость", text)          # the legacy list when the new one is there
+        self.assertIn("Занятость: Частичная занятость\n", self.source.text)   # messy resume: no employment_form
+        self.assertNotIn("Формат работы", self.source.text)
+
     def test_digest_follows_the_text(self):
         same = from_hh_resume(load("assess/resume_messy.json"))
         self.assertEqual(same.digest, self.source.digest)

@@ -156,7 +156,10 @@ def from_hh_resume(resume: dict, role: str = "resume") -> Source:
         ("Командировки", _name(resume.get("business_trip_readiness"))),
         ("Разрешение на работу", _names(resume.get("work_ticket"))),
         ("Зарплата", f"{salary.get('amount')} {salary.get('currency') or ''}".strip() if salary.get("amount") else ""),
-        ("Занятость", _names(resume.get("employments")) or _name(resume.get("employment"))),
+        # employment_form and work_format: hh's current fields; employments/employment: the older list
+        ("Занятость", _names(resume.get("employment_form")) or _names(resume.get("employments"))
+         or _name(resume.get("employment"))),
+        ("Формат работы", _names(resume.get("work_format"))),
         ("График", _names(resume.get("schedules")) or _name(resume.get("schedule"))),
         ("Общий стаж", _years((resume.get("total_experience") or {}).get("months"))),
     )))
