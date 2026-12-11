@@ -86,7 +86,7 @@ class FakeHermes:
         self.requests: list[dict] = []                 # what the plugin asked Hermes to send
         self.yolo = False
         self.margin_supported = False                  # Hermes 0.23.6 has no refresh_margin_seconds
-        self.redirect_flag_supported = False           # nor send_redirect_uri (NousResearch/hermes-agent#166810)
+        self.redirect_flag_supported = False           # nor send_redirect_uri (closed NousResearch/hermes-agent#166810)
         self.answer_call_id: str | None = None         # tool_call_id the approval hook gets; None: the bound one
         self._calls = itertools.count(1)
         self.saved: set[str] = set()                   # pattern keys a "session"/"always" answer saved

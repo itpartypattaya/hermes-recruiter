@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.1.4 — 2026-12-12
+
+Sign-in to hh through Hermes has one path: the hh app registers `http://127.0.0.1:18765/callback`, the address
+every Hermes sends.
+
+### Hermes
+
+- The `oauth:` entry no longer sets `send_redirect_uri: false`. The Hermes pull request that added the field
+  (NousResearch/hermes-agent#166810) is closed: dev.hh.ru accepts the loopback address in an app's settings (an app
+  with it, applied for on 09.12.2026, was approved by 12.12), so a field to send no `redirect_uri` is not needed.
+  `redirect_port: 18765`, `redirect_path: /callback` and `refresh_margin_seconds: 0` stay
+  (NousResearch/hermes-agent#164074 is still needed: hh refuses to refresh a token before it expires).
+- `recruiter_doctor` no longer asks Hermes about `send_redirect_uri` and names the one address to register in the
+  hh app.
+- **Do I sign in again?** On a released Hermes, no. Hermes builds a sign-in's fingerprint only from the `oauth:`
+  fields it knows and ignores the others; no release knows `send_redirect_uri`, so removing it leaves the fingerprint
+  and the sign-in made with 0.1.3 as they are. Only a Hermes patched with the closed pull request hashed
+  `send_redirect_uri: false` (it hashes the field when it differs from its default, true): there Hermes asks to sign
+  in again after the update, and since it now sends the loopback address, the hh app must have exactly that one.
+  This corrects the 0.1.3 note below, which said the field is part of the fingerprint on any Hermes that knows it —
+  true, but no released Hermes does.
+- The guide (`docs/setup/hermes.md`, returned by `recruiter_setup_guide`), `docs/setup/hh.md` and both READMEs
+  describe that one path. The sign-in step adds what tripped people up: `hermes auth add hermes-recruiter:hh
+  --timeout 600` (a plugin sign-in waits 180 seconds by default); Ctrl+C in that terminal cancels the sign-in, so
+  copy the link another way; with Hermes on a server, open the link in your browser and paste the whole address it
+  lands on (with `?code=…&state=…`) into the same terminal, or start with `--no-browser` if Hermes does not offer to
+  read a paste; an SSH tunnel works, but a browser that reloads a tab from an earlier attempt sends a stale `state`
+  and Hermes aborts with `callback state mismatch`.
+
 ## 0.1.3 — 2026-12-09
 
 The first release on PyPI (`uvx hermes-recruiter …`, `uv tool install hermes-recruiter`). Scoring of candidates is

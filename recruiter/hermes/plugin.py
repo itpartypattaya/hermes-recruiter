@@ -193,7 +193,6 @@ DRAFTS: dict[str, tuple[str, Callable[[dict], dict]]] = {
 }
 WRITES = (*DRAFTS, *CONFIRMS)
 MARGIN_PR = "https://github.com/NousResearch/hermes-agent/pull/164074"
-REDIRECT_PR = "https://github.com/NousResearch/hermes-agent/pull/166810"
 
 
 def seen(draft: Draft, text: str) -> str:
@@ -210,9 +209,8 @@ def hermes_secret(name: str) -> str:
 
 def oauth_field_supported(name: str) -> bool | None:
     """Does this Hermes know the `oauth:` entry field `name`? An older one ignores it. `refresh_margin_seconds`: hh
-    refuses an early refresh with invalid_grant, and a Hermes without it drops the sign-in. `send_redirect_uri`: hh
-    refuses a redirect_uri other than the app's registered one, and a Hermes without it always sends the loopback
-    one. None when it cannot be told."""
+    refuses an early refresh with invalid_grant, and a Hermes without it drops the sign-in. None when it cannot be
+    told."""
     try:
         from hermes_cli.plugin_oauth import OAuthClient
         return name in {f.name for f in dataclasses.fields(OAuthClient)}
@@ -672,17 +670,7 @@ class Shell:
             add(warn, f"{known} refresh_margin_seconds: он продлевает вход за две минуты до истечения токена, hh такое "
                       "продление отклоняет, и вход в hh может слетать примерно раз в 14 дней — тогда снова "
                       f"`{SIGN_IN}`. Исправление в Hermes: {MARGIN_PR}")
-        redirect = oauth_field_supported("send_redirect_uri")
-        if redirect is None:
-            add(warn, "вход в hh: не удалось проверить, знает ли этот Hermes send_redirect_uri — какой адрес возврата "
-                      "записать в приложении hh, см. docs/setup/hermes.md, шаг 1")
-        elif redirect:
-            add(ok, "вход в hh: Hermes не отправляет адрес возврата (send_redirect_uri) — подойдёт любой адрес из "
-                    "настроек приложения hh; после входа вставьте в терминал весь адрес из строки браузера")
-        else:
-            add(ok, "вход в hh: этот Hermes не знает send_redirect_uri и отправляет адрес возврата "
-                    "http://127.0.0.1:18765/callback — в приложении hh должен быть записан ровно он "
-                    f"(или Hermes с {REDIRECT_PR})")
+        add(ok, "вход в hh: в приложении hh должен быть записан ровно http://127.0.0.1:18765/callback")
 
         try:
             if apify_from_settings(self.secret) is not None:

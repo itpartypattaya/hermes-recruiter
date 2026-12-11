@@ -92,9 +92,8 @@ hermes plugins install itpartypattaya/hermes-recruiter --enable
 ```
 
 Accept the dependency installation. Follow the [Hermes guide](https://github.com/itpartypattaya/hermes-recruiter/blob/main/docs/setup/hermes.md) to set the redirect address of
-your hh app (on a Hermes without `send_redirect_uri`, exactly `http://127.0.0.1:18765/callback`) and configure the
-Hermes profile. Then run
-`hermes auth add hermes-recruiter:hh` and ask the agent to run `recruiter_doctor`. See [In Hermes](#in-hermes)
+your hh app (exactly `http://127.0.0.1:18765/callback`) and configure the Hermes profile. Then run
+`hermes auth add hermes-recruiter:hh --timeout 600` and ask the agent to run `recruiter_doctor`. See [In Hermes](#in-hermes)
 for the callback and token-refresh caveats.
 
 ## One core, two shells
@@ -220,13 +219,14 @@ with the reasons: over MCP the client's model fixes it and submits again; in Her
 
 ## In Hermes
 
-- **Sign-in.** Run `hermes auth add hermes-recruiter:hh` in your own terminal; Hermes keeps the sign-in in the
-  profile and refreshes it. hh refuses any redirect address but the one in your app's settings. A Hermes with
-  `send_redirect_uri` ([NousResearch/hermes-agent#166810](https://github.com/NousResearch/hermes-agent/pull/166810))
-  sends none: any registered address works, and you paste the address the browser lands on (checked live with hh).
-  An older Hermes sends `http://127.0.0.1:18765/callback`, so register exactly that address there
-  (dev.hh.ru accepts it: an app with it was approved on 12.12.2026). `recruiter_doctor` says which yours is; it
-  works before the sign-in. After updating to a Hermes with the field, sign in again.
+- **Sign-in.** Run `hermes auth add hermes-recruiter:hh --timeout 600` in your own terminal (the default wait is
+  3 minutes); Hermes keeps the sign-in in the profile and refreshes it. hh refuses any redirect address but the
+  one in your app's settings, and Hermes sends `http://127.0.0.1:18765/callback`, so register exactly that address
+  (dev.hh.ru accepts it: an app with it was approved on 12.12.2026). Do not press Ctrl+C in that terminal to copy
+  the link: it cancels the sign-in. With Hermes on a server, open the link in your browser, sign in, and paste the
+  whole address from the browser's address bar (with `?code=…&state=…`) into the same terminal. An SSH tunnel
+  (`ssh -L 18765:127.0.0.1:18765`) works too, but a browser that reloads a tab from an earlier attempt sends a stale
+  `state`, and Hermes aborts with `callback state mismatch`.
 - **The Hermes version.** hh refuses to refresh a token before it expires, and Hermes up to 0.23.6 refreshes two
   minutes early and then drops the sign-in. The plugin asks Hermes to refresh at expiry (`refresh_margin_seconds: 0`
   in [plugin.yaml](https://github.com/itpartypattaya/hermes-recruiter/blob/main/plugin.yaml)), which Hermes honours only after
