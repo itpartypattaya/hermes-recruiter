@@ -174,7 +174,7 @@ response twice covers one data folder and 180 days.
 
 | Tool | Kind |
 |---|---|
-| `hh_vacancies`, `hh_response_collections`, `hh_responses`, `hh_response`, `hh_resume`, `hh_resume_pdf`, `hh_dictionaries` | read from hh.ru; downloaded PDFs are cached locally |
+| `hh_vacancies`, `hh_response_collections`, `hh_responses`, `hh_response`, `hh_resume`, `hh_resume_pdf`, `hh_dictionaries` | read from hh.ru; downloaded PDFs are cached locally. `hh_responses` carries each resume's preview; a full resume (`hh_resume`, the PDF, a comparison, a summary or a client version by `resume_id`) the manager has not opened yet spends a view of the employer's daily resume-view limit on hh |
 | `hh_message_draft` → `hh_message_confirm` | a message to a candidate in the chat of their response |
 | `hh_stage_draft` → `hh_stage_confirm` | change the stage of a response (invite, consider, refuse…) |
 | `hh_message_batch_draft` → `hh_message_batch_confirm` | one message to up to 20 candidates under one confirmation |
