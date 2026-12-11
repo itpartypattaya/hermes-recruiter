@@ -24,8 +24,11 @@ HH_RESPONSE_COLLECTIONS = _tool(
 
 HH_RESPONSES = _tool(
     "hh_responses",
-    "Responses of a vacancy in one collection: candidate, resume id, age if given, experience, chat, actions."
-    + _UNTRUSTED,
+    "Responses of a vacancy in one collection, each with the resume preview hh carries: candidate, resume id, "
+    "position, age if given, city, salary, total experience, the jobs (position, company, period), education, key "
+    "skills, employment form and work format, hh's relevant experience for the vacancy, the test result, and "
+    "resume_viewed (false: the manager has not opened the resume yet). This list opens no full resume: sort "
+    "candidates by it first." + _UNTRUSTED,
     {"vacancy_id": _ID,
      "collection": {"type": "string", "description": "Collection id from hh_response_collections (default: response)."},
      "page": {"type": "integer", "description": "Page, from 0."},
@@ -38,12 +41,18 @@ HH_RESPONSE = _tool(
     {"negotiation_id": _ID}, ("negotiation_id",))
 
 HH_RESUME = _tool(
-    "hh_resume", "Full resume as hh returns it to the employer (photo and download links left out)." + _UNTRUSTED,
+    "hh_resume",
+    "Full resume as hh returns it to the employer (photo and download links left out). Costs a view: opening the "
+    "full resume of a response the manager has not opened yet (resume_viewed: false in hh_responses) spends one view "
+    "of the employer's daily resume-view limit on hh. Open it only for a candidate the hh_responses preview does not "
+    "settle; before opening several, tell the human how many." + _UNTRUSTED,
     {"resume_id": {"type": "string", "description": "Resume id from hh_responses."}}, ("resume_id",))
 
 HH_RESUME_PDF = _tool(
     "hh_resume_pdf",
-    "Download the resume PDF into the plugin's data folder (kept 30 days); returns the local path.",
+    "Download the resume PDF into the plugin's data folder (kept 30 days); returns the local path. It opens the full "
+    "resume first, so like hh_resume it spends a view of the employer's daily resume-view limit on hh for a resume "
+    "the manager has not opened yet.",
     {"resume_id": {"type": "string", "description": "Resume id from hh_responses."}}, ("resume_id",))
 
 HH_DICTIONARIES = _tool(
@@ -231,7 +240,9 @@ RECRUITER_SETUP_GUIDE = _tool(
 # ── assessment without a score: the model is Hermes's auxiliary task recruiter_assess; the program checks ──
 
 _RESUME = {"type": "string", "description": "Resume id from hh_responses."}
-_MODEL_NOTE = (" The resume goes to the model of Hermes's auxiliary task recruiter_assess without names and "
+_MODEL_NOTE = (" It opens the full resume on hh (see hh_resume: a resume the manager has not opened yet spends a "
+               "view of the daily limit)."
+               " The resume goes to the model of Hermes's auxiliary task recruiter_assess without names and "
                "contacts; the program checks every quote against the resume. Takes up to a few minutes. Show the "
                "human the returned report as it is.")
 RECRUITER_COMPARE = _tool(

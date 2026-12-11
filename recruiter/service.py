@@ -56,6 +56,11 @@ class Refused(ValueError):
 
 
 RESUME_DROP = ("photo", "actions", "download", "paid_services", "owner", "negotiations_history")
+# What a full resume costs on hh, in every hh_resume result (the tool descriptions of both shells say it too).
+VIEW_LIMIT_NOTE = ("Opening the full resume of a response the manager has not opened yet (resume_viewed: false in "
+                   "hh_responses) spends one view of the employer's daily resume-view limit on hh. Sort candidates by "
+                   "the hh_responses preview and open full resumes only for those it does not settle; before opening "
+                   "several, tell the human how many.")
 
 # The shell's way to ask the human: gets the draft and the preview text, returns True only on approval.
 Approve = Callable[[Draft, str], Awaitable[bool]]
@@ -306,8 +311,28 @@ def person(resume: dict | None) -> str:
     return name or "(name hidden by hh)"
 
 
+def _names(items) -> list:
+    return [i["name"] for i in items or [] if i.get("name")]
+
+
+def _job(job: dict) -> dict:
+    """One job of the resume preview in a list of responses (hh gives it there without the description)."""
+    return {"position": job.get("position"),
+            "company": job.get("company") or (job.get("employer") or {}).get("name"),
+            "area": (job.get("area") or {}).get("name"),
+            "start": job.get("start"), "end": job.get("end"),
+            "industries": _names(job.get("industries"))}
+
+
 def response_view(item: dict) -> dict:
+    """A response with the resume preview hh carries in it, enough to sort candidates without opening their full
+    resumes (opening one the manager has not opened yet spends a view of hh's daily limit). Names come as one line;
+    the photo, links, the owner's comments, gender and citizenship are not passed on."""
     resume = item.get("resume") or {}
+    salary = resume.get("salary") or {}
+    education = resume.get("education") or {}
+    relevant = item.get("relevant_experience") or {}
+    test = item.get("test_result") or {}
     return {
         "negotiation_id": item.get("id"),
         "created_at": item.get("created_at"),
@@ -317,10 +342,32 @@ def response_view(item: dict) -> dict:
         "messaging_status": item.get("messaging_status"),
         "candidate": person(resume),
         "resume_id": resume.get("id"),
+        "resume_viewed": resume.get("viewed"),
+        "resume_updated_at": resume.get("updated_at"),
         "title": resume.get("title"),
         "age": resume.get("age"),
         "area": (resume.get("area") or {}).get("name"),
+        "salary": ({"amount": salary["amount"], "currency": salary.get("currency")}
+                   if salary.get("amount") is not None else None),
         "experience_months": (resume.get("total_experience") or {}).get("months"),
+        "jobs": [_job(j) for j in resume.get("experience") or []],
+        "education": ({"level": (education.get("level") or {}).get("name"),
+                       "places": [{"name": e.get("name"), "faculty": e.get("organization"),
+                                   "speciality": e.get("result"), "year": e.get("year")}
+                                  for e in education.get("primary") or []]}
+                      if education else None),
+        "skills": list(resume.get("skill_set") or []),
+        "employment_form": _names(resume.get("employment_form")),
+        "work_format": _names(resume.get("work_format")),
+        "relevant_experience": ({"total_months": relevant.get("total_months"),
+                                 "matches_vacancy_requirements": relevant.get("vacancy_requirements_match"),
+                                 "outdated": relevant.get("outdated"),
+                                 "jobs": [{"position": e.get("position"),
+                                           "company": (e.get("employer") or {}).get("company_name"),
+                                           "months": e.get("months")}
+                                          for e in relevant.get("experiences") or []]}
+                                if relevant else None),
+        "test_result": {"score": test.get("score"), "mark": test.get("mark")} if test else None,
         "actions": [a.get("id") for a in item.get("actions") or [] if a.get("enabled") and not a.get("hidden")],
     }
 
@@ -397,7 +444,7 @@ class RecruiterService:
 
     async def resume(self, resume_id: str) -> dict:
         data = await self.client.resume(resume_id)
-        return {k: v for k, v in data.items() if k not in RESUME_DROP}
+        return {**{k: v for k, v in data.items() if k not in RESUME_DROP}, "view_limit_note": VIEW_LIMIT_NOTE}
 
     async def resume_pdf(self, resume_id: str) -> dict:
         path = await self.client.download_resume_pdf(resume_id, self.cfg.home / "cache" / "resumes")

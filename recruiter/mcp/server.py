@@ -45,7 +45,7 @@ from recruiter.service import (BATCH, BATCH_CHECK, MESSAGE, STAGE, STAGE_BATCH, 
 from recruiter.vacancy.service import check_payload as publication_check_payload
 
 INSTRUCTIONS = """\
-Recruiter tools for hh.ru (employer side). Reading vacancies, responses and resumes is free and safe.
+Recruiter tools for hh.ru (employer side). Reading changes nothing a candidate sees; a full resume has a cost (below).
 Anything the candidate sees — a message, a change of stage of a response (a refusal included) — is a pair:
 first the *_draft tool; show the human the candidate, the vacancy and the exact text or stage change; when the
 human wants it done, call the *_confirm tool with the same values. The server then asks the human to approve
@@ -72,6 +72,14 @@ outcome is unknown is never repeated until the human decides; hh_vacancy_publish
 the human found it published in hh, record it with hh_vacancy_publish_check_draft → hh_vacancy_publish_check_confirm;
 if not, a retry is hh_vacancy_publish_draft with retry_unknown.
 If hh tools fail with a sign-in or settings problem, call recruiter_doctor and follow recruiter_setup_guide.
+
+Full resumes cost: opening the full resume of a response the manager has not opened yet spends one view of the
+employer's daily resume-view limit on hh. So sort candidates by hh_responses first: each response there carries the
+resume preview (position, salary, experience, the jobs, education, skills, hh's relevant experience, the test result,
+resume_viewed) and it opens no full resume. Open a full resume — hh_resume, hh_resume_pdf, or a resume_id given to
+recruiter_pair_prepare, recruiter_summary_prepare, recruiter_cv_prepare, recruiter_cv_clean or
+recruiter_verify_companies — only for a candidate the preview does not settle, and before opening several, tell the
+human how many and that they spend views.
 
 Looking at candidates (no score, no ranking): recruiter_pair_prepare (two resumes side by side, without naming who
 is better) and recruiter_summary_prepare (a grounded summary of one candidate) give you a task: answer its prompt
@@ -189,8 +197,11 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
 
     @server.tool(annotations=READ)
     async def hh_responses(vacancy_id: str, collection: str = "response", page: int = 0, per_page: int = 20) -> dict:
-        """Responses of a vacancy in one collection: candidate, resume id, age if given, experience, chat, actions.
-        per_page: 1–50 (hh's largest page), default 20."""
+        """Responses of a vacancy in one collection, each with the resume preview hh carries: candidate, resume id,
+        position, age if given, city, salary, total experience, the jobs (position, company, period), education, key
+        skills, employment form and work format, hh's relevant experience for the vacancy, the test result, and
+        resume_viewed (false: the manager has not opened the resume yet). This list opens no full resume: sort
+        candidates by it first. per_page: 1–50 (hh's largest page), default 20."""
         return await explained(service.responses(vacancy_id, collection, page, per_page))
 
     @server.tool(annotations=READ)
@@ -200,12 +211,17 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
 
     @server.tool(annotations=READ)
     async def hh_resume(resume_id: str) -> dict:
-        """Full resume as hh returns it to the employer (photo and download links left out)."""
+        """Full resume as hh returns it to the employer (photo and download links left out). Costs a view: opening
+        the full resume of a response the manager has not opened yet (resume_viewed: false in hh_responses) spends
+        one view of the employer's daily resume-view limit on hh. Open it only for a candidate the hh_responses
+        preview does not settle; before opening several, tell the human how many."""
         return await explained(service.resume(resume_id))
 
     @server.tool(annotations=DOWNLOAD)
     async def hh_resume_pdf(resume_id: str) -> dict:
-        """Download the resume PDF into RECRUITER_HOME/cache/resumes (kept 30 days); returns the local path."""
+        """Download the resume PDF into RECRUITER_HOME/cache/resumes (kept 30 days); returns the local path. It
+        opens the full resume first, so like hh_resume it spends a view of the employer's daily resume-view limit on
+        hh for a resume the manager has not opened yet."""
         return await explained(service.resume_pdf(resume_id))
 
     async def ask_vacancy_save(draft_id: str, fields: dict, ctx: Context, hh_draft_id: str | None = None,
@@ -399,13 +415,15 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
     @server.tool(annotations=READ)
     async def recruiter_pair_prepare(resume_a_id: str, resume_b_id: str) -> dict:
         """A task for you: compare two resumes side by side, without a score and without naming who is better.
-        Answer the prompt and pass the JSON to recruiter_submit."""
+        Answer the prompt and pass the JSON to recruiter_submit. It opens the full resume of both candidates on hh
+        (see hh_resume: a resume the manager has not opened yet spends a view of the daily limit)."""
         return await explained(assessing("prepare", "pair", resume_a_id=resume_a_id, resume_b_id=resume_b_id))
 
     @server.tool(annotations=READ)
     async def recruiter_summary_prepare(resume_id: str) -> dict:
         """A task for you: a grounded summary of a candidate (who, strengths, risks, questions), without a score.
-        Answer the prompt and pass the JSON to recruiter_submit."""
+        Answer the prompt and pass the JSON to recruiter_submit. It opens the full resume on hh (see hh_resume: a
+        resume the manager has not opened yet spends a view of the daily limit)."""
         return await explained(assessing("prepare", "summary", resume_id=resume_id))
 
     @server.tool(annotations=READ)

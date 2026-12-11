@@ -11,7 +11,7 @@ Ids come from ranges that are easy to tell from live ones:
 
 | What | Ids |
 |---|---|
-| employer | `900001` |
+| employer | `900001`; `900002` is a past employer in a resume |
 | vacancies | `900000101`, `900000102`, `900000199` |
 | managers, users, resume owners | `600001`, `700001`, `800001`, `800002`, `900000198` |
 | responses (negotiations) | `4000000001` … `4000000003` |
@@ -28,7 +28,7 @@ Phones are `+7 (000) 000-00-0X`, e-mails are on `example.com`.
 | `me_employer.json`, `me_applicant.json` | `GET /me` of an employer manager and of an applicant |
 | `vacancies_active.json` | `GET /employers/{id}/vacancies/active` |
 | `negotiations_collections.json` | `GET /negotiations?vacancy_id=` |
-| `negotiations_response.json` | `GET /negotiations/response?vacancy_id=`: a response with a chat, one without a chat, one with hidden names (archive older than 180 days) and `messaging_status: in_a_row_limit` |
+| `negotiations_response.json` | `GET /negotiations/response?vacancy_id=`: a response with a chat, one without a chat, one with hidden names (archive older than 180 days) and `messaging_status: in_a_row_limit`. The resume preview is in the list's shape (`NegotiationsObjectsEmployerTopicResume`, read on 2026-12-12: its jobs have no description): `4000000001` has two jobs, skills, employment form and work format, a photo, citizenship and hh's `relevant_experience`; `4000000002` is already viewed by the manager, names no salary and has a `test_result` |
 | `negotiation_<id>.json` | `GET /negotiations/{id}`; `4000000001` has an `offer` action whose `message` argument is required |
 | `resume_full.json`, `resume_hidden_names.json` | `GET /resumes/{id}`: full view with contacts; names hidden |
 | `vacancy_900000101.json` | `GET /vacancies/{id}` as the manager sees it (`VacanciesVacancyForManager`, built on the spec's own example on 2026-12-05): description as HTML with entities, a `<br />` inside a list item and nested markup, contacts, an address and an age restriction that must not reach the model |

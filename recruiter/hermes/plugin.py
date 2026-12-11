@@ -36,6 +36,7 @@ from recruiter.core.home import ensure_dir
 from recruiter.core.locking import LockTimeout
 from recruiter.core.state import NewerSchema, State
 from recruiter.cv.brand import BrandError
+from recruiter.doctor import VIEW_LIMIT
 from recruiter.market.apify import ApifyError, Where
 from recruiter.market.apify import from_settings as apify_from_settings
 from recruiter.market.snapshot import MarketError, snapshot
@@ -663,6 +664,7 @@ class Shell:
                 add(fail, str(exc))
             except OSError as exc:
                 add(fail, f"hh не ответил ({type(exc).__name__}): проверьте сеть и повторите")
+        add(ok, VIEW_LIMIT)
 
         supported = oauth_field_supported("refresh_margin_seconds")
         if supported:

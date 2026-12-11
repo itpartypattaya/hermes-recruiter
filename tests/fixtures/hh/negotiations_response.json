@@ -313,11 +313,41 @@
       "company_url": null,
       "employer": null,
       "end": null,
-      "industries": [],
+      "industries": [
+       {
+        "id": "7.540",
+        "name": "Разработка программного обеспечения"
+       }
+      ],
       "industry": null,
       "position": "Менеджер по продажам",
-      "start": "2019-02-01",
-      "description": "Входящие заявки, B2B-продажи ПО для ресторанов, план 4 млн ₽ в месяц."
+      "start": "2019-02-01"
+     },
+     {
+      "area": {
+       "id": "4",
+       "name": "Новосибирск",
+       "url": "https://api.hh.ru/areas/4"
+      },
+      "company": "АО «Пример-Ритейл»",
+      "company_id": "900002",
+      "company_url": null,
+      "employer": {
+       "alternate_url": "https://hh.ru/employer/900002",
+       "id": "900002",
+       "logo_urls": {
+        "90": "https://img.example.com/employer-logo/900002-90.png",
+        "240": "https://img.example.com/employer-logo/900002-240.png",
+        "original": "https://img.example.com/employer-logo/900002.png"
+       },
+       "name": "АО «Пример-Ритейл»",
+       "url": "https://api.hh.ru/employers/900002"
+      },
+      "end": "2019-01-31",
+      "industries": [],
+      "industry": null,
+      "position": "Продавец-консультант",
+      "start": "2015-06-01"
      }
     ],
     "favorited": false,
@@ -346,7 +376,14 @@
      },
      "id": "900000199"
     },
-    "photo": null,
+    "photo": {
+     "40": "https://img.example.com/photo/d0a001-40.jpg",
+     "100": "https://img.example.com/photo/d0a001-100.jpg",
+     "500": "https://img.example.com/photo/d0a001-500.jpg",
+     "large": null,
+     "medium": "https://img.example.com/photo/d0a001-medium.jpg",
+     "small": "https://img.example.com/photo/d0a001-small.jpg"
+    },
     "real_id": "1234",
     "salary": {
      "amount": 90000,
@@ -358,7 +395,35 @@
     },
     "updated_at": "2022-05-20T10:49:47+0300",
     "url": "https://api.hh.ru/resumes/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a001?topic_id=4000000001",
-    "viewed": false
+    "viewed": false,
+    "skill_set": [
+     "B2B-продажи",
+     "CRM",
+     "Холодные звонки"
+    ],
+    "employment_form": [
+     {
+      "id": "FULL",
+      "name": "Полная"
+     }
+    ],
+    "work_format": [
+     {
+      "id": "ON_SITE",
+      "name": "На месте работодателя"
+     },
+     {
+      "id": "HYBRID",
+      "name": "Гибрид"
+     }
+    ],
+    "citizenship": [
+     {
+      "id": "113",
+      "name": "Россия",
+      "url": "https://api.hh.ru/areas/113"
+     }
+    ]
    },
    "source": "NEGOTIATION",
    "state": {
@@ -437,7 +502,27 @@
    ],
    "updated_at": "2022-05-19T18:14:13+0300",
    "url": "https://api.hh.ru/negotiations/4000000001",
-   "viewed_by_opponent": true
+   "viewed_by_opponent": true,
+   "relevant_experience": {
+    "experiences": [
+     {
+      "employer": {
+       "company_name": "ООО «Рестософт-Пример»",
+       "logo_urls": {
+        "90": "https://img.example.com/employer-logo/900003-90.png",
+        "240": "https://img.example.com/employer-logo/900003-240.png",
+        "original": "https://img.example.com/employer-logo/900003.png"
+       }
+      },
+      "months": 70,
+      "position": "Менеджер по продажам"
+     }
+    ],
+    "outdated": false,
+    "outdated_months_threshold": 36,
+    "total_months": 70,
+    "vacancy_requirements_match": true
+   }
   },
   {
    "actions": [
@@ -752,8 +837,7 @@
       "industries": [],
       "industry": null,
       "position": "Менеджер по продажам",
-      "start": "2019-02-01",
-      "description": "Входящие заявки, B2B-продажи ПО для ресторанов, план 4 млн ₽ в месяц."
+      "start": "2019-02-01"
      }
     ],
     "favorited": false,
@@ -785,8 +869,8 @@
     "photo": null,
     "real_id": "1234",
     "salary": {
-     "amount": 90000,
-     "currency": "RUR"
+     "amount": null,
+     "currency": null
     },
     "title": "Специалист по продажам",
     "total_experience": {
@@ -794,7 +878,7 @@
     },
     "updated_at": "2022-05-20T10:49:47+0300",
     "url": "https://api.hh.ru/resumes/d0d0d0d0d0d0d0d0d0d0d0d0d0d0a002?topic_id=4000000002",
-    "viewed": false
+    "viewed": true
    },
    "source": "NEGOTIATION",
    "state": {
@@ -873,7 +957,13 @@
    ],
    "updated_at": "2022-05-19T18:14:13+0300",
    "url": "https://api.hh.ru/negotiations/4000000002",
-   "viewed_by_opponent": true
+   "viewed_by_opponent": true,
+   "test_result": {
+    "alternate_url": "https://hh.ru/applicant/test_result/4000000002",
+    "mark": "GOOD",
+    "score": 62,
+    "url": "https://api.hh.ru/negotiations/4000000002/test/solution"
+   }
   },
   {
    "actions": [
@@ -1189,8 +1279,7 @@
       "industries": [],
       "industry": null,
       "position": "Менеджер по продажам",
-      "start": "2019-02-01",
-      "description": "Входящие заявки, B2B-продажи ПО для ресторанов, план 4 млн ₽ в месяц."
+      "start": "2019-02-01"
      }
     ],
     "favorited": false,

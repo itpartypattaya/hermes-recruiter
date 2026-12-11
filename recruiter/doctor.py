@@ -12,6 +12,10 @@ from recruiter.core.home import ensure_dir, load_settings, pid_alive, temp_files
 from recruiter.core.state import NewerSchema, State
 
 OK, WARN, FAIL = "✅", "⚠️", "❌"
+# The same line in the Hermes doctor (recruiter.hermes.plugin): what spends hh's daily resume-view limit.
+VIEW_LIMIT = ("дневной лимит просмотров резюме на hh: каждое полное резюме отклика, которое менеджер ещё не открывал, "
+              "тратит из него один просмотр (hh_resume, PDF, сравнение, саммари, клиентская версия, проверка "
+              "работодателей). Сначала агент отбирает по превью в списке откликов — оно полных резюме не открывает")
 
 
 def _mtime(path: Path) -> float | None:
@@ -142,6 +146,7 @@ def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None
                 add(FAIL, f"hh не принимает токен ({oauth.why(body)}): войдите заново — `hermes-recruiter auth url`")
             else:
                 add(FAIL, f"hh не ответил ({status or oauth.why(body)}): проверьте сеть и повторите")
+    add(OK, VIEW_LIMIT)
 
     if confirm_clients is not None:
         from recruiter.mcp import telegram

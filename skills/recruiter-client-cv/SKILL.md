@@ -23,7 +23,8 @@ it is hiding data, not anonymisation under Russian law 152-FZ.
 ## Source
 
 - An hh response or resume: pass `resume_id`. The program takes the header, positions, periods, companies and
-  education from hh itself.
+  education from hh itself. It opens the full resume: one the manager has not opened yet spends a view of the
+  employer's daily resume-view limit on hh.
 - A file the user attached: pass its `path` (PDF with text, DOCX, TXT). The server reads files only from
   `RECRUITER_HOME/inbox`, the folders the user listed in `RECRUITER_CV_DIRS` and, in Hermes, the documents sent in
   the chat; a refusal names them — ask the user to put the file there, do not copy files around yourself. A scan
