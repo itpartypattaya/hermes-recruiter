@@ -27,7 +27,7 @@ and want an agent to do the reading and the paperwork, not the deciding.
 
 > [!IMPORTANT]
 > **For hh.ru tools, register your own app at [dev.hh.ru](https://dev.hh.ru)** and sign in as an employer.
-> Allow time for hh.ru to review the application. While you wait, you can print the setup guide,
+> Allow time for hh.ru to review the application: it promises up to 15 working days, ours took a few. While you wait, you can print the setup guide,
 > clean contacts from a local resume file or check a supplied list of companies with a DaData key.
 
 ### MCP server
@@ -224,8 +224,8 @@ with the reasons: over MCP the client's model fixes it and submits again; in Her
   profile and refreshes it. hh refuses any redirect address but the one in your app's settings. A Hermes with
   `send_redirect_uri` ([NousResearch/hermes-agent#166810](https://github.com/NousResearch/hermes-agent/pull/166810))
   sends none: any registered address works, and you paste the address the browser lands on (checked live with hh).
-  An older Hermes sends `http://127.0.0.1:18765/callback`, so register exactly that address there (whether
-  dev.hh.ru accepts a `127.0.0.1` address has not been checked yet). `recruiter_doctor` says which yours is; it
+  An older Hermes sends `http://127.0.0.1:18765/callback`, so register exactly that address there
+  (dev.hh.ru accepts it: an app with it was approved on 12.12.2026). `recruiter_doctor` says which yours is; it
   works before the sign-in. After updating to a Hermes with the field, sign in again.
 - **The Hermes version.** hh refuses to refresh a token before it expires, and Hermes up to 0.23.6 refreshes two
   minutes early and then drops the sign-in. The plugin asks Hermes to refresh at expiry (`refresh_margin_seconds: 0`
