@@ -206,7 +206,8 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
 
     @server.tool(annotations=READ)
     async def hh_response(negotiation_id: str) -> dict:
-        """One response: candidate, vacancy, current stage and the stage actions hh allows for it now."""
+        """One response: candidate, vacancy, current stage, the stage actions hh allows for it now and the same
+        resume preview as hh_responses (it opens no full resume)."""
         return await explained(service.response(negotiation_id))
 
     @server.tool(annotations=READ)
@@ -446,7 +447,8 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         PDF, DOCX, TXT). level: L1 client version (no contacts, no salary), L2 blind («Кандидат A», no name, no
         age), L3 blind with employers generalised. vacancy_id: an hh vacancy to put the accents for. hide: for a
         file at L2/L3, what the human said to hide (the name, the employers), as written in the file. Answer the
-        prompt and pass the JSON to recruiter_cv_submit."""
+        prompt and pass the JSON to recruiter_cv_submit. By resume_id it opens the full hh resume (see hh_resume:
+        one the manager has not opened yet spends a view of the daily limit)."""
         return await explained(versions("prepare", resume_id=resume_id, path=path, level=level,
                                         vacancy_id=vacancy_id, hide=hide, alias=alias))
 
@@ -461,7 +463,8 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
     @server.tool(annotations=CARD)
     async def recruiter_cv_clean(resume_id: str | None = None, path: str | None = None, format: str = "pdf") -> dict:
         """L0: the resume as it is without the candidate's contacts (and the photo), made by the program alone —
-        no model, no brand. From an hh resume (resume_id) or a local file (path)."""
+        no model, no brand. From an hh resume (resume_id) or a local file (path). By resume_id it opens the full
+        hh resume (see hh_resume: one the manager has not opened yet spends a view of the daily limit)."""
         return await explained(versions("clean", resume_id=resume_id, path=path, format=format))
 
     @server.tool(annotations=PAID)
@@ -493,7 +496,8 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
         """Check the employers of a resume in the Russian register of companies (DaData, the user's
         RECRUITER_DADATA_KEY): an hh resume (resume_id), or the places of work the human confirmed for a file (jobs:
         [{"company", "period": "03.2018 — 05.2024", "inn"?, "city"?}]). Only company names and INN go out. A reference, not a
-        verdict: «расхождение» only for an INN/OGRN the human gave."""
+        verdict: «расхождение» only for an INN/OGRN the human gave. By resume_id it opens the full hh resume (see
+        hh_resume: one the manager has not opened yet spends a view of the daily limit)."""
         key = load_settings(service.cfg.home).get("RECRUITER_DADATA_KEY", "")
         return await explained(verify(service.client, key, resume_id, jobs))
 

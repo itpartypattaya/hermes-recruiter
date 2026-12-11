@@ -172,7 +172,7 @@ Telegram-бот** (`RECRUITER_TELEGRAM_BOT_TOKEN`, `RECRUITER_TELEGRAM_CHAT_ID`,
 
 | Тул | Что делает |
 |---|---|
-| `hh_vacancies`, `hh_response_collections`, `hh_responses`, `hh_response`, `hh_resume`, `hh_resume_pdf`, `hh_dictionaries` | чтение из hh.ru; скачанные PDF сохраняются в локальном кэше. `hh_responses` несёт превью каждого резюме; полное резюме (`hh_resume`, PDF, сравнение, саммари или клиентская версия по `resume_id`), которое менеджер ещё не открывал, тратит просмотр из дневного лимита просмотров резюме работодателя на hh |
+| `hh_vacancies`, `hh_response_collections`, `hh_responses`, `hh_response`, `hh_resume`, `hh_resume_pdf`, `hh_dictionaries` | чтение из hh.ru; скачанные PDF сохраняются в локальном кэше. `hh_responses` несёт превью каждого резюме; полное резюме (`hh_resume`, PDF, сравнение, саммари, клиентская версия или проверка работодателей по `resume_id`), которое менеджер ещё не открывал, тратит просмотр из дневного лимита просмотров резюме работодателя на hh |
 | `hh_message_draft` → `hh_message_confirm` | сообщение кандидату в чат отклика |
 | `hh_stage_draft` → `hh_stage_confirm` | смена стадии отклика (приглашение, «подумать», отказ…) |
 | `hh_message_batch_draft` → `hh_message_batch_confirm` | одно сообщение до 20 кандидатам одним подтверждением |

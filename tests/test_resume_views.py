@@ -139,6 +139,23 @@ class TheCostIsSaid(Base):
         for tool in (schemas.RECRUITER_COMPARE, schemas.RECRUITER_SUMMARY):
             self.assertIn("opens the full resume", tool["description"], tool["name"])
 
+    def test_every_tool_that_opens_a_full_resume_names_the_cost(self):
+        """A tool given an hh resume_id that fetches the full resume (service.resume, the assessment source, the client
+        CV source, the employer check) must say what it costs in both shells: a Hermes agent has no instructions
+        paragraph and may not have the skill loaded. The reference tools take a resume_id only as a key."""
+        def costs(text):
+            return LIMIT in text.replace("\n", " ") or "opens the full" in text
+
+        hermes = {s["name"]: s["description"] for s in schemas.ALL}
+        for name in ("hh_resume", "hh_resume_pdf", "recruiter_compare", "recruiter_summary", "recruiter_client_cv",
+                     "recruiter_cv_clean", "recruiter_verify_companies"):
+            self.assertTrue(costs(hermes[name]), name)
+        self.assertFalse(costs(hermes["recruiter_reference_note"]))
+        mcp = {t.name: t.description for t in run(build_server(self.svc).list_tools())}
+        for name in ("hh_resume", "hh_resume_pdf", "recruiter_pair_prepare", "recruiter_summary_prepare",
+                     "recruiter_cv_prepare", "recruiter_cv_clean", "recruiter_verify_companies"):
+            self.assertTrue(costs(mcp[name]), name)
+
     def test_the_doctor_tells_the_human(self):
         ok, lines = doctor.run(HHConfig.from_settings(SETTINGS, self.home),
                                get_me=lambda cfg, access: (200, fixture("me_employer.json")))

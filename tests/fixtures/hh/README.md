@@ -11,7 +11,7 @@ Ids come from ranges that are easy to tell from live ones:
 
 | What | Ids |
 |---|---|
-| employer | `900001`; `900002` is a past employer in a resume |
+| employer | `900001`; `900002`, `900003` are past employers in a resume or a response's resume preview |
 | vacancies | `900000101`, `900000102`, `900000199` |
 | managers, users, resume owners | `600001`, `700001`, `800001`, `800002`, `900000198` |
 | responses (negotiations) | `4000000001` … `4000000003` |

@@ -37,7 +37,8 @@ HH_RESPONSES = _tool(
 
 HH_RESPONSE = _tool(
     "hh_response",
-    "One response: candidate, vacancy, current stage and the stage actions hh allows for it now." + _UNTRUSTED,
+    "One response: candidate, vacancy, current stage, the stage actions hh allows for it now and the same resume "
+    "preview as hh_responses (it opens no full resume)." + _UNTRUSTED,
     {"negotiation_id": _ID}, ("negotiation_id",))
 
 HH_RESUME = _tool(
@@ -266,7 +267,8 @@ RECRUITER_CLIENT_CV = _tool(
     "The client version of a resume as a PDF or DOCX in the agency's brand, written by Hermes's model and checked by "
     "the program: no contacts of the candidate, no salary, every number of a job taken from that job; L2 «Кандидат A» "
     "without name or age, L3 also without employer names. For a file at L2/L3 ask the human what to hide (the name, "
-    "the employers) — never guess it. Reply with the line MEDIA:<file> to send the file.",
+    "the employers) — never guess it. Reply with the line MEDIA:<file> to send the file. By resume_id it opens the "
+    "full hh resume: one the manager has not opened yet spends a view of the daily resume-view limit.",
     {**_SOURCE,
      "level": {"type": "string", "enum": ["L1", "L2", "L3"], "description": "L1 client version (default), L2 blind, "
                "L3 blind with employers generalised."},
@@ -279,7 +281,8 @@ RECRUITER_CLIENT_CV = _tool(
 RECRUITER_CV_CLEAN = _tool(
     "recruiter_cv_clean",
     "L0 cleanup of a resume: the same resume without the candidate's contacts (and the photo), made by the program "
-    "alone — no model, no brand. Reply with the line MEDIA:<file> to send the file.",
+    "alone — no model, no brand. Reply with the line MEDIA:<file> to send the file. By resume_id it opens the full "
+    "hh resume: one the manager has not opened yet spends a view of the daily resume-view limit.",
     dict(_SOURCE), ())
 
 RECRUITER_MARKET = _tool(
@@ -312,7 +315,8 @@ RECRUITER_VERIFY_COMPANIES = _tool(
     "recruiter_verify_companies",
     "Check the employers of a resume in the Russian register of companies (DaData, the secret RECRUITER_DADATA_KEY): "
     "an hh resume (resume_id), or the places of work the human confirmed for a file (jobs). Only company names and "
-    "INN go out. A reference, not a verdict: «расхождение» only for an INN/OGRN the human gave.",
+    "INN go out. A reference, not a verdict: «расхождение» only for an INN/OGRN the human gave. By resume_id it "
+    "opens the full hh resume: one the manager has not opened yet spends a view of the daily resume-view limit.",
     {"resume_id": {"type": "string", "description": "An hh resume id."},
      "jobs": {"type": "array", "items": {"type": "object"},
               "description": "For a file: [{company, period like «03.2018 — 05.2024», inn?, city?}] the human confirmed."}},

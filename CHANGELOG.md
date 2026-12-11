@@ -2,8 +2,28 @@
 
 ## 0.1.4 — 2026-12-12
 
-Sign-in to hh through Hermes has one path: the hh app registers `http://127.0.0.1:18765/callback`, the address
-every Hermes sends.
+Candidates are sorted by the free resume preview in the list of responses before a full resume spends a view of
+hh's daily limit; the model sees the work format; sign-in to hh through Hermes has one path: the hh app registers
+`http://127.0.0.1:18765/callback`, the address every Hermes sends.
+
+### hh: the resume-view limit
+
+- `hh_responses` now carries the resume preview hh gives in the list of responses: salary, the jobs (position,
+  company, city, period, industries), education, key skills, employment form and work format, hh's relevant
+  experience for the vacancy, the test result, when the resume was updated and `resume_viewed`. The photo, links,
+  the owner's comments, gender and citizenship stay out. Sort candidates by it: opening the full resume of a
+  response the manager has not opened yet spends a view of the employer's daily resume-view limit on hh (the list
+  itself spends none — measured on a live account), and the tools did that without saying so. `hh_resume` and
+  `hh_resume_pdf` now say it in their descriptions (MCP and Hermes) and `hh_resume` in its result; the MCP
+  instructions no longer call reading resumes free and send the model to the list first; every tool that opens a full
+  resume by `resume_id` (comparison, summary, client versions, the employer check) says so; `hh_response` carries
+  the same preview; `recruiter_doctor` has a line about it. The remaining count is not shown yet.
+
+### Resumes
+
+- The model's view of a resume and the client CV's header show hh's work format («Формат работы»: on site, remote,
+  hybrid…) and take the employment from hh's current `employment_form`, falling back to the older `employments`.
+  Before, the model never saw the work format, though hh fills it on today's resumes.
 
 ### Hermes
 
