@@ -83,8 +83,9 @@ class Job:
 
 def core(name: str) -> str:
     """A company's name without quotes and the legal form, wherever the form stands."""
-    bare = " ".join(re.sub(r"[«»\"“”„]", " ", (name or "").replace("'", "")).split())
-    return LEGAL_LAST.sub("", LEGAL.sub("", bare)).strip(" ,").lower().replace("ё", "е")
+    bare = LEGAL_LAST.sub("", LEGAL.sub("", name or ""))          # «Ромашка АО» in quotes is a name of its own
+    bare = LEGAL.sub("", re.sub(r"[«»\"'“”„]", "", bare))
+    return " ".join(bare.split()).strip(" ,").lower().replace("ё", "е")
 
 
 def _cores(company: str) -> set[str]:

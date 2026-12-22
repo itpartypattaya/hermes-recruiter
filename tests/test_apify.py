@@ -29,6 +29,7 @@ import asyncio
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -332,7 +333,11 @@ class Pay(Base):
                                ("AU$120,000/yr", (10_000, 10_000, "AUD")), ("NZ$120,000/yr", (10_000, 10_000, "NZD")),
                                ("S$6,000/mo", (6_000, 6_000, "SGD")), ("HK$60,000/mo", (60_000, 60_000, "HKD")),
                                ("US$120,000/yr", (10_000, 10_000, "$")), ("$120,000/yr", (10_000, 10_000, "$")),
-                               ("Q$120,000/yr", (None, None, "RUB"))):
+                               ("Q$120,000/yr", (None, None, "RUB")),
+                               ("Up to $120,000/yr", (10_000, 10_000, "$")), ("Salary $6,000/mo", (6_000, 6_000, "$")),
+                               ("PAY $6,000/mo", (6_000, 6_000, "$")), ("USD $6,000/mo", (6_000, 6_000, "$")),
+                               ("CAD $6000/mo", (6_000, 6_000, "CAD")), ("6000 $ CAD /mo", (6_000, 6_000, "CAD")),
+                               ("$6,000 CAD/mo", (6_000, 6_000, "CAD"))):
             self.assertEqual(A.abroad_text(pay), expected, pay)
         fake = FakeApify([linkedin(1, "$120,000/yr"), linkedin(2, "CA$240,000/yr")])
         out = self.snap(fake, ["linkedin"], where=A.Where(abroad="Toronto, Canada"))
@@ -452,6 +457,20 @@ class Failures(Base):
         account = A.Apify(TOKEN, 0.25, request=request, clock=inner.clock, deadline=60)
         out = run(M.snapshot(self.client, "менеджер", fetch=tv_fetch([]), boards=["avito"], apify=account))
         self.assertTrue(fake.aborted)
+        self.assertEqual((out["apify"][0]["status"], out["apify"][0]["items"]), ("ABORTED", 1))
+
+    def test_a_poll_that_hangs_is_cut_near_the_deadline(self):
+        fake, seen = FakeApify([avito(1, "от 60 000 ₽")]), []
+
+        async def request(method, path, params, body):
+            if method == "GET" and path.startswith("/actor-runs/"):
+                seen.append(params["waitForFinish"])
+                await asyncio.sleep(30)                                 # the connection hangs past waitForFinish
+            return await fake(method, path, params, body)
+        with mock.patch.object(A, "POLL_GRACE_S", 0.05, create=True):
+            account, started = A.Apify(TOKEN, 0.25, request=request, deadline=1), time.monotonic()
+            out = run(M.snapshot(self.client, "менеджер", fetch=tv_fetch([]), boards=["avito"], apify=account))
+        self.assertLess(time.monotonic() - started, 10)
         self.assertEqual((out["apify"][0]["status"], out["apify"][0]["items"]), ("ABORTED", 1))
 
     def test_a_token_refused_mid_run_is_told_at_once(self):

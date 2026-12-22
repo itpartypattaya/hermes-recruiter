@@ -207,7 +207,8 @@ class ReviewThreeTest(unittest.TestCase):
         self.assertIn("ТРЕБУЕТ ПРОВЕРКИ", result.report())
 
     def test_a_number_is_checked_with_what_it_counts(self):
-        text = "ООО «Альфа-Плюс», руководитель группы. Рост продаж на 30%, команда 5 человек. Штат: 12. За 2022 150 сделок."
+        text = ("ООО «Альфа-Плюс», руководитель группы. Рост продаж на 30%, команда 5 человек. Штат: 12. За 2022 150 "
+                "сделок. Вёл 3 крупных проекта, за 6 мес. вывел 15 розничных магазинов. Стажировка до 18 мая.")
         source = from_text("resume", "file:resume-2", text)
         prepared = prepare_summary(source)
 
@@ -218,9 +219,12 @@ class ReviewThreeTest(unittest.TestCase):
         kept, reasons = told("Руководил командой из 30 человек")
         self.assertEqual(kept, 0)
         self.assertIn("30", reasons[0])
-        self.assertEqual(told("Падение продаж на 30%")[0], 0)
+        for invented in ("Падение продаж на 30%", "30 в подчинении", "Команда из 30 и более человек", "Закрыл 18 сделок",
+                         "Нанял 15 человек"):
+            self.assertEqual(told(invented)[0], 0, invented)
         for honest in ("Руководил командой из 5 человек", "Рост продаж на 30%", "В штате 12 сотрудников",
-                       "150 сделок за 2022 год"):
+                       "150 сделок за 2022 год", "Вёл 3 проекта", "Открыл 15 магазинов", "Вывел магазины за 6 месяцев",
+                       "5 в подчинении"):
             self.assertEqual(told(honest), (1, []), honest)
 
     def test_a_strength_needs_a_quote_as_a_risk_does(self):

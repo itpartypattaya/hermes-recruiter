@@ -496,10 +496,12 @@ class Reading(Base):
         self.assertEqual(out["link"], link)
         self.assertNotIn("superjob.ru", out["additional_info"])            # typed by the candidate: cut as before
         for other in ("https://superjob.ru.example.com/resume/1.html", "https://example.com/me",
-                      "https://www.superjob.ru/resume/1.html?phone=70000000041", "@candidate", None, {"a": "@candidate"}):
+                      "https://www.superjob.ru/resume/1.html?phone=70000000041",
+                      f"https://www.superjob.ru/resume/anna-7-000-000-00-41-{RES}.html",
+                      "https://www.superjob.ru/resume/menedzher-70000000041.html", "@candidate", None, {"a": "@candidate"}):
             self.sj.answers[f"resumes/{RES}/"] = (200, {**RESUME, "link": other})
             shown = json.dumps(self.run_client("resume", RES).get("link"), ensure_ascii=False)
-            for secret in ("example.com", "70000000041", "@candidate"):
+            for secret in ("example.com", "70000000041", "000-00-41", "@candidate"):
                 self.assertNotIn(secret, shown)
 
     def test_no_contact_under_an_unknown_field_or_inside_a_text(self):

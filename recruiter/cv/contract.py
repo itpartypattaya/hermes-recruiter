@@ -39,7 +39,7 @@ def stems(text: str) -> set[str]:
 
 LEVELS = ("L0", "L1", "L2", "L3")
 MAX = {"profile": 1500, "item": 300, "competency": 90, "line": 200, "generalized": 90, "items": 12, "jobs": 20}
-NUMBER = re.compile(r"(?<![\w.,])(?:\d{1,3}(?:[ \u00a0]\d{3}(?!\d))+|\d+)(?:[.,]\d+)?")      # «2022 150 сделок» is two numbers
+NUMBER = re.compile(r"(?<![\w.,])(?:\d{1,3}(?:[ \u00a0\u202f]\d{3}(?!\d))+|\d+)(?:[.,]\d+)?")      # «2022 150 сделок» is two numbers
 UNIT = re.compile(r"\s*(%|₽|\$|€|[A-Za-zА-Яа-яЁё]+\.?)")
 SAME_UNIT = (("проц", "%"), ("руб", "₽"), ("rub", "₽"), ("rur", "₽"), ("тыс", "тыс"), ("миллиа", "млрд"),
              ("милл", "млн"), ("долл", "$"), ("usd", "$"), ("евро", "€"), ("eur", "€"), ("чел", "чело"),
@@ -47,12 +47,15 @@ SAME_UNIT = (("проц", "%"), ("руб", "₽"), ("rub", "₽"), ("rur", "₽"
 SCALES = ("тыс", "млн", "млрд")
 CURRENCIES = ("₽", "$", "€")
 MEASURED = {"%", "чело", *SCALES, *CURRENCIES}
+MONTHS_RU = ("янв", "фев", "мар", "апр", "мая", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
 YEAR_NUMBER = re.compile(r"(?:19|20)\d{2}")
-IN_YEAR = re.compile(r"(?i)(?<!\w)(?:в|с|до|к|in|since)\s+$")
+IN_YEAR = re.compile(r"(?i)(?<!\w)(?:в|in|since|(?:" + "|".join(MONTHS_RU) + r")[а-я]*)\s+$|(?:19|20)\d{2}\s*(?:по|до|и|[-–—])\s*$")
+TO_YEAR = re.compile(r"(?i)\s*(?:по|до|и|[-–—])\s*(?:19|20)\d{2}(?!\d)")                    # «с 2018 по 2020 вёл отдел»
+BY_YEAR = re.compile(r"(?i)(?<!\w)(?:с|до|к)\s+$")         # «с 2019 руководил» is a year, «до 2000 клиентов» is not
+PAST_VERB = re.compile(r"(?i)\s*[а-яё]+(?:л|ла|ли|лся|лась|лись)(?!\w)")
 YEARS_UNIT = {"год", "года", "году", "годы", "годо", "лет"}
-# after a number they say nothing about what is counted: «от 20 до 30 %», «2019 и 2020»
-LINK_WORDS = {"и", "а", "но", "или", "в", "во", "на", "с", "со", "до", "от", "по", "из", "за", "к", "ко", "о", "об", "у",
-              "для", "при", "не"}
+# the first number of a pair counts what the second one does: «от 20 до 30 %», «20-30%», «5 и 10 человек»
+RANGE = re.compile(r"(?i)(?:\s*[-–—]\s*|\s+(?:до|и|или)\s+)(?=\d)")
 UP = re.compile(r"(?<![а-я])(рост|вырос|увелич|повыс|повыш|прирост|улучш)")
 DOWN = re.compile(r"(?<![а-я])(паден|упал|сниж|снизи|сокращ|сократ|уменьш|потер|отток|спад)")
 # the candidate's own pay: «желаемая зарплата 120 000», «Зарплата: 120 000»; «расчёт оклада 120 000 ₽» is a duty
@@ -61,7 +64,7 @@ SALARY = re.compile(r"(?i)(?:(?:желаем|ожидаем|ожидани|пр�
                     r"(?<![\w])(?:зарплат|заработн\w*[ \t]+плат\w*|оклад|доход)\w*[ \t]*[:—-])\D{0,15}\d")
 # pay next to an amount of money: «оклад 120 000 ₽», «доход от 150 тыс.»; «оклад для 120 сотрудников» is not
 PAY_AMOUNT = re.compile(r"(?i)(зарплат|заработн|оклад|доход|компенсац|ожидани)\w*\D{0,20}"
-                        r"(?:\d{1,3}(?:[  ]\d{3})+|\d{4,}|\d+[ \t]*(?:тыс|т\.р|k\b|к\b|₽|руб|\$|€))")
+                        r"(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+|\d{4,}|\d+[ \t]*(?:тыс|т\.р|k\b|к\b|₽|руб|\$|€))")
 # at L2/L3 an age or a birth date in any wording; «10-летний опыт» is experience, not an age
 AGE_WORDS = re.compile(r"(?i)(возраст\w*\D{0,12}\d{2}|"
                        r"(?<!\d)(?:1[6-9]|[2-7]\d)[ \t]*-?[ \t]*летн\w*(?!\w)(?![ \t]+(?:опыт|стаж|работ|практик))|"
@@ -106,10 +109,10 @@ def _norm(text: str) -> str:
 
 
 def _number(raw: str) -> str:
-    return re.sub(r"[  ]", "", raw).replace(",", ".")
+    return re.sub(r"[ \u00a0\u202f]", "", raw).replace(",", ".")
 
 
-def _word(text: str, end: int) -> tuple[str, int]:
+def _word(text: str, end: int, skip: int = 2) -> tuple[str, int]:
     """The unit right after a position, normalised («процентов» → «%», «рублей» → «₽», «человек» → «чело»)."""
     m = UNIT.match(text, end)
     if not m:
@@ -117,8 +120,10 @@ def _word(text: str, end: int) -> tuple[str, int]:
     word = m.group(1).lower().replace("ё", "е")
     if m.start(1) == end and word == "с":                 # «1С» of a Russian keyboard is «1C»
         word = "c"
-    if word in LINK_WORDS:
-        return "", end
+    if skip and len(word) > 3 and word.endswith(("ых", "их")) and (noun := UNIT.match(text, m.end())) and noun.group(1)[0].isalpha():
+        return _word(text, m.end(), skip - 1)             # «3 крупных проекта» are projects
+    if word.rstrip(".") == "мес":
+        return "меся", m.end()
     for prefix, unit in SAME_UNIT:
         if word.startswith(prefix):
             return unit, m.end()
@@ -148,8 +153,13 @@ def claims(text: str) -> list[Claim]:
     out = []
     for m in NUMBER.finditer(text):
         unit, end = _word(text, m.end())
-        if unit not in YEARS_UNIT | MEASURED and YEAR_NUMBER.fullmatch(m.group()) and IN_YEAR.search(text[:m.start()][-12:]):
-            unit = ""                                     # «в 2020 запустил»: a year, not 2020 of something
+        year = bool(YEAR_NUMBER.fullmatch(m.group()))
+        if not year and (pair := RANGE.match(text, m.end())) and (second := NUMBER.match(text, pair.end())):
+            unit, end = _word(text, second.end())
+        before = text[max(0, m.start() - 12):m.start()]
+        if year and unit not in YEARS_UNIT | MEASURED and (
+                IN_YEAR.search(before) or TO_YEAR.match(text, m.end()) or (BY_YEAR.search(before) and PAST_VERB.match(text, m.end()))):
+            unit = "год"                                  # «в 2020 запустил»: a year, not 2020 of something
         currency = _word(text, end)[0] if unit in SCALES else ""
         out.append(Claim(_number(m.group()), unit, currency if currency in CURRENCIES else "",
                          _direction(text, m.start())))
@@ -161,7 +171,7 @@ def _same_unit(claim: Claim, base: Claim) -> bool:
     if not claim.unit or claim.unit == base.unit:
         return True
     if YEAR_NUMBER.fullmatch(claim.number) and claim.unit in YEARS_UNIT | {"г", "гг"}:
-        return base.unit not in MEASURED
+        return base.unit in YEARS_UNIT | {"г", "гг", ""}
     return {claim.unit, base.unit} <= YEARS_UNIT
 
 
@@ -193,19 +203,22 @@ def names_in(text: str, name: str) -> bool:
         stem, ending = word[:-1], SHORT_ENDING if len(word) > 3 else FULL_ENDING
     else:                                   # «Ли» does not change; «Пак» — «Пака», not «Пакет»
         stem, ending = word, CASE_ENDING if last in "бвгджзклмнпрстфхцчшщ" else NO_ENDING
+    whole = word.upper()
     stem = stem[:1].upper() + stem[1:].lower()
     body = text.replace("ё", "е").replace("Ё", "Е")
     stems = [stem] + ([FLEETING[stem.lower()]] if stem.lower() in FLEETING else [])
-    return any(re.search(r"(?<![0-9A-Za-zА-Яа-я])" + re.escape(s) + ending, body)
-               for one in stems for s in (one, one.upper()))
+    forms = [re.escape(one) + ending for one in stems]
+    # in capitals the endings are capitals too; of «Ия» only the name itself: «ИИ» is another word
+    forms += [re.escape(one.upper()) + f"(?i:{ending})" for one in stems] if len(stem) > 1 else [whole + NO_ENDING]
+    return any(re.search(r"(?<![0-9A-Za-zА-Яа-я])" + form, body) for form in forms)
 
 
 ENDING = r"[A-Za-zА-Яа-я]{0,3}(?![0-9A-Za-zА-Яа-я])"     # a case ending, not another word: «Вектора», not «Векторизация»
 FLEETING = {"лев": "Льв", "павел": "Павл"}               # «Льва», «Павлу»
 NO_ENDING = r"(?![0-9A-Za-zА-Яа-я])"
-FULL_ENDING = r"(?i:а|я|е|и|ы|у|ю|ой|ей|ем|ом|ь|й)" + NO_ENDING
-SHORT_ENDING = r"(?i:а|я|е|и|ы|у|ю|ой|ей|ем|ом|ь|й)?" + NO_ENDING
-CASE_ENDING = r"(?i:а|у|е|ы|ом|ем|ым|ой|ых|ыми|ам|ами|ах)?" + NO_ENDING      # of a name on a consonant
+FULL_ENDING = r"(?:а|я|е|и|ы|у|ю|ой|ей|ем|ом|ь|й|ью)" + NO_ENDING
+SHORT_ENDING = r"(?:а|я|е|и|ы|у|ю|ой|ей|ем|ом|ь|й|ью)?" + NO_ENDING
+CASE_ENDING = r"(?:а|у|е|ы|ом|ем|ым|ой|ых|ыми|ам|ами|ах)?" + NO_ENDING      # of a name on a consonant
 
 
 def _word_stem(word: str) -> str:
@@ -215,6 +228,7 @@ def _word_stem(word: str) -> str:
 def core_name(company: str) -> str:
     """«ООО «Рестософт-Пример»» → «Рестософт-Пример»: the part that names the employer."""
     name = re.sub(r"(?i)^\s*(ооо|оао|зао|пао|ао|ип|нко|ано|фгуп|муп|гуп|llc|ltd|inc|gmbh)\b\.?\s*", "", company)
+    name = re.sub(r"(?i)[\s,]+(?:ооо|оао|зао|пао|ао|ип|нко|ано|фгуп|муп|гуп|llc|ltd|inc|gmbh)\.?\s*$", "", name)
     return name.strip(" «»\"'“”„")
 
 
@@ -302,18 +316,17 @@ def parse(answer, task_id: str, source: CvSource, level: str) -> Draft:
 
 # ── the facts ────────────────────────────────────────────────────────────────
 
-MONTH_STEMS = ("янв", "фев", "мар", "апр", "мая", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
 MONTH_OF = {"мая": 5, "май": 5, **{m: n for n, m in enumerate(("янв", "фев", "мар", "апр"), 1)},
             **{m: n for n, m in enumerate(("июн", "июл", "авг", "сен", "окт", "ноя", "дек"), 6)}}
 MONTHS_EN = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 MONTH_OF |= {m: n for n, m in enumerate(MONTHS_EN, 1)}
 # «Март 2019», «Mar 2019», «03.2019», «3/2019», «2019-03»
-MONTH_YEAR = re.compile(r"(?i)(?:\b(" + "|".join((*MONTH_STEMS, *MONTHS_EN)) + r")[a-zа-яё]*\.?\s+|"
+MONTH_YEAR = re.compile(r"(?i)(?:\b(" + "|".join((*MONTHS_RU, *MONTHS_EN)) + r")[a-zа-яё]*\.?\s+|"
                         r"\b(0?[1-9]|1[0-2])[./](?=(?:19|20)\d{2}))((?:19|20)\d{2})|"
                         r"\b((?:19|20)\d{2})[.-](0[1-9]|1[0-2])(?!\d)")
 YEAR = re.compile(r"(?:19|20)\d{2}")
 # a line that opens another place of work: a period, in the ways people write one
-MONTH_WORD = r"(?:(?:" + "|".join((*MONTH_STEMS, *MONTHS_EN)) + r")[a-zа-яё]*\.?\s+)"
+MONTH_WORD = r"(?:(?:" + "|".join((*MONTHS_RU, *MONTHS_EN)) + r")[a-zа-яё]*\.?\s+)"
 NOW = r"(?<!\w)(?:н\.?\s?в|наст|сейчас|текущ|present|current|now)"        # not the «нв» of «январь»
 JOB_LINE = re.compile(r"(?i)(?<!\d)(?:19|20)\d{2}(?:[.-](?:0[1-9]|1[0-2])(?!\d))?(?:\s*г(?:ода|\.)?(?!\w))?"
                       r"\s*(?:[-–—]|по(?=\s))\s*(?:[пд]о\s+)?(?:" + MONTH_WORD + r"|(?:\d{1,2}[./]){1,2})?"
@@ -661,7 +674,7 @@ def _employer_patterns(company: str) -> list[re.Pattern]:
 
     def pattern(parts: list[str]) -> str:
         if len(parts) == 1:                                      # «Рестософт-Приме» → «…-Примера»
-            return re.escape(parts[0]) + ENDING
+            return re.escape(parts[0]) + r"(?!(?i:н(?:ый|ая|ое|ые|ой|ую|ых|ым))(?!\w))" + ENDING     # not «Системный»
         return r"\s+".join(re.escape(p) + r"[A-Za-zА-Яа-я]{0,4}" for p in parts) + NO_ENDING
     return out + [re.compile(before + pattern(p)) for p in (stems, [s.upper() for s in stems])]
 
@@ -688,6 +701,7 @@ def without_employers(text: str, companies) -> str:
                 out = out[:m.start()] + " " + out[m.end():]
     if out == text:
         return text
+    out = re.sub(r"\s[-–—](?=\w)", " ", out)                                  # «Фиктоград-Юг»
     out = re.sub(r"\s+(?=[,.;:)])", "", " ".join(_EMPTY.sub(" ", out).split())).lstrip(" ,;:·|/–—-")
     while (shorter := _HANGING.sub("", out)) != out:
         out = shorter

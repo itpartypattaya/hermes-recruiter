@@ -32,13 +32,14 @@ The remaining errors found by the audit of the whole plugin.
 
 ### Messages
 
-- A text sent as a single message is left out of a batch with the same text, and a single message with a text the
-  candidate already got warns the human.
+- A text sent as a single message is left out of a batch with the same text, also when it went out while the human was
+  approving the batch. A single message with a text the candidate already got warns the human; one drafted before that
+  is refused until it is drafted anew.
 - Hermes: a message too long for the approval card points to a batch of one response; after a stopped batch the model is
   told to draft the rest anew, which works, instead of confirming again, which does not; a check code is not spent when
   no card was shown.
 - Hermes: `text: null` no longer makes a draft with the word «None»; only `retry_unknown: true` asks for a second paid
-  publication (the string `"false"` used to count as a yes); a number given as a word is refused in words.
+  publication (the string `"false"` used to count as a yes); a number given as a word (or not a whole one) is refused in words.
 
 ### Other
 

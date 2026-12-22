@@ -313,6 +313,12 @@ class NoShadowOnTheCandidate(unittest.TestCase):
         rows = self.check([job(name) for name in written], d)
         self.assertEqual([r["status"] for r in rows], ["compatible"] * 4)
 
+    def test_the_legal_form_is_read_outside_the_quotes(self):
+        self.assertEqual(V.core("ООО\"Ромашка\""), "ромашка")
+        self.assertEqual(V.core("\"ООО Ромашка\""), "ромашка")
+        self.assertEqual(V.core("Рома„шка“"), "ромашка")
+        self.assertEqual(V.core("«Ромашка АО»"), "ромашка ао")            # a name of its own
+
     def test_brackets_in_the_registers_name_still_tell_companies_apart(self):
         d = FakeDadata(by_name={"ООО «Ромашка»": [party("ООО «Ромашка (Центр)»", inn(42), "1027700000042")]})
         self.assertEqual(self.check([job("ООО «Ромашка»")], d)[0]["status"], "not_found")

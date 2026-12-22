@@ -720,7 +720,8 @@ class ArgumentsOfTheModel(Base):
     def test_a_value_of_another_type_is_refused_in_words(self):
         for name, args, field in (("hh_responses", {"vacancy_id": "1", "per_page": "двадцать"}, "per_page"),
                                   ("hh_vacancies", {"page": "первая"}, "page"),
-                                  ("hh_vacancies", {"page": [1]}, "page"),
+                                  ("hh_vacancies", {"page": [1]}, "page"), ("hh_vacancies", {"page": 1.5}, "page"),
+                                  ("hh_vacancies", {"page": float("inf")}, "page"),
                                   ("recruiter_market", {"text": "менеджер", "apify_limit": "много"}, "apify_limit")):
             out = self.hermes.call(name, args)
             self.assertIn(f"{field} must be a whole number", out.get("error", ""), (name, out))

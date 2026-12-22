@@ -314,6 +314,15 @@ class StageSending(SBase):
         for nid in (NIDS[0], NIDS[2]):
             self.assert_stage_then_message(nid)
 
+    def test_a_response_that_got_the_text_singly_is_left_out_with_the_way_to_move_it(self):
+        one = run(self.svc.message_draft(NIDS[0], TEXT))
+        run(self.svc.message_confirm(one["draft_id"], NIDS[0], TEXT, self.human))
+        d = run(self.svc.stage_batch_draft(NIDS[:2], DISCARD, TEXT))
+        self.assertEqual((d["negotiation_ids"], [x["negotiation_id"] for x in d["left_out"]]), (NIDS[1:2], NIDS[:1]))
+        self.assertIn("without a text", d["left_out"][0]["why"])
+        alone = run(self.svc.stage_batch_draft(NIDS[:1], DISCARD, ""))       # what it was told to do works
+        self.assertEqual(alone["negotiation_ids"], NIDS[:1])
+
     def test_acceptance_429_on_the_8th_message_of_20_then_going_on_sends_the_other_13_once(self):
         d = self.sdraft()
         self.hh.fail_next[("POST", rf"/common/chats/{CHAT[NIDS[7]]}/messages")] = TOO_MANY

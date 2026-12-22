@@ -415,7 +415,7 @@ class Shell:
 
     def batch_of_one(self, draft: Draft) -> str:
         """For a message too long for the approval card: the way that posts the whole text to the chat."""
-        if draft.kind != MESSAGE or "warned_of" in draft.preview or self.platform() not in display.MESSAGE_BUDGET:
+        if draft.kind != MESSAGE or draft.preview.get("warning") or self.platform() not in display.MESSAGE_BUDGET:
             return ""
         return (" Or send it whole: call hh_message_batch_draft with this one response in negotiation_ids and the same "
                 "text — the plugin posts the preview to the chat, and the card names its check code.")
@@ -776,8 +776,10 @@ def _whole(args: dict, name: str) -> int | None:
     if value in (None, ""):
         return None
     try:
+        if isinstance(value, bool) or int(value) != (value if isinstance(value, float) else int(value)):
+            raise ValueError
         return int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         raise Refused(f"{name} must be a whole number.") from None
 
 

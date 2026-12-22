@@ -546,6 +546,9 @@ class RecruiterService:
                 raise Refused("Nothing was sent: after this draft was made, another message to this response got no clear "
                               "answer from hh and may have been sent. Ask the human to look into the chat in hh; a new "
                               "draft shows them the warning.")
+            if not draft.preview.get("warning") and self.state.batch_elsewhere(draft.employer, text_digest(text), [nid], ""):
+                raise Refused("Nothing was sent: this candidate got this text after the draft was made. If the human "
+                              "wants it sent once more, make a new draft: it warns them.")
             try:
                 chat = await self.client.chat_of(nid)
             except Exception as exc:
@@ -684,6 +687,8 @@ class RecruiterService:
         own = self._batch_of(str(operation), account, digest, action, ids) if operation else {}
         operation = str(operation) if operation else str(uuid.uuid4())
         elsewhere, left_out = self._elsewhere(account, digest, ids, operation) if text else ({}, [])
+        for x in left_out:
+            x["why"] += "; its stage is not changed either: for the stage alone draft it without a text"
         todo = [n for n in ids if (n not in own or own[n]["status"] in ("pending", "staged")) and n not in elsewhere]
         done_before = sum(1 for r in own.values() if r["status"] == "sent")
         unknown = [n for n, r in own.items() if r["status"] == "unknown"]
@@ -937,6 +942,10 @@ class RecruiterService:
             if self._lost_single(draft.employer, text_digest(draft.payload["text"]), nid):
                 return _stop(report, item, "a single message with this text may have reached it since the preview; the "
                                            "human checks its chat in hh")
+            if self.state.message_confirming(draft.employer, nid, text_digest(draft.payload["text"])):
+                return _stop(report, item, "a single message with this text to it is being confirmed right now")
+            if self.state.batch_elsewhere(draft.employer, text_digest(draft.payload["text"]), [nid], op):
+                return False          # it got the text, singly too, since the preview
             if not self.state.batch_reserve(op, nid, self._clock(), back, item.get("attempt")):
                 return False          # another confirmation took it, it was tried since the preview, or another
                 # batch sent this text to it

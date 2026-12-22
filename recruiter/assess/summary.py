@@ -217,13 +217,19 @@ def ground_fact(resume: Source, item: dict, section: str) -> tuple[str, Fact | N
 
 
 def _counted(claim: contract.Claim, base: str) -> bool:
-    """The number counts the same thing in the base. A plain noun may be missing there («Штат: 12» — «12 человек»), a
-    percent, a currency or a scale may not."""
+    """The number counts the same thing in the base. A percent, a currency, a scale or a date is never another thing;
+    people may stand there without a word («Штат: 12»). Which of two plain nouns is meant is not judged: a summary
+    retells («вывел 15 розничных магазинов» — «открыл 15 точек»)."""
     if contract.supported(claim, base):
         return True
-    return claim.unit not in contract.MEASURED - {"чело"} and any(
-        b.number == claim.number and not b.unit and not (claim.direction and b.direction and claim.direction != b.direction)
-        for b in contract.claims(base))
+    amounts = contract.MEASURED - {"чело"}
+
+    def fits(b: contract.Claim) -> bool:
+        if {claim.unit, b.unit} & amounts or b.unit[:3] in contract.MONTHS_RU or (
+                claim.direction and b.direction and claim.direction != b.direction):
+            return False
+        return not b.unit if claim.unit == "чело" else True
+    return any(b.number == claim.number and fits(b) for b in contract.claims(base))
 
 
 def _held_by_one_quote(text: str, item: dict, quotes: list) -> bool:

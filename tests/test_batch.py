@@ -568,6 +568,35 @@ class GoingOn(Base):
         self.assertIn(again["warning"], self.human.previews[-1])
         self.assertNotIn("warning", run(self.svc.message_draft(NIDS[1], "Другое сообщение.")))
 
+    def test_a_single_message_sent_while_the_batch_waits_for_the_human_is_not_repeated(self):
+        one = run(self.svc.message_draft(NIDS[0], TEXT))
+        d = self.draft(NIDS[:2])
+
+        async def human(draft, preview):                            # the single one goes out while the batch is asked
+            await self.svc.message_confirm(one["draft_id"], NIDS[0], TEXT, self.human)
+            return True
+        out = run(self.svc.message_batch_confirm(d["draft_id"], d["negotiation_ids"], d["text"], human))
+        self.assertEqual((out["sent"], [x["negotiation_id"] for x in out["left_out"]]), (NIDS[1:2], NIDS[:1]))
+        self.assert_each_got_one(NIDS[:2])
+
+    def test_a_single_message_being_confirmed_right_now_stops_the_batch_at_that_response(self):
+        one = run(self.svc.message_draft(NIDS[0], TEXT))
+        d = self.draft(NIDS[:2])
+        self.assertTrue(self.svc.state.move(one["draft_id"], "pending", "confirming"))
+        out = self.confirm(d)
+        self.assertEqual((out["sent"], out["stopped"]["negotiation_id"]), ([], NIDS[0]))
+        self.assertIn("being confirmed", out["stopped"]["reason"])
+        self.assertEqual(self.hh.delivered(), 0)
+
+    def test_a_single_draft_older_than_the_batch_that_sent_its_text_is_refused_until_drafted_anew(self):
+        one = run(self.svc.message_draft(NIDS[0], TEXT))
+        self.confirm(self.draft(NIDS[:2]))
+        with self.assertRaises(Refused) as ctx:
+            run(self.svc.message_confirm(one["draft_id"], NIDS[0], TEXT, self.human))
+        self.assertIn("got this text", str(ctx.exception))
+        self.assert_each_got_one(NIDS[:2])
+        self.assertIn("уже отправлен", run(self.svc.message_draft(NIDS[0], TEXT))["warning"])
+
     def test_a_batch_drafted_before_another_sent_the_text_leaves_that_response_out_and_ends(self):
         a = self.draft(NIDS[:1])
         b = self.draft(NIDS[:2])                         # both hold the first: nothing was sent yet

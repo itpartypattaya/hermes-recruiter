@@ -359,6 +359,14 @@ class State:
                 found[row["negotiation"]] = row["status"]
         return found
 
+    def message_confirming(self, employer: str, negotiation: str, text_digest: str) -> bool:
+        """Is a single message with this text to this response being confirmed (or sent) right now?"""
+        rows = self._db.execute("SELECT payload FROM drafts WHERE kind = 'hh_message' AND employer = ? AND "
+                                "status = 'confirming'", (employer,)).fetchall()
+        return any(p["negotiation_id"] == negotiation and
+                   hashlib.sha256(p["text"].encode("utf-8")).hexdigest() == text_digest
+                   for p in (json.loads(row["payload"]) for row in rows))
+
     def batch_unclear(self, employer: str, negotiation: str) -> list[sqlite3.Row]:
         """The messages of batches that may have reached this response and wait for a person's check."""
         return self._db.execute("SELECT * FROM batch_items WHERE employer = ? AND negotiation = ? AND status = 'unknown'",

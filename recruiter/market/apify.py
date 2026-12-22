@@ -34,6 +34,7 @@ RUN_TIMEOUT_S = 300             # Apify ends the run itself after this
 DEADLINE_S = 420                # this side stops waiting, aborts the run and keeps what it has
 WAIT_S = 60                     # Apify's longest wait per poll
 HTTP_TIMEOUT_S = WAIT_S + 30
+POLL_GRACE_S = 15               # for the answer of a poll to come after its own wait
 RETRY_PAUSE_S, READ_TRIES = 3, 3        # of a request about a run already paid for, when Apify itself fails
 UNREADABLE_SHARE = 0.5
 TERMINAL = {"SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"}
@@ -80,9 +81,17 @@ class Actor:
 _NUM = re.compile(r"\d[\d   ]*")
 _NOT_MONTHLY = ("смен", "час", "в день", "за день", "сутк", "недел", "заказ", "выезд", "/hr", "/hour", "/wk", "/day")
 _SYMBOLS = {"$": "$", "€": "EUR", "£": "GBP"}
-_DOLLARS = {"": "$", "US": "$", "CA": "CAD", "C": "CAD", "A": "AUD", "AU": "AUD", "NZ": "NZD", "HK": "HKD", "S": "SGD",
+_DOLLARS = {"US": "$", "USD": "$", **{c: c for c in ("CAD", "AUD", "NZD", "HKD", "SGD", "BRL", "MXN", "TWD")}, "CA": "CAD", "C": "CAD", "A": "AUD", "AU": "AUD", "NZ": "NZD", "HK": "HKD", "S": "SGD",
             "SG": "SGD", "R": "BRL", "MX": "MXN", "NT": "TWD"}      # «CA$80,000» is not in US dollars
-_DOLLAR = re.compile(r"([A-Za-z]*)\s?\$")
+_DOLLAR = re.compile(r"(?<![A-Za-z])([A-Z]{1,3})\$")                              # «CA$», «US$»
+_DOLLAR_CODE = re.compile(r"(?<![A-Za-z])([A-Z]{3})\s\$|\$\s?[\d,.]*[kK]?\s?([A-Z]{3})(?![A-Za-z])")    # «CAD $», «$6000 CAD»
+
+
+def _dollar(text: str) -> str | None:
+    """Whose dollar: US without a mark, None for a mark this version does not know («Q$»)."""
+    if m := _DOLLAR.search(text):
+        return _DOLLARS.get(m.group(1))
+    return next((_DOLLARS[c] for m in _DOLLAR_CODE.finditer(text) for c in m.groups() if c in _DOLLARS), "$")
 
 
 def _text(value) -> str:
@@ -139,7 +148,7 @@ def abroad_text(text: str) -> tuple[int | None, int | None, str]:
     sign = next((s for s in _SYMBOLS if s in text), None)
     if not sign or any(m in low_text for m in _NOT_MONTHLY):
         return None, None, "RUB"
-    currency = _DOLLARS.get(_DOLLAR.search(text).group(1).upper()) if sign == "$" else _SYMBOLS[sign]
+    currency = _dollar(text) if sign == "$" else _SYMBOLS[sign]
     if not currency:
         return None, None, "RUB"
     per = 12 if ("/yr" in low_text or "/year" in low_text) else 1 if ("/mo" in low_text or "/month" in low_text) else 0
@@ -346,11 +355,12 @@ class Apify:
             exc.run = info
             raise
 
-    async def _patient(self, method: str, path: str, params: dict | None) -> tuple[int, object]:
+    async def _patient(self, method: str, path: str, params: dict | None,
+                       longest: float | None = None) -> tuple[int, object]:
         """A request about a run that already costs money: no answer is 503, for the caller to ask again."""
         try:
-            return await self._request(method, path, params, None)
-        except ApifyError:
+            return await asyncio.wait_for(self._request(method, path, params, None), longest)
+        except (ApifyError, TimeoutError):
             return 503, None
 
     async def _finish(self, actor: Actor, run_id: str, dataset: str, limit: int, info: dict) -> dict:
@@ -368,10 +378,10 @@ class Apify:
                     info["note"] = (f"the abort was not confirmed (Apify answered {status}): the run may go on until "
                                     f"its cap of ${info['cap_usd']:.2f}")
                 break
-            status, body = await self._patient("GET", f"/actor-runs/{run_id}",
-                                               {"waitForFinish": max(1, min(WAIT_S, int(left)))})
+            wait = max(1, min(WAIT_S, int(left)))
+            status, body = await self._patient("GET", f"/actor-runs/{run_id}", {"waitForFinish": wait}, wait + POLL_GRACE_S)
             if status == 429 or status >= 500:
-                await asyncio.sleep(min(RETRY_PAUSE_S, max(0, left)))
+                await asyncio.sleep(RETRY_PAUSE_S)
                 continue
             if status != 200:
                 raise refusal(status, body)
