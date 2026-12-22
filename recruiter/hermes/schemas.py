@@ -43,7 +43,11 @@ HH_RESPONSE = _tool(
 
 HH_RESUME = _tool(
     "hh_resume",
-    "Full resume as hh returns it to the employer (photo and download links left out). Costs a view: opening the "
+    "A resume as text for selection: position, conditions, jobs, education, skills, languages, «О себе». The "
+    "candidate's name, contacts, birth date, age, gender, citizenship, recommenders and links are left out: when the "
+    "person needs them, give the hh.ru link from the answer (`url`), and do not repeat a name the candidate typed into "
+    "the text. (Only the owner's setting RECRUITER_HH_FULL_RESUME gives all of them but the photo.) Costs a view: "
+    "opening the "
     "full resume of a response the manager has not opened yet (resume_viewed: false in hh_responses) spends one view "
     "of the employer's daily resume-view limit on hh. Open it only for a candidate the hh_responses preview does not "
     "settle; before opening several, tell the human how many." + _UNTRUSTED,
@@ -51,7 +55,9 @@ HH_RESUME = _tool(
 
 HH_RESUME_PDF = _tool(
     "hh_resume_pdf",
-    "Download the resume PDF into the plugin's data folder (kept 30 days); returns the local path. It opens the full "
+    "Download the resume PDF, with the candidate's name and contacts, into the plugin's data folder (kept 30 days); "
+    "returns the local path. Off unless the owner set RECRUITER_HH_FULL_RESUME=1: otherwise it asks hh nothing and "
+    "answers with the hh.ru link the person downloads the PDF from. It opens the full "
     "resume first, so like hh_resume it spends a view of the employer's daily resume-view limit on hh for a resume "
     "the manager has not opened yet.",
     {"resume_id": {"type": "string", "description": "Resume id from hh_responses."}}, ("resume_id",))

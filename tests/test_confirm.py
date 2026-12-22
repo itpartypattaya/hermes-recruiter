@@ -327,8 +327,10 @@ class ReadsAndHHErrors(Base):
         self.assertEqual([v["vacancy_id"] for v in out["items"]], ["900000101", "900000102"])
         self.assertIn(("GET", "/me"), self.hh.calls)
 
-    def test_resume_drops_photo_and_links(self):
+    def test_the_full_resume_still_drops_photo_and_links(self):
+        self.allow_pdf()
         out = run(self.svc.resume(R1))
+        self.assertEqual(out["last_name"], "Примеров")          # it is the full one
         self.assertEqual(out["id"], R1)
         for key in ("photo", "download", "actions"):
             self.assertNotIn(key, out)
@@ -348,7 +350,12 @@ class ReadsAndHHErrors(Base):
         with self.assertRaisesRegex(C.HHError, "404"):
             run(self.svc.resume("ffffffffffffffffffffffffffffffff"))
 
+    def allow_pdf(self):
+        """The owner's setting (without it: tests/test_model_sees.py)."""
+        self.svc.cfg = HHConfig.from_settings({**SETTINGS, "RECRUITER_HH_FULL_RESUME": "1"}, self.home)
+
     def test_resume_pdf_is_named_by_id_and_old_files_go(self):
+        self.allow_pdf()
         out_dir = self.home / "cache" / "resumes"
         out_dir.mkdir(parents=True)
         old = out_dir / "resume-old.pdf"
@@ -362,6 +369,7 @@ class ReadsAndHHErrors(Base):
 
     def test_resume_pdf_link_outside_hh_gets_no_token(self):
         """The download link comes from hh's answer; the bearer token must never go to another host."""
+        self.allow_pdf()
         self.hh.resumes[R3]["download"]["pdf"]["url"] = "https://files.example.com/resume.pdf"
         with self.assertRaisesRegex(C.UnsafeURL, "outside api.hh.ru"):
             run(self.svc.resume_pdf(R3))

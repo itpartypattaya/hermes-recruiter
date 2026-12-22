@@ -10,7 +10,10 @@ against the same text.
 
 A resume from hh.ru is rendered without what is not a selection criterion and that the model need not see:
 names, contacts, photo, age and birth date, gender, citizenship, recommenders. Location, relocation, the
-permission to work, the salary expectation, experience, education, skills and languages stay.
+permission to work, the salary expectation, experience, education, skills and languages stay. The rendering is a list
+of allowed fields: a field hh adds later stays out until it is added here. Contacts the candidate typed into free text
+(phones, e-mails, messengers, links) are cut out by recruiter.cv.contacts; a name typed there is not found reliably and
+stays. The comparison, the summary and hh_resume all read this one text.
 
 A vacancy from hh.ru keeps what a client version needs as its context: the title, the city, the required experience, the
 conditions, the description (its HTML turned into plain lines), key skills, languages and driving licences.
@@ -22,6 +25,8 @@ import hashlib
 import re
 from dataclasses import dataclass
 from html.parser import HTMLParser
+
+from recruiter.cv import contacts as C
 
 # The label the code puts at the start of every element; it is not part of the document.
 MARKER = re.compile(r"(?m)^\[e\d+\] ")
@@ -98,7 +103,19 @@ def from_text(role: str, ref: str, text: str, kind: str = "resume") -> Source:
 
 
 def _clean(value) -> str:
-    return re.sub(r"\s+", " ", str(value or "")).strip()
+    """One line of a text or a number. Anything else is "": an object printed whole would carry out fields nobody
+    allowed."""
+    return re.sub(r"\s+", " ", str(value or "")).strip() if isinstance(value, (str, int, float)) else ""
+
+
+def _safe(value) -> str:
+    """One line the candidate typed, without contacts."""
+    return C.redact(_clean(value))[0]
+
+
+def _safe_company(value) -> str:
+    """A company as the candidate typed it: personal contacts cut out, a plain company website stays."""
+    return C.redact_personal(_clean(value))[0]
 
 
 def _name(obj) -> str:
@@ -150,12 +167,12 @@ def from_hh_resume(resume: dict, role: str = "resume") -> Source:
     if reloc and relocation.get("area"):
         reloc += f" ({_names(relocation.get('area'))})"
     blocks.append(("Желаемая должность и условия", _lines(
-        ("Должность", _clean(resume.get("title"))),
+        ("Должность", _safe(resume.get("title"))),
         ("Город", _name(resume.get("area"))),
         ("Переезд", reloc),
         ("Командировки", _name(resume.get("business_trip_readiness"))),
         ("Разрешение на работу", _names(resume.get("work_ticket"))),
-        ("Зарплата", f"{salary.get('amount')} {salary.get('currency') or ''}".strip() if salary.get("amount") else ""),
+        ("Зарплата", f"{_clean(salary.get('amount'))} {_clean(salary.get('currency'))}".strip() if salary.get("amount") else ""),
         # employment_form and work_format: hh's current fields; employments/employment: the older list
         ("Занятость", _names(resume.get("employment_form")) or _names(resume.get("employments"))
          or _name(resume.get("employment"))),
@@ -164,33 +181,33 @@ def from_hh_resume(resume: dict, role: str = "resume") -> Source:
         ("Общий стаж", _years((resume.get("total_experience") or {}).get("months"))),
     )))
     for job in resume.get("experience") or []:
-        company = _clean(job.get("company")) or "компания не указана"
+        company = _safe_company(job.get("company")) or "компания не указана"
         where = _name(job.get("area"))
         period = f"{_month(job.get('start')) or '?'} — {_month(job.get('end')) or 'по настоящее время'}"
         blocks.append((f"Опыт работы: {company}" + (f", {where}" if where else ""), "\n".join(filter(None, [
-            _lines(("Период", period), ("Должность", _clean(job.get("position"))),
+            _lines(("Период", period), ("Должность", _safe(job.get("position"))),
                    ("Отрасль", _names(job.get("industries")) or _name(job.get("industry")))),
-            (job.get("description") or "").strip(),
+            C.redact((job.get("description") or "").strip())[0],
         ]))))
     education = resume.get("education") or {}
     level = _name(education.get("level"))
     for item in education.get("primary") or []:
         blocks.append((f"Образование ({level})" if level else "Образование", ", ".join(filter(None, [
-            _clean(item.get("name")), _clean(item.get("organization")), _clean(item.get("result")),
-            str(item.get("year") or "")]))))
+            _safe(item.get("name")), _safe(item.get("organization")), _safe(item.get("result")),
+            _clean(item.get("year"))]))))
     for title, key in (("Курсы", "additional"), ("Тесты и экзамены", "attestation")):
         for item in education.get(key) or []:
             blocks.append((title, ", ".join(filter(None, [
-                _clean(item.get("name")), _clean(item.get("organization")), _clean(item.get("result")),
-                str(item.get("year") or "")]))))
-    blocks.append(("Ключевые навыки", ", ".join(_clean(s) for s in resume.get("skill_set") or [] if _clean(s))))
+                _safe(item.get("name")), _safe(item.get("organization")), _safe(item.get("result")),
+                _clean(item.get("year"))]))))
+    blocks.append(("Ключевые навыки", ", ".join(_safe(s) for s in resume.get("skill_set") or [] if _clean(s))))
     languages = [f"{_name(lang)} — {_name(lang.get('level'))}" for lang in resume.get("language") or []
                  if isinstance(lang, dict)]
     blocks.append(("Языки", "; ".join(languages)))
     licences = ", ".join(_clean(d.get("id")) for d in resume.get("driver_license_types") or [] if isinstance(d, dict))
     blocks.append(("Водительские права", licences + ("; есть автомобиль" if licences and resume.get("has_vehicle")
                                                      else "")))
-    blocks.append(("О себе", (resume.get("skills") or "").strip()))
+    blocks.append(("О себе", C.redact((resume.get("skills") or "").strip())[0]))
     blocks = [(label, body) for label, body in blocks if body.strip()]
     return from_blocks(role, f"hh-resume:{resume.get('id', '')}", blocks, "resume")
 

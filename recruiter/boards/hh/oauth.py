@@ -35,6 +35,7 @@ class HHConfig:
     redirect_uri: str = ""         # optional: the redirect URI registered for the app on dev.hh.ru
     repair_note: str = ""          # optional: an extra line for the "access lost" alert (who to ask, where)
     vacancy_writes: bool = False   # vacancy drafts and publication on hh; off in v0.1
+    full_resume: bool = False      # hh_resume gives personal data too, and hh_resume_pdf works; the owner's choice
 
     @classmethod
     def load(cls, home: Path | None = None) -> "HHConfig":
@@ -46,7 +47,8 @@ class HHConfig:
         return cls(home=Path(home), client_id=s.get("HH_CLIENT_ID", ""), client_secret=s.get("HH_CLIENT_SECRET", ""),
                    user_agent=s.get("HH_USER_AGENT", ""), employer_id=s.get("HH_EMPLOYER_ID", ""),
                    redirect_uri=s.get("HH_REDIRECT_URI", ""), repair_note=s.get("RECRUITER_HH_REPAIR_NOTE", ""),
-                   vacancy_writes=s.get("RECRUITER_HH_VACANCY_WRITES", "") == "1")
+                   vacancy_writes=s.get("RECRUITER_HH_VACANCY_WRITES", "") == "1",
+                   full_resume=s.get("RECRUITER_HH_FULL_RESUME", "") == "1")
 
     @property
     def tokens_file(self) -> Path:

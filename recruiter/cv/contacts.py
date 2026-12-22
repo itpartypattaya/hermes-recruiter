@@ -23,10 +23,10 @@ class Contact:
     value: str
 
 
-EMAIL = re.compile(r"(?<![\w.+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,63}(?![\w.-])", re.IGNORECASE)
+EMAIL = re.compile(r"(?<![\w.+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,63}(?![\w-]|\.\w)", re.IGNORECASE)
 URL = re.compile(r"(?<![\w@])(?:https?://|www\.)[^\s<>{}\[\]\"']+|"
                  r"(?<![\w@])(?:t\.me|tg\.me|wa\.me|hh\.ru|linkedin\.com|vk\.com|ok\.ru|behance\.net)/[^\s<>{}\[\]\"']+|"
-                 r"(?<![\w@./-])(?!asp\.net/)[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?!(?:js|ts|tsx|jsx|py|cs|go|rb|php|"
+                 r"(?<![\w@./-])(?!(?:asp|ado|vb)\.net/|(?:socket|draw)\.io/)[a-z0-9][a-z0-9-]*(?:\.[a-z0-9-]+)*\.(?!(?:js|ts|tsx|jsx|py|cs|go|rb|php|"
                  r"sql|css|html|xml|json|yaml|yml|md)/)[a-z]{2,12}/[^\s<>{}\[\]\"']*", re.IGNORECASE)
 SPACES = " \t    "                    # a phone may be spaced with narrow no-break spaces too
 DASHES = r"\-\u2013\u2014\u2212"        # ASCII hyphen, en-dash, em-dash, minus
@@ -42,15 +42,20 @@ MESSENGER = re.compile(r"(?im)(?<!\w)" + MESSENGER_NAMES
                        + r"(?:[ \t]*(?:[:\u2013\u2014-]|\bis\b)[ \t]*(?:"
                        + r"(?:https?://|www\.)[^\s<>{}\[\]\"']+|"
                        + r"(?:t\.me|tg\.me|wa\.me|vk\.com|ok\.ru|telegram\.me|max\.ru)/[^\s<>{}\[\]\"']+|"
-                       # a Russian word right after a hyphen joined to the name («ТГ-канал», «WhatsApp-рассылки») is
-                       # a compound word, work experience; a handle is Latin, so «Telegram-samplehandle» stays a contact
-                       + r"(?:@|(?<!\S-)|(?=[A-Za-z0-9_]))[A-Za-zА-Яа-яЁё0-9_][A-Za-zА-Яа-яЁё0-9_.-]{2,31}|"
-                       + r"\+?\d[\d" + SPACES + r"()." + DASHES + r"]{7,}\d)|"
+                       # a phone before a handle: of «WhatsApp: 000 000-00-34» a handle would take «000» alone
+                       + r"\+?\d[\d" + SPACES + r"()." + DASHES + r"]{7,}\d|"
+                       # a Russian word after the name («ТГ-канал», «WhatsApp - рассылки», «Telegram — реклама») is work
+                       # experience; a handle is Latin, so «Telegram-samplehandle» stays a contact
+                       + r"(?:@|(?=[A-Za-z0-9_]))[A-Za-zА-Яа-яЁё0-9_][A-Za-zА-Яа-яЁё0-9_.-]{2,31})|"
                        + r"[ \t]+@?(?=[A-Za-z0-9_.]*[_0-9])[A-Za-z][A-Za-z0-9_.]{3,31}(?![\w@]))")
 ADDRESS = re.compile(r"(?im)^[ \t]*(?:(?:почтовый[ \t]+)?адрес(?:[ \t]+\w+){0,2}|место[ \t]+(?:проживания|жительства)|"
                      r"прописка|проживаю)[ \t]*:[ \t]*[^\r\n]{5,160}$")
 THOUSANDS = re.compile(r"\d{1,3}(?:[  ]\d{3})+")      # 1 000 000 000 — an amount, grouped by thousands
-SOCIAL = re.compile(r"(?i)(?:^|[^\w.])(?:t\.me|tg\.me|wa\.me|linkedin\.com|vk\.com|ok\.ru|hh\.ru|telegram\.me|"
+# «2015-2020» in a run of digits is years («1С 8.3 (2015-2020)»), «10 000 - 12 000» a range of amounts: not a phone
+YEARS = re.compile(r"(?<!\d)(?:19|20)\d{2}[" + SPACES + "]*[" + DASHES + "][" + SPACES + r"]*(?:19|20)\d{2}(?!\d)")
+AMOUNT = r"[1-9]\d{0,2}(?:[" + SPACES + r"]\d{3})*[" + SPACES + "]000"
+AMOUNTS = re.compile(AMOUNT + "[" + SPACES + "]*[" + DASHES + "][" + SPACES + "]*" + AMOUNT)
+SOCIAL = re.compile(r"(?i)(?:^|[^\w.])(?:[\w-]+\.)*(?:t\.me|tg\.me|wa\.me|linkedin\.com|vk\.com|ok\.ru|hh\.ru|telegram\.me|"
                     r"instagram\.com|facebook\.com|fb\.com|headhunter\.ru|superjob\.ru|avito\.ru|max\.ru|"
                     r"github\.com|gitlab\.com|behance\.net|dribbble\.com|x\.com|twitter\.com|"
                     r"career\.habr\.com|habr\.com|setka\.ru|linktr\.ee|taplink\.cc|mssg\.me)\b")
@@ -74,6 +79,11 @@ def _looks_like_phone(text: str, start: int, end: int) -> bool:
     if re.fullmatch(r"(?:19|20)\d{2}[-–—.](?:19|20)\d{2}", re.sub(r"\s+", "", value)):        # a period
         return False
     after, before = text[end:end + 24], text[max(0, start - 24):start]
+    if not value.lstrip().startswith("+") and not LABELLED.search(before):
+        years = YEARS.search(text, start, end + 12)         # the cut of a long run may fall inside the years
+        # a code in brackets before them makes the same digits a phone: «(020) 2015-2020»
+        if (years and years.start() < end and ")" not in text[start:years.start()]) or AMOUNTS.fullmatch(value.strip()):
+            return False
     if DATE_TOKEN.search(value) and not value.lstrip().startswith("+") and not LABELLED.search(before):
         return False
     if PERCENT_AFTER.match(after) or MONEY_AFTER.match(after):    # an amount or a share is never a phone
@@ -168,7 +178,15 @@ def personal(text: str, allowed: tuple[str, ...] | list[str] = ()) -> tuple[Cont
 
 def redact(text: str, marker: str = MARKER) -> tuple[str, tuple[Contact, ...]]:
     """Every contact replaced by the marker; every character outside the found spans stays as it was."""
-    found = find(text)
+    return _cut(text, find(text), marker)
+
+
+def redact_personal(text: str, marker: str = MARKER) -> tuple[str, tuple[Contact, ...]]:
+    """`redact` of the person's own contacts only: a plain company website («www.example.com») stays."""
+    return _cut(text, personal(text), marker)
+
+
+def _cut(text: str, found: tuple[Contact, ...], marker: str) -> tuple[str, tuple[Contact, ...]]:
     chunks, cursor = [], 0
     for c in found:
         chunks += [text[cursor:c.start], marker]

@@ -17,6 +17,12 @@ VIEW_LIMIT = ("дневной лимит просмотров резюме на 
               "тратит из него один просмотр (hh_resume, PDF, сравнение, саммари, клиентская версия, проверка "
               "работодателей). Сначала агент отбирает по превью в списке откликов — оно полных резюме не открывает")
 
+# What hh_resume gives the model, by the owner's setting; the same lines in the Hermes doctor.
+FULL_RESUME = {False: "резюме hh уходит модели без полей с именем, контактами, датой рождения, возрастом, полом, "
+                      "гражданством и рекомендателями; PDF не скачивается — их человек смотрит на hh.ru",
+               True: "RECRUITER_HH_FULL_RESUME=1: модель получает резюме hh целиком, с именем и контактами, и может "
+                     "скачать PDF. Уберите настройку, если это не нужно"}
+
 
 def _mtime(path: Path) -> float | None:
     try:
@@ -147,6 +153,7 @@ def run(cfg: oauth.HHConfig, get_me=None, confirm_clients: frozenset[str] | None
             else:
                 add(FAIL, f"hh не ответил ({status or oauth.why(body)}): проверьте сеть и повторите")
     add(OK, VIEW_LIMIT)
+    add(WARN if cfg.full_resume else OK, FULL_RESUME[cfg.full_resume])
 
     if confirm_clients is not None:
         from recruiter.mcp import telegram

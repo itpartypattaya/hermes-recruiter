@@ -22,6 +22,9 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
+from recruiter.assess.source import _clean, _name
+from recruiter.cv import contacts as C
+
 SUGGEST = "https://suggestions.dadata.ru/suggestions/api/4_1/rs/suggest/party"
 FIND = "https://suggestions.dadata.ru/suggestions/api/4_1/rs/findById/party"
 FNS = "https://egrul.nalog.ru/"
@@ -261,9 +264,10 @@ def jobs_from_hh(resume: dict) -> list[Job]:
         if not isinstance(job, dict) or not job.get("company"):
             continue
         employer = job.get("employer") if isinstance(job.get("employer"), dict) else {}
-        start, end = str(job.get("start") or "")[:7], str(job.get("end") or "")[:7]   # hh: a month, not a day
-        out.append(Job(str(job["company"]), f"{start}-01" if start else "", _month_end(end) if end else "",
-                       str((job.get("area") or {}).get("name") or ""), "", str(employer.get("alternate_url") or "")))
+        start, end = _clean(job.get("start"))[:7], _clean(job.get("end"))[:7]   # hh: a month, not a day
+        company = C.redact_personal(_clean(job["company"]), "")[0].strip()    # a phone typed into the name goes nowhere
+        out.append(Job(company, f"{start}-01" if start else "", _month_end(end) if end else "",
+                       _name(job.get("area")), "", _clean(employer.get("alternate_url"))))
     return out
 
 

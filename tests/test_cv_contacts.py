@@ -131,6 +131,45 @@ class Find(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual([c.kind for c in C.personal(text)], ["messenger"], text)
 
+    def test_versions_with_years_ranges_of_amounts_and_tools_are_work_not_contacts(self):
+        """What a recruiter selects by; cut out, it is lost for the comparison and the summary (review of 23.12.2026)."""
+        for text in ("Администрирование 1С 8.2, 8.3 (2015-2020), настройка обменов",
+                     "Windows Server 2012-2019 (2014 - 2021)", "Аудит по ISO 9001-2015 (2016-2019)",
+                     "Наладка Siemens S7-300/400 (2010 - 2018)", "Учёт по счетам 60.01, 62.01 (2018-2022)",
+                     "Бюджет 2 500 000 - 3 000 000 в квартал", "Склад на 10 000 - 12 000 артикулов",
+                     "Каналы продаж: Telegram — реклама в каналах, WhatsApp - рассылки",
+                     "Стек: ADO.NET/Entity Framework, VB.NET/C#, Socket.io/Redis, Draw.io/Miro"):
+            with self.subTest(text=text):
+                self.assertEqual(C.redact(text)[0], text)
+        # a phone next to the same things is still found
+        for text, left in (("8 000 000 00 55 2015-2020", "2015-2020"), ("тел. 8 000 000 00 55 (2015-2020)", "2015-2020"),
+                           ("Бюджет 2 500 000 - 3 000 000, 8 (000) 000-00-55", "3 000 000,"),
+                           ("Telegram — ivan_jobs", "")):
+            with self.subTest(text=text):
+                redacted, found = C.redact(text)
+                self.assertEqual(len(found), 1, redacted)
+                self.assertNotIn("00 55", redacted)
+                self.assertNotIn("ivan_jobs", redacted)
+                self.assertIn(left, redacted)
+
+    def test_contacts_as_people_type_them_leave_nothing_behind(self):
+        """Review of 23.12.2026 (Codex): each of these went to the model whole or in part."""
+        for text, left in (("Пишите: ivan@example.com.", "Пишите: [контакт удалён]."),
+                           ("Почта ivan@example.com. Готов к переезду.", "Почта [контакт удалён]. Готов к переезду."),
+                           ("ivan@example.org!", "[контакт удалён]!"),
+                           ("WhatsApp: 000 000-00-34", "[контакт удалён]"),
+                           ("(020) 2015-2020", "([контакт удалён]"),          # a code in brackets, then years-like digits
+                           ("020 794-60 123", "[контакт удалён]")):
+            with self.subTest(text=text):
+                self.assertEqual(C.redact(text)[0], left)
+
+    def test_a_personal_page_is_personal_on_any_host_of_the_network(self):
+        for link in ("https://www.linkedin.com/in/test_user", "ru.linkedin.com/in/test_user", "https://m.vk.com/test_user",
+                     "www.vk.com/test_user"):
+            with self.subTest(link=link):
+                self.assertEqual(C.redact_personal(f"Example {link}")[0], "Example [контакт удалён]")
+        self.assertEqual(C.redact_personal("Example www.example.com")[0], "Example www.example.com")
+
 
 class Personal(unittest.TestCase):
     def test_company_sites_in_a_job_are_not_the_candidates_contacts(self):

@@ -101,6 +101,11 @@ class HHError(RuntimeError):
         return f"hh {self.status}: {codes}"
 
 
+class BrokenAnswer(OSError):
+    """hh said yes to a read, but its answer is empty or cut short (a connection dropped halfway): a network failure.
+    The text that did arrive stays out of the message: it may be half of a resume."""
+
+
 class HHAuthError(RuntimeError):
     """Access is lost: a new sign-in (`hermes-recruiter auth url` → `hermes-recruiter auth exchange <code>`) is needed."""
 
@@ -263,6 +268,11 @@ class HHClient:
         status, raw = await self.auth.send(method, self._url(path_or_url), self._headers, **kwargs)
         if status >= 300:                   # redirects are not followed: the token stays on api.hh.ru
             raise HHError(status, parse_body(raw))
+        if method == "GET":                 # a write may answer with nothing; a read may not
+            try:
+                json.loads(raw)
+            except ValueError:
+                raise BrokenAnswer("hh's answer is not whole") from None
         return status, parse_body(raw)
 
     async def _request_json(self, method: str, path_or_url: str, **kwargs) -> dict:
@@ -375,6 +385,18 @@ class HHClient:
     async def professional_roles(self) -> dict:
         return await self._request_json("GET", "/professional_roles")
 
+    @staticmethod
+    def drop_old_resume_pdfs(out_dir: Path, keep_days: int = 30) -> None:
+        """Resume PDFs older than keep_days go, and what a killed download left half-made goes after an hour."""
+        now = time.time()
+        for pattern, age in (("resume-*.pdf", keep_days * 86400), ("resume-*.pdf.*.tmp", 3600)):
+            for old in Path(out_dir).glob(pattern):
+                try:
+                    if old.stat().st_mtime < now - age:
+                        old.unlink(missing_ok=True)
+                except FileNotFoundError:
+                    continue
+
     async def download_resume_pdf(self, resume_id: str, out_dir: Path, keep_days: int = 30) -> Path:
         """Save the resume PDF as resume-<id>.pdf (no names in file names); files older than keep_days go."""
         resume = await self.resume(resume_id)
@@ -382,20 +404,7 @@ class HHClient:
             or f"{HH_BASE}/resumes/{resume_id}/download?type=pdf"
         url = self._url(pdf_url)
         out_dir = ensure_dir(Path(out_dir))
-        cutoff = time.time() - keep_days * 86400
-        tmp_cutoff = time.time() - 3600
-        for old in out_dir.glob("resume-*.pdf"):
-            try:
-                if old.stat().st_mtime < cutoff:
-                    old.unlink(missing_ok=True)
-            except FileNotFoundError:
-                continue
-        for old in out_dir.glob("resume-*.pdf.*.tmp"):
-            try:
-                if old.stat().st_mtime < tmp_cutoff:
-                    old.unlink(missing_ok=True)
-            except FileNotFoundError:
-                continue
+        self.drop_old_resume_pdfs(out_dir, keep_days)
         status, content = await self.auth.send("GET", url, self._headers)
         if status >= 300:
             raise HHError(status, parse_body(content))

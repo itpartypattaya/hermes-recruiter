@@ -174,7 +174,7 @@ response twice covers one data folder and 180 days.
 
 | Tool | Kind |
 |---|---|
-| `hh_vacancies`, `hh_response_collections`, `hh_responses`, `hh_response`, `hh_resume`, `hh_resume_pdf`, `hh_dictionaries` | read from hh.ru; downloaded PDFs are cached locally. `hh_responses` carries each resume's preview; a full resume (`hh_resume`, the PDF, a comparison, a summary, a client version or the employer check by `resume_id`) the manager has not opened yet spends a view of the employer's daily resume-view limit on hh |
+| `hh_vacancies`, `hh_response_collections`, `hh_responses`, `hh_response`, `hh_resume`, `hh_resume_pdf`, `hh_dictionaries` | read from hh.ru. `hh_resume` gives the model a resume without the person's name, contacts and other personal fields; the PDF, which has them, is **off unless `RECRUITER_HH_FULL_RESUME=1`** ([what the model sees](#what-the-model-sees-of-a-candidate)). `hh_responses` carries each resume's preview; a full resume (`hh_resume`, the PDF, a comparison, a summary, a client version or the employer check by `resume_id`) the manager has not opened yet spends a view of the employer's daily resume-view limit on hh |
 | `hh_message_draft` → `hh_message_confirm` | a message to a candidate in the chat of their response |
 | `hh_stage_draft` → `hh_stage_confirm` | change the stage of a response (invite, consider, refuse…) |
 | `hh_message_batch_draft` → `hh_message_batch_confirm` | one message to up to 20 candidates under one confirmation |
@@ -211,11 +211,41 @@ TenHunter assistant that makes no network calls): `hermes-recruiter skills insta
 There is no score. Two resumes side by side get no winner either: the comparison only lays out the evidence, theme
 by theme. In a candidate summary every fact names one place of the resume, and a company, a period or a number that
 this place does not contain is dropped. The model gets the resume without hh's fields for the name, contacts, photo,
-birth date and age, sex, citizenship and recommenders; what the candidate wrote in free text (job descriptions,
-«О себе») goes as written and may still mention such things. The prompts ask the model to leave age, sex, photo,
+birth date and age, sex, citizenship and recommenders, and with phones, e-mails and links cut out of what the candidate
+wrote in free text (job descriptions, «О себе»); a name or an age written there may stay. The prompts ask the model to leave age, sex, photo,
 marital status, citizenship, nationality, race and religion out; the program does not check what it writes on these
 topics. An answer that breaks the format is refused
 with the reasons: over MCP the client's model fixes it and submits again; in Hermes the plugin asks once more.
+
+## What the model sees of a candidate
+
+The model gets what a recruiter selects by; the person's own data you look at on hh.ru yourself.
+
+- **A resume (`hh_resume`).** Position, city, conditions, pay, the permission to work (a country, often the same as the
+  citizenship), jobs, education, skills, languages, «О себе», the resume
+  id and its hh.ru link. Not the name, contacts, birth date, age, sex, citizenship, photo, recommenders, certificates,
+  portfolio or links. The program passes on a list of allowed fields, so a field hh adds later stays out.
+- **Free text.** Phones, e-mails, messenger names with a handle and links the candidate typed into the text are replaced
+  with «[контакт удалён]», in the list of responses too. This is pattern matching, and it misses some: a number written
+  in words or without a city code, «name (собака) mail», a bare nickname, a site without `www` or `https`, an address
+  without the word «Адрес». **A name in free text cannot be removed reliably** — the candidate's («ИП Иванов»), or a
+  recommender's — and neither can an age the candidate wrote themselves.
+- **The list of responses** (`hh_responses`, `hh_response`) does give the name and the age: you recognise the candidate
+  by the name, and the age is for sorting. The drafts of messages and stage changes name the person too, so you see whom
+  you approve.
+- **Files.** A client version at L1 and the L0 cleanup hold the name and the age, for you. The tool returns only the
+  path, but an agent that can read files on your computer can open them. A blind version (L2, L3) is refused when its
+  text holds the name, the age or the birth date; the refusal does not repeat it, but a model that guesses can
+  still learn from it that a guess was right.
+- **SuperJob** (`sj_resume`) still gives the whole resume but its contacts and photo: the name, the birth date and the
+  age included.
+- **The whole hh resume and its PDF.** Set `RECRUITER_HH_FULL_RESUME=1` in the settings and restart the client:
+  `hh_resume` then gives every field of hh's answer but the photo, the owner's record and hh's service links. No tool
+  has a parameter for it, so the model cannot switch it on by a call. An agent with a terminal on your computer could
+  still edit the settings file or read what is on the disk: the setting limits the tools, not such an agent.
+
+This is not anonymisation under Russian law 152-FZ, and it does not lift the restrictions of the hh.ru terms (4.6): the
+resume still goes to your model's provider, and a person can be recognised by the jobs and the education alone.
 
 ## In Hermes
 
@@ -317,7 +347,7 @@ lazy: old rows and files go the next time the plugin works with that table or fo
 | Vacancy publications | `state.sqlite` | a refused one 180 days; a published or unclear one is kept, as it blocks a second publication |
 | Comparison and summary tasks (a digest of the resume, not its text); client-version tasks (the file path and the lines you asked to hide) | `state.sqlite` | kept |
 | References: the consent you recorded and the referee's answer | `state.sqlite` | 180 days from the consent, or earlier with `recruiter_reference_delete` |
-| Downloaded resume PDFs | `cache/resumes` | older than 30 days: deleted at the next download |
+| Downloaded resume PDFs (only with `RECRUITER_HH_FULL_RESUME=1`) | `cache/resumes` | older than 30 days: deleted at the next call of `hh_resume` or `hh_resume_pdf` |
 | Client versions you made | `files` | older than 30 days: deleted when the next file is made |
 | Your brand, house rules, resume inbox | `brand/`, `house-rules.md`, `inbox/` | yours |
 | The Telegram bot lock | `~/.recruiter/locks` (MCP) | an empty file per bot, left in place |
@@ -328,7 +358,8 @@ commands and no background processes; the MCP server is a process your client st
 
 ## Privacy and the hh.ru terms
 
-Resumes are personal data. Reading them through an AI model passes them to the model's provider. The hh.ru terms
+Resumes are personal data, and stay so without the name and contacts. Reading them through an AI model passes them to
+the model's provider. The hh.ru terms
 (4.3, 4.6, 4.9) limit building your own database, passing data to third parties and taking actions without the
 user's knowledge. This tool takes no visible action without your approval, builds no candidate database and keeps
 resumes only in a short cache; the legal decision stays with you. Hiding data in client versions is not
@@ -365,6 +396,7 @@ profile’s `.env`. For MCP, values passed in the client’s `env` block overrid
 |---|---|
 | Confirm writes via your MCP client or your Telegram bot | `RECRUITER_MCP_CONFIRM_CLIENTS` or `RECRUITER_TELEGRAM_BOT_TOKEN` and `RECRUITER_TELEGRAM_CHAT_ID` |
 | Save and publish vacancies on hh.ru, with individual approval | Set `RECRUITER_HH_VACANCY_WRITES` to `1` |
+| Give the model the whole hh resume, with the name and contacts, and the PDF | Set `RECRUITER_HH_FULL_RESUME` to `1` |
 | Add folders the resume-file tools can read | `RECRUITER_CV_DIRS` |
 | Check companies in DaData | `RECRUITER_DADATA_KEY` |
 | Add vacancy sources through Apify | `APIFY_TOKEN` and optionally `RECRUITER_APIFY_MAX_USD` |

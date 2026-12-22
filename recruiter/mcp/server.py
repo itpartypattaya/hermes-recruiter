@@ -81,6 +81,10 @@ recruiter_pair_prepare, recruiter_summary_prepare, recruiter_cv_prepare, recruit
 recruiter_verify_companies — only for a candidate the preview does not settle, and before opening several, tell the
 human how many and that they spend views.
 
+Unless the owner switched the whole resume on in the settings, hh_resume leaves out the candidate's name, contacts,
+birth date, age, gender, citizenship and recommenders: you do not need them to select. When the human needs them, give the hh.ru link from its answer (`url`). Do not look for them in
+another way. A name the candidate typed into the text may still be there: do not repeat it.
+
 Looking at candidates (no score, no ranking): recruiter_pair_prepare (two resumes side by side, without naming who
 is better) and recruiter_summary_prepare (a grounded summary of one candidate) give you a task: answer its prompt
 yourself with the JSON it asks for and pass it to recruiter_submit with the task_id. The program checks every quote
@@ -212,15 +216,20 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
 
     @server.tool(annotations=READ)
     async def hh_resume(resume_id: str) -> dict:
-        """Full resume as hh returns it to the employer (photo and download links left out). Costs a view: opening
-        the full resume of a response the manager has not opened yet (resume_viewed: false in hh_responses) spends
-        one view of the employer's daily resume-view limit on hh. Open it only for a candidate the hh_responses
-        preview does not settle; before opening several, tell the human how many."""
+        """A resume as text for selection: position, conditions, jobs, education, skills, languages, «О себе». The
+        candidate's name, contacts, birth date, age, gender, citizenship, recommenders and links are left out; the human
+        sees them on hh.ru at the `url` returned. (Only the owner's setting RECRUITER_HH_FULL_RESUME gives all of them
+        but the photo.) Costs a view: opening the full resume of a response the manager has not opened yet
+        (resume_viewed: false in hh_responses) spends one view of the employer's daily resume-view limit on hh. Open
+        it only for a candidate the hh_responses preview does not settle; before opening several, tell the human how
+        many."""
         return await explained(service.resume(resume_id))
 
     @server.tool(annotations=DOWNLOAD)
     async def hh_resume_pdf(resume_id: str) -> dict:
-        """Download the resume PDF into RECRUITER_HOME/cache/resumes (kept 30 days); returns the local path. It
+        """Download the resume PDF, with the candidate's name and contacts, into RECRUITER_HOME/cache/resumes (kept 30
+        days); returns the local path. Off unless the owner set RECRUITER_HH_FULL_RESUME=1: otherwise it asks hh
+        nothing and answers with the hh.ru link the human downloads the PDF from. It
         opens the full resume first, so like hh_resume it spends a view of the employer's daily resume-view limit on
         hh for a resume the manager has not opened yet."""
         return await explained(service.resume_pdf(resume_id))

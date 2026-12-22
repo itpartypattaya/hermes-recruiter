@@ -89,6 +89,8 @@ optional_env:
     description: "Optional: the hh employer id this profile must be signed in as; a sign-in of another employer is refused."
   - name: RECRUITER_HH_VACANCY_WRITES
     description: "Optional: 1 turns on saving vacancy drafts to the hh account and their paid publication (each still needs a person's approval); off by default."
+  - name: RECRUITER_HH_FULL_RESUME
+    description: "Optional: 1 gives the model the whole hh resume (name, contacts, birth date, …) in hh_resume and lets hh_resume_pdf download the PDF; off by default: the model gets the resume without the person's data, and the person opens it on hh.ru."
   - name: RECRUITER_DADATA_KEY
     description: "Optional: your DaData API key for recruiter_verify_companies, which looks up a resume's employers in the Russian register of companies (suggestions.dadata.ru). Without it the check is skipped."
     url: https://dadata.ru/api/

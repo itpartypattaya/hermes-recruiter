@@ -74,6 +74,11 @@
           "isRequired": false
         },
         {
+          "name": "RECRUITER_HH_FULL_RESUME",
+          "description": "Optional: 1 gives the model the whole hh resume (name, contacts, birth date) and lets it download the PDF; off by default.",
+          "isRequired": false
+        },
+        {
           "name": "RECRUITER_DADATA_KEY",
           "description": "Optional: your DaData API key for checking a resume's employers in the Russian company register.",
           "isRequired": false,

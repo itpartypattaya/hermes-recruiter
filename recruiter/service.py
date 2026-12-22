@@ -33,6 +33,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
+from recruiter.assess.source import _safe, _safe_company, from_hh_resume
 from recruiter.boards.hh import client as hh
 from recruiter.boards.hh.oauth import _SAFE, HHConfig
 from recruiter.core.confirm import OTHER_EMPLOYER, OTHER_MANAGER, TTL_SECONDS, ConfirmError, Draft, Gate
@@ -55,7 +56,16 @@ class Refused(ValueError):
     """A request the tools refuse with a reason the model should read (empty text, hh does not allow writing)."""
 
 
+FULL_RESUME = "RECRUITER_HH_FULL_RESUME"
+# Left out of the resume as hh returns it, which the model gets only with FULL_RESUME switched on by the owner. Without
+# it the resume is the text of recruiter.assess.source.from_hh_resume: allowed fields only.
 RESUME_DROP = ("photo", "actions", "download", "paid_services", "owner", "negotiations_history")
+PERSONAL_NOTE = ("The fields with the candidate's name, contacts, birth date, age, gender, citizenship, recommenders "
+                 "and links are left out, and contacts typed into the text are cut out. A name the candidate typed into "
+                 "the text may still be there: do not repeat it. The human sees the person at `url` on hh.ru.")
+PDF_OFF = ("The resume PDF holds the candidate's name and contacts, so it is not downloaded here unless the owner of "
+           "this installation sets " + FULL_RESUME + "=1. hh was not asked and no view was spent. Give the human the "
+           "link to open and download it on hh.ru: {url}")
 # What a full resume costs on hh, in every hh_resume result (the tool descriptions of both shells say it too).
 VIEW_LIMIT_NOTE = ("Opening the full resume of a response the manager has not opened yet (resume_viewed: false in "
                    "hh_responses) spends one view of the employer's daily resume-view limit on hh. Sort candidates by "
@@ -311,14 +321,19 @@ def person(resume: dict | None) -> str:
     return name or "(name hidden by hh)"
 
 
+def resume_url(resume_id: str) -> str:
+    """Where the human opens the resume: built from the id, so nothing else of hh's answer travels with it."""
+    return f"https://hh.ru/resume/{hh.seg(resume_id)}"
+
+
 def _names(items) -> list:
     return [i["name"] for i in items or [] if i.get("name")]
 
 
 def _job(job: dict) -> dict:
     """One job of the resume preview in a list of responses (hh gives it there without the description)."""
-    return {"position": job.get("position"),
-            "company": job.get("company") or (job.get("employer") or {}).get("name"),
+    return {"position": _safe(job.get("position")) or None,
+            "company": _safe_company(job.get("company") or (job.get("employer") or {}).get("name")) or None,
             "area": (job.get("area") or {}).get("name"),
             "start": job.get("start"), "end": job.get("end"),
             "industries": _names(job.get("industries"))}
@@ -327,7 +342,8 @@ def _job(job: dict) -> dict:
 def response_view(item: dict) -> dict:
     """A response with the resume preview hh carries in it, enough to sort candidates without opening their full
     resumes (opening one the manager has not opened yet spends a view of hh's daily limit). Names come as one line;
-    the photo, links, the owner's comments, gender and citizenship are not passed on."""
+    the photo, links, the owner's comments, gender and citizenship are not passed on, and contacts the candidate typed
+    into a position, a company, a skill or an education are cut out."""
     resume = item.get("resume") or {}
     salary = resume.get("salary") or {}
     education = resume.get("education") or {}
@@ -344,7 +360,7 @@ def response_view(item: dict) -> dict:
         "resume_id": resume.get("id"),
         "resume_viewed": resume.get("viewed"),
         "resume_updated_at": resume.get("updated_at"),
-        "title": resume.get("title"),
+        "title": _safe(resume.get("title")) or None,
         "age": resume.get("age"),
         "area": (resume.get("area") or {}).get("name"),
         "salary": ({"amount": salary["amount"], "currency": salary.get("currency")}
@@ -352,18 +368,20 @@ def response_view(item: dict) -> dict:
         "experience_months": (resume.get("total_experience") or {}).get("months"),
         "jobs": [_job(j) for j in resume.get("experience") or []],
         "education": ({"level": (education.get("level") or {}).get("name"),
-                       "places": [{"name": e.get("name"), "faculty": e.get("organization"),
-                                   "speciality": e.get("result"), "year": e.get("year")}
+                       "places": [{"name": _safe(e.get("name")) or None,
+                                   "faculty": _safe(e.get("organization")) or None,
+                                   "speciality": _safe(e.get("result")) or None, "year": e.get("year")}
                                   for e in education.get("primary") or []]}
                       if education else None),
-        "skills": list(resume.get("skill_set") or []),
+        "skills": [_safe(s) for s in resume.get("skill_set") or []],
         "employment_form": _names(resume.get("employment_form")),
         "work_format": _names(resume.get("work_format")),
         "relevant_experience": ({"total_months": relevant.get("total_months"),
                                  "matches_vacancy_requirements": relevant.get("vacancy_requirements_match"),
                                  "outdated": relevant.get("outdated"),
-                                 "jobs": [{"position": e.get("position"),
-                                           "company": (e.get("employer") or {}).get("company_name"),
+                                 "jobs": [{"position": _safe(e.get("position")) or None,
+                                           "company": _safe_company((e.get("employer") or {}).get("company_name"))
+                                           or None,
                                            "months": e.get("months")}
                                           for e in relevant.get("experiences") or []]}
                                 if relevant else None),
@@ -443,12 +461,22 @@ class RecruiterService:
         return view
 
     async def resume(self, resume_id: str) -> dict:
+        self.client.drop_old_resume_pdfs(self.pdf_dir)
         data = await self.client.resume(resume_id)
-        return {**{k: v for k, v in data.items() if k not in RESUME_DROP}, "view_limit_note": VIEW_LIMIT_NOTE}
+        if self.cfg.full_resume:
+            return {**{k: v for k, v in data.items() if k not in RESUME_DROP}, "view_limit_note": VIEW_LIMIT_NOTE}
+        return {"id": str(resume_id), "url": resume_url(resume_id), "resume": from_hh_resume(data).text,
+                "personal_data_note": PERSONAL_NOTE, "view_limit_note": VIEW_LIMIT_NOTE}
 
     async def resume_pdf(self, resume_id: str) -> dict:
-        path = await self.client.download_resume_pdf(resume_id, self.cfg.home / "cache" / "resumes")
-        return {"path": str(path)}
+        if not self.cfg.full_resume:
+            self.client.drop_old_resume_pdfs(self.pdf_dir)     # those saved while it was allowed
+            raise Refused(PDF_OFF.format(url=resume_url(resume_id)))
+        return {"path": str(await self.client.download_resume_pdf(resume_id, self.pdf_dir))}
+
+    @property
+    def pdf_dir(self) -> Path:
+        return self.cfg.home / "cache" / "resumes"
 
     async def dictionaries(self, names: list[str] | None = None) -> dict:
         data = await self.client.dictionaries()

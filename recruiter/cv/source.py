@@ -14,7 +14,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from recruiter.assess.source import _clean, _month, _name, _names, _years
+from recruiter.assess.source import _clean, _month, _name, _names, _safe, _safe_company, _years
 from recruiter.cv import contacts as C
 from recruiter.cv.extract import FileText
 
@@ -90,24 +90,6 @@ def _redact(text: str) -> str:
     return C.redact(text)[0]
 
 
-def _safe(value) -> str:
-    return _redact(_clean(value))
-
-
-def _safe_company(value) -> str:
-    """Keep a plain company website (e.g. www.example.com), redact personal contacts only."""
-    text = _clean(value)
-    found = C.personal(text)
-    if not found:
-        return text
-    chunks, cursor = [], 0
-    for c in found:
-        chunks += [text[cursor:c.start], C.MARKER]
-        cursor = c.end
-    chunks.append(text[cursor:])
-    return "".join(chunks)
-
-
 def from_hh(resume: dict) -> CvSource:
     first, last, middle = (_clean(resume.get(k)) for k in ("first_name", "last_name", "middle_name"))
     area = _name(resume.get("area"))
@@ -129,7 +111,7 @@ def from_hh(resume: dict) -> CvSource:
 
     def items(key):
         return tuple(", ".join(x for x in (_safe(i.get("name")), _safe(i.get("organization")),
-                                           _safe(i.get("result")), str(i.get("year") or "")) if x)
+                                           _safe(i.get("result")), _clean(i.get("year"))) if x)
                      for i in education.get(key) or [] if isinstance(i, dict))
     primary = items("primary")
     courses = items("additional")

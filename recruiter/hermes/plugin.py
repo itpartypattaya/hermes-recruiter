@@ -36,7 +36,7 @@ from recruiter.core.home import ensure_dir
 from recruiter.core.locking import LockTimeout
 from recruiter.core.state import NewerSchema, State
 from recruiter.cv.brand import BrandError
-from recruiter.doctor import VIEW_LIMIT
+from recruiter.doctor import FULL_RESUME, VIEW_LIMIT
 from recruiter.market.apify import ApifyError, Where
 from recruiter.market.apify import from_settings as apify_from_settings
 from recruiter.market.snapshot import MarketError, snapshot
@@ -259,7 +259,8 @@ class Shell:
         """hh settings for the client. The client id and secret stay with Hermes: only its sign-in uses them."""
         return HHConfig(home=Path(self.data_dir()), user_agent=self.secret("HH_USER_AGENT"),
                         employer_id=self.secret("HH_EMPLOYER_ID"),
-                        vacancy_writes=self.secret("RECRUITER_HH_VACANCY_WRITES") == "1")
+                        vacancy_writes=self.secret("RECRUITER_HH_VACANCY_WRITES") == "1",
+                        full_resume=self.secret("RECRUITER_HH_FULL_RESUME") == "1")
 
     def service(self, session: str, state: State | None = None) -> RecruiterService:
         cfg = self.config()
@@ -663,6 +664,8 @@ class Shell:
             except OSError as exc:
                 add(fail, f"hh не ответил ({type(exc).__name__}): проверьте сеть и повторите")
         add(ok, VIEW_LIMIT)
+        full = self.config().full_resume
+        add(warn if full else ok, FULL_RESUME[full])
 
         supported = oauth_field_supported("refresh_margin_seconds")
         if supported:
@@ -721,9 +724,9 @@ class Shell:
                 "выключенными одобрениями и в фоновых запусках запись не выполняется")
         add(ok, f"сравнение двух кандидатов, саммари и клиентскую версию резюме пишет модель вспомогательной задачи "
                 f"{AUX_TASK} (пока её не выбрали — основная модель профиля; сменить — `hermes model` → "
-                "вспомогательные модели). Из резюме hh ей не уходят поля hh с именем, контактами и фото, но то, что "
-                "кандидат сам написал в опыте или «о себе», уходит как есть; из файла резюме вычищаются контакты, имя "
-                "остаётся. Цитаты сравнения и саммари и цифры клиентской версии сверяет программа")
+                "вспомогательные модели). Из резюме hh ей не уходят поля hh с именем, контактами и фото, а телефоны, "
+                "почта и ссылки вырезаются и из того, что кандидат сам написал в опыте или «о себе»; имя, вписанное "
+                "туда, остаётся. Из файла резюме вычищаются контакты, имя остаётся. Цитаты сравнения и саммари и цифры клиентской версии сверяет программа")
         lines.append("doctor: FAIL" if failed else "doctor: OK")
         return lines
 

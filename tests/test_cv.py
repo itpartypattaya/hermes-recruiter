@@ -258,7 +258,9 @@ class FromHh(Base):
         jobs = json.loads(hh_answer(task["task_id"]))["jobs"]
         jobs[0]["duties"] = ["Обязанности Алексея: входящие заявки."]   # the name in another case
         reasons = self.refused(task, hh_answer(task["task_id"], jobs=jobs))
-        self.assertTrue(any("Алексей" in r for r in reasons), reasons)
+        # refused for the name, and the model is not told the name (it never sees it: test_model_sees.py)
+        self.assertIn("the candidate's name must be hidden at L2", reasons)
+        self.assertNotIn("Алексей", " ".join(reasons))
         reasons = self.refused(task, hh_answer(task["task_id"], profile="Менеджер 34 лет, план 4 млн ₽ в месяц."))
         self.assertIn("the age", reasons)
 

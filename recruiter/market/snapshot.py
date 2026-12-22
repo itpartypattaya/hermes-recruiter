@@ -181,6 +181,8 @@ async def hh_listings(client, text: str, area: str | None = None, pages: int = H
             raise NoHHAccess(f"hh.ru: {exc}") from None
         except hh.HHError as exc:
             raise MarketError(f"hh.ru: {exc}") from None
+        except hh.BrokenAnswer as exc:                  # the other sources go on
+            raise MarketError(f"hh.ru: {exc}") from None
         except hh.NotRouted as exc:                     # the shell has no hh for this request: the rest goes on
             raise NoHHAccess(f"hh.ru: {exc}") from None
         except hh.SignInDown as exc:

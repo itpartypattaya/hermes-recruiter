@@ -23,7 +23,8 @@ description: Check the facts of a candidate's resume and gather references with 
 
 1. **Consent first.** Ask the user whether the candidate agreed to have this person asked, what for, and how
    (a message in hh, a call). Only then call `recruiter_reference_consent` with that `evidence`. Never assume it.
-2. Referees: the ones the candidate listed (hh resume, «Рекомендации») or named to the user. To reach a company's HR
+2. Referees: the ones the candidate named to the user or listed in the hh resume («Рекомендации»): the tools leave them
+   out, so the user reads them on hh.ru (the `url` that `hh_resume` returns) and tells you. To reach a company's HR
    instead, you may search the web for the company's **public** HR contacts (a careers page, an official HR channel)
    — never look for a private person's contacts.
 3. `recruiter_reference_request` drafts the letter for the purpose of that consent; the user adds the candidate's

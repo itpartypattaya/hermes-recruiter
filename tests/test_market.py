@@ -167,6 +167,7 @@ class ReviewFindings(Snapshot):
     def test_hermes_sign_in_errors_are_told_apart_by_kind_not_by_name(self):
         # Hermes's own errors and any narrower one it may add later: a sign-in down for now is a failure of hh this
         # time; a request Hermes will not route is «no hh here», and the table goes on with the other boards
+        from recruiter.boards.hh.client import BrokenAnswer
         from recruiter.hermes.auth import NotRouted, SignInUnavailable
 
         class NotRoutedForProfile(NotRouted):
@@ -182,7 +183,9 @@ class ReviewFindings(Snapshot):
 
             asyncio.run(M.hh_listings(BrokenClient(), "продажи"))
 
-        for exc in (SignInUnavailable("temporary refresh failure"), RefreshTimedOut("timeout")):
+        # …and so is an answer cut short: the table goes on with the other boards
+        for exc in (SignInUnavailable("temporary refresh failure"), RefreshTimedOut("timeout"),
+                    BrokenAnswer("not whole")):
             with self.subTest(exc=type(exc).__name__):
                 with self.assertRaises(M.MarketError) as ctx:
                     listings(exc)

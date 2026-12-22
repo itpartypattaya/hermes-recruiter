@@ -471,16 +471,15 @@ def _hidden(text: str, item: str) -> bool:
 
 def level_problems(text: str, source: CvSource, level: str, hide: list[str], allowed: tuple[str, ...] = (),
                    employers: tuple[str, ...] = ()) -> list[str]:
-    """What the text of a version of this level must not hold. Used before rendering and on the finished file."""
+    """What the text of a version of this level must not hold. Used before rendering and on the finished file. The model
+    reads the reasons, so they never repeat a value of the person: it may have come from a list of guesses."""
     problems = []
     found = C.personal(text, allowed)
     if found:
         problems.append("a contact of the candidate: " + ", ".join(sorted({c.kind for c in found})))
-    for value in source.known_contacts:
-        key = re.sub(r"\D", "", value)
-        if (len(key) >= 10 and key[-10:] in re.sub(r"\D", "", text)) or contains(text, value):
-            problems.append("a contact of the candidate from hh")
-            break
+    elif any((len(key := re.sub(r"\D", "", value)) >= 10 and key[-10:] in re.sub(r"\D", "", text))
+             or contains(text, value) for value in source.known_contacts):
+        problems.append("a contact of the candidate")
     if level == "L0":
         return problems
     allowed_keys = {C._key(a) for a in allowed}
@@ -490,9 +489,6 @@ def level_problems(text: str, source: CvSource, level: str, hide: list[str], all
     if (source.salary and any(c.number == source.salary for c in claims(text))) or SALARY.search(text):
         problems.append("the salary")
     if level in ("L2", "L3"):
-        for name in source.names:
-            if names_in(text, name):
-                problems.append(f"«{name}» must be hidden at {level}")
         for item in hide:
             if _hidden(text, item):
                 problems.append(f"«{item}» must be hidden at {level}")
@@ -500,6 +496,8 @@ def level_problems(text: str, source: CvSource, level: str, hide: list[str], all
             problems.append("the age")
         if source.birth and source.birth in text:
             problems.append("the birth date")
+        if any(names_in(text, name) for name in source.names):
+            problems.append(f"the candidate's name must be hidden at {level}")
     if level == "L3":
         companies = [job.company for job in source.jobs] if source.structured else list(employers)
         for company in companies:

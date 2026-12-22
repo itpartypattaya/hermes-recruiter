@@ -1,5 +1,44 @@
 # Changelog
 
+## Unreleased
+
+**This changes what your agent answers.** `hh_resume` no longer gives the model the candidate's name, contacts, birth
+date, age, sex, citizenship, recommenders, certificates, portfolio and links, and `hh_resume_pdf` is off. An agent that
+used to read out a phone number now gives the resume's hh.ru link instead. To have the old behaviour back, set
+`RECRUITER_HH_FULL_RESUME=1` in the settings and restart the client.
+
+### What the model sees of a candidate
+
+- `hh_resume` is built from allowed fields, not by removing forbidden ones: the same text the comparison and the summary
+  read (position, conditions, pay, jobs, education, skills, languages, «О себе»), with the resume id, its hh.ru link and
+  the note about the view limit. A field hh adds later does not reach the model by itself. The answer's shape is new:
+  `id`, `url`, `resume` (text), `personal_data_note`, `view_limit_note`. Left out as well, since that text never had
+  them: professional roles, travel time, the metro station, the medical book.
+- The whole resume (but the photo, the owner's record and service links, as before) and the PDF are the owner's choice, `RECRUITER_HH_FULL_RESUME=1`, off by default; no tool has a
+  parameter for it. `hh_resume_pdf` without it asks hh nothing, spends no view and returns the hh.ru link.
+  `recruiter_doctor` says which way it is set.
+- Phones, e-mails, messengers and links typed into free text are cut out of what `hh_resume`, the comparison and the
+  summary read; the last two passed them on before. Also cut: contacts typed into a position, a company, a skill or an
+  education in `hh_responses` and `hh_response`, and into a company in `recruiter_verify_companies`, which sent them to
+  DaData too.
+- The refusal of a blind client version (L2, L3) no longer repeats the candidate's name, so a list of names in
+  the model's answer does not bring the right one back.
+- The contact search now finds an e-mail at the end of a sentence («ivan@example.com.»), a page on `www.`, `m.` or a
+  country host of a social network, and the whole of a phone after a messenger («WhatsApp: 000 000-00-34»); before, they
+  stayed whole or in part.
+- The contact search no longer takes for a contact: years after a version («1С 8.3 (2015-2020)»), a range of amounts
+  («10 000 - 12 000»), «Telegram — реклама», ADO.NET/…, VB.NET/…, Socket.io/…, Draw.io/…. It still cuts two names
+  written as a link, like «Make.com/Zapier».
+- An answer of hh cut short by a dropped connection is an error now. `hh_resume` used to hand its raw text, half of a
+  resume, to the model, and a client version was made of nothing.
+- Resume PDFs saved earlier and older than 30 days are deleted at the next call of `hh_resume` or `hh_resume_pdf`, even
+  if no new one is downloaded.
+- Not covered: a name typed into free text cannot be removed reliably; the name and the age stay in `hh_responses`; the
+  README lists the rest under «What the model sees of a candidate». This is not anonymisation under 152-FZ and does not
+  lift the restrictions of the hh.ru terms (4.6): the resume still goes to the model's provider.
+- Comparison and summary tasks prepared before the update are refused as stale if the resume has a contact in its text:
+  prepare them again.
+
 ## 0.1.4 — 2026-12-12
 
 Candidates are sorted by the free resume preview in the list of responses before a full resume spends a view of
