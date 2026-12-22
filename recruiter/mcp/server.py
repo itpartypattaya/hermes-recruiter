@@ -81,9 +81,9 @@ recruiter_pair_prepare, recruiter_summary_prepare, recruiter_cv_prepare, recruit
 recruiter_verify_companies — only for a candidate the preview does not settle, and before opening several, tell the
 human how many and that they spend views.
 
-Unless the owner switched the whole resume on in the settings, hh_resume leaves out the candidate's name, contacts,
-birth date, age, gender, citizenship and recommenders: you do not need them to select. When the human needs them, give the hh.ru link from its answer (`url`). Do not look for them in
-another way. A name the candidate typed into the text may still be there: do not repeat it.
+Unless the owner switched the whole resume on in the settings, hh_resume leaves out the candidate's contacts,
+gender, citizenship and recommenders: you do not need them to select. When the human needs them, give the hh.ru link
+from its answer (`url`). Do not look for them in another way.
 
 Looking at candidates (no score, no ranking): recruiter_pair_prepare (two resumes side by side, without naming who
 is better) and recruiter_summary_prepare (a grounded summary of one candidate) give you a task: answer its prompt
@@ -216,10 +216,10 @@ def build_server(service: RecruiterService, confirm_clients: frozenset[str] = fr
 
     @server.tool(annotations=READ)
     async def hh_resume(resume_id: str) -> dict:
-        """A resume as text for selection: position, conditions, jobs, education, skills, languages, «О себе». The
-        candidate's name, contacts, birth date, age, gender, citizenship, recommenders and links are left out; the human
-        sees them on hh.ru at the `url` returned. (Only the owner's setting RECRUITER_HH_FULL_RESUME gives all of them
-        but the photo.) Costs a view: opening the full resume of a response the manager has not opened yet
+        """A resume for selection: the candidate's name and birth date, and as text the position, city, conditions,
+        jobs, education, skills, languages, «О себе». The candidate's contacts, gender, citizenship, recommenders and
+        links are left out; the human sees them on hh.ru at the `url` returned. (Only the owner's setting
+        RECRUITER_HH_FULL_RESUME gives all of them but the photo.) Costs a view: opening the full resume of a response the manager has not opened yet
         (resume_viewed: false in hh_responses) spends one view of the employer's daily resume-view limit on hh. Open
         it only for a candidate the hh_responses preview does not settle; before opening several, tell the human how
         many."""

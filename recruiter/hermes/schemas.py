@@ -43,10 +43,11 @@ HH_RESPONSE = _tool(
 
 HH_RESUME = _tool(
     "hh_resume",
-    "A resume as text for selection: position, conditions, jobs, education, skills, languages, «О себе». The "
-    "candidate's name, contacts, birth date, age, gender, citizenship, recommenders and links are left out: when the "
-    "person needs them, give the hh.ru link from the answer (`url`), and do not repeat a name the candidate typed into "
-    "the text. (Only the owner's setting RECRUITER_HH_FULL_RESUME gives all of them but the photo.) Costs a view: "
+    "A resume for selection: the candidate's name and birth date, and as text the position, city, conditions, jobs, "
+    "education, skills, languages, «О себе». The candidate's contacts, gender, citizenship, recommenders and links are "
+    "left out: when the "
+    "person needs them, give the hh.ru link from the answer (`url`). "
+    "(Only the owner's setting RECRUITER_HH_FULL_RESUME gives all of them but the photo.) Costs a view: "
     "opening the "
     "full resume of a response the manager has not opened yet (resume_viewed: false in hh_responses) spends one view "
     "of the employer's daily resume-view limit on hh. Open it only for a candidate the hh_responses preview does not "

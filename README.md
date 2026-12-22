@@ -174,7 +174,7 @@ response twice covers one data folder and 180 days.
 
 | Tool | Kind |
 |---|---|
-| `hh_vacancies`, `hh_response_collections`, `hh_responses`, `hh_response`, `hh_resume`, `hh_resume_pdf`, `hh_dictionaries` | read from hh.ru. `hh_resume` gives the model a resume without the person's name, contacts and other personal fields; the PDF, which has them, is **off unless `RECRUITER_HH_FULL_RESUME=1`** ([what the model sees](#what-the-model-sees-of-a-candidate)). `hh_responses` carries each resume's preview; a full resume (`hh_resume`, the PDF, a comparison, a summary, a client version or the employer check by `resume_id`) the manager has not opened yet spends a view of the employer's daily resume-view limit on hh |
+| `hh_vacancies`, `hh_response_collections`, `hh_responses`, `hh_response`, `hh_resume`, `hh_resume_pdf`, `hh_dictionaries` | read from hh.ru. `hh_resume` gives the model a resume with the person's name and birth date but without the contacts and other personal fields; the PDF, which has them, is **off unless `RECRUITER_HH_FULL_RESUME=1`** ([what the model sees](#what-the-model-sees-of-a-candidate)). `hh_responses` carries each resume's preview; a full resume (`hh_resume`, the PDF, a comparison, a summary, a client version or the employer check by `resume_id`) the manager has not opened yet spends a view of the employer's daily resume-view limit on hh |
 | `hh_message_draft` → `hh_message_confirm` | a message to a candidate in the chat of their response |
 | `hh_stage_draft` → `hh_stage_confirm` | change the stage of a response (invite, consider, refuse…) |
 | `hh_message_batch_draft` → `hh_message_batch_confirm` | one message to up to 20 candidates under one confirmation |
@@ -221,18 +221,19 @@ with the reasons: over MCP the client's model fixes it and submits again; in Her
 
 The model gets what a recruiter selects by; the person's own data you look at on hh.ru yourself.
 
-- **A resume (`hh_resume`).** Position, city, conditions, pay, the permission to work (a country, often the same as the
+- **A resume (`hh_resume`).** The name, birth date, position, city, conditions, pay, the permission to work (a country, often the same as the
   citizenship), jobs, education, skills, languages, «О себе», the resume
-  id and its hh.ru link. Not the name, contacts, birth date, age, sex, citizenship, photo, recommenders, certificates,
+  id and its hh.ru link. Not the contacts, sex, citizenship, photo, recommenders, certificates,
   portfolio or links. The program passes on a list of allowed fields, so a field hh adds later stays out.
 - **Free text.** Phones, e-mails, messenger names with a handle and links the candidate typed into the text are replaced
   with «[контакт удалён]», in the list of responses too. This is pattern matching, and it misses some: a number written
   in words or without a city code, «name (собака) mail», a bare nickname, a site without `www` or `https`, an address
   without the word «Адрес». **A name in free text cannot be removed reliably** — the candidate's («ИП Иванов»), or a
   recommender's — and neither can an age the candidate wrote themselves.
-- **The list of responses** (`hh_responses`, `hh_response`) does give the name and the age: you recognise the candidate
+- **The list of responses** (`hh_responses`, `hh_response`) give the name and the age: you recognise the candidate
   by the name, and the age is for sorting. The drafts of messages and stage changes name the person too, so you see whom
   you approve.
+- **Comparison, summary, client versions.** The model gets the resume without the name and the birth date too.
 - **Files.** A client version at L1 and the L0 cleanup hold the name and the age, for you. The tool returns only the
   path, but an agent that can read files on your computer can open them. A blind version (L2, L3) is refused when its
   text holds the name, the age or the birth date; the refusal does not repeat it, but a model that guesses can
@@ -321,7 +322,7 @@ usage reports and no update checks.
 | `opendata.trudvsem.ru` («Работа России» open data) | `recruiter_market` | the search text and the region; no key | both |
 | `api.apify.com` (only with your `APIFY_TOKEN`) | `recruiter_market` for Avito Rabota, rabota.ru, LinkedIn, Indeed; hh.ru only when requested explicitly and the direct hh search failed due to missing sign-in | the search text, the region and the board, with your token; each run capped in dollars | both |
 | `suggestions.dadata.ru` | `recruiter_verify_companies`, only with `RECRUITER_DADATA_KEY` set | employer names or tax ids (INN, OGRN) from the resume, with your key. Lines that look like a person's name are left out by a heuristic, which can miss; a tax id is sent as given | both |
-| the model | comparisons, summaries, client versions | the resume without hh's name, contact, photo, age, sex and citizenship fields (free text goes as written), the vacancy text for a client version, your house rules. Hermes: through Hermes's own model call. MCP: the server calls no model, your client's model does the work | both |
+| the model | comparisons, summaries, client versions | the resume without hh's name, contact, photo, age, sex and citizenship fields (free text goes without contacts), the vacancy text for a client version, your house rules. Hermes: through Hermes's own model call. MCP: the server calls no model, your client's model does the work | both |
 | the chat you work in, through Hermes's gateway | a batch, or a vacancy draft to save | the whole preview (recipients and text, or the description), posted before you approve | Hermes |
 | `api.telegram.org` | only if you set up the confirmation bot | the preview of an action to your own chat; your presses are read back. The message stays in the chat afterwards, edited to show the outcome | MCP |
 | `api.superjob.ru`, `www.superjob.ru` sign-in | `sj_*` tools and `hermes-recruiter auth superjob` | your requests and sign-in. SuperJob's API takes the app secret and the refresh token as query parameters of a GET when the token is refreshed | MCP |
@@ -396,7 +397,7 @@ profile’s `.env`. For MCP, values passed in the client’s `env` block overrid
 |---|---|
 | Confirm writes via your MCP client or your Telegram bot | `RECRUITER_MCP_CONFIRM_CLIENTS` or `RECRUITER_TELEGRAM_BOT_TOKEN` and `RECRUITER_TELEGRAM_CHAT_ID` |
 | Save and publish vacancies on hh.ru, with individual approval | Set `RECRUITER_HH_VACANCY_WRITES` to `1` |
-| Give the model the whole hh resume, with the name and contacts, and the PDF | Set `RECRUITER_HH_FULL_RESUME` to `1` |
+| Give the model the whole hh resume, with the contacts, and the PDF | Set `RECRUITER_HH_FULL_RESUME` to `1` |
 | Add folders the resume-file tools can read | `RECRUITER_CV_DIRS` |
 | Check companies in DaData | `RECRUITER_DADATA_KEY` |
 | Add vacancy sources through Apify | `APIFY_TOKEN` and optionally `RECRUITER_APIFY_MAX_USD` |

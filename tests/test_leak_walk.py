@@ -2,7 +2,8 @@
 
 Requirement: whatever tool the model calls, with an answer of hh that is whole, refused or cut short, it does not get a
 personal value of a resume, except what the tool is for and ALLOWED names: the name and the age in the list of
-responses, the name of the person a message or a stage change goes to. The same for what the tools leave behind: the
+responses, the name and the birth date in a resume, the name of the person a message or a stage change goes to. The
+same for what the tools leave behind: the
 log, the files of the data folder, the database, and the messages the Hermes shell sends to its model.
 
 The resume is made up, and every personal field of it holds a value of its own (tests/_canary.py), so a value found
@@ -39,7 +40,8 @@ FULL_NAME = {"first name", "last name"}
 WHO = {name: FULL_NAME for name in (
     "hh_message_draft", "hh_message_confirm", "hh_stage_draft", "hh_stage_confirm", "hh_message_batch_draft",
     "hh_message_batch_confirm", "hh_stage_batch_draft", "hh_stage_batch_confirm")}
-ALLOWED = {**WHO, "hh_responses": FULL_NAME | {"age"}, "hh_response": FULL_NAME | {"age"}}
+ALLOWED = {**WHO, "hh_responses": FULL_NAME | {"age"}, "hh_response": FULL_NAME | {"age"},
+           "hh_resume": FULL_NAME | {"birth date"}}
 FIELDS = {"name": "Кладовщик", "description": "Приём и выдача товара на складе, учёт в 1С. " * 6, "area_id": "4",
           "professional_role_id": "70"}
 

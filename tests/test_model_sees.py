@@ -1,8 +1,9 @@
 """What of a candidate's hh resume the model is given (hh_resume, hh_resume_pdf), in both shells.
 
 Requirements:
-- the model gets what a recruiter selects by (position, conditions, jobs, education, skills, languages, the
-  candidate's own text) and none of the personal data of the resume: names, contacts, birth date, age, gender,
+- the model gets what a recruiter selects by (position, city, conditions, jobs, education, skills, languages, the
+  candidate's own text) and the candidate's name, one line as in the list of responses, and birth date (the author's
+  decisions of 23.12.2026), and none of the other personal data of the resume: the middle name, contacts, age, gender,
   citizenship, photo, recommenders, sites, certificates' owners. Personal data is looked for by its values in the
   whole answer, so a value under another key is a leak too;
 - the answer is built from allowed fields: a field hh adds tomorrow, at the top or inside a job, does not reach the
@@ -42,7 +43,7 @@ FULL = "RECRUITER_HH_FULL_RESUME"
 LINK = f"https://hh.ru/resume/{R1}"
 # The personal values of the fixture resume_full.json. Its citizenship («Россия») is also its permission to work, which
 # the model is given on purpose, so citizenship is checked on the canary resume, where the two differ.
-FIXTURE_PERSONAL = {"first name": "Алексей", "last name": "Примеров", "age": "34", "birth date": "1992-03-14",
+FIXTURE_PERSONAL = {"age": "34",
                     "gender": "Мужской", "gender id": "male", "phone": "+7 (000) 000-00-01",
                     "e-mail": "candidate@example.com", "owner": "700001",
                     "file links": "/download/resume."}
@@ -105,7 +106,9 @@ class NoPersonalData(Shells):
         self.assertEqual(len(canary.leaks(self.hh.resumes[R1])), len(canary.PERSONAL) + len(canary.CONTACTS))
         for shell, answer in self.both("hh_resume", {"resume_id": R1}):
             with self.subTest(shell=shell):
-                self.assertEqual(canary.leaks(answer), [])
+                self.assertEqual(canary.leaks(answer), ["first name", "last name", "birth date"])      # all it is given
+                self.assertIn("Канарейкин Светозар", answer)
+                self.assertIn("Город: Новосибирск", answer)
                 for value in canary.WORK:
                     self.assertIn(value, answer)
 
@@ -169,7 +172,8 @@ class NoPersonalData(Shells):
         r.update(first_name=None, last_name=None, middle_name=None)
         for shell, answer in self.both("hh_resume", {"resume_id": R3}):
             with self.subTest(shell=shell):
-                self.assertEqual(canary.leaks(answer), [])
+                self.assertEqual(canary.leaks(answer), ["birth date"])
+                self.assertIn("(name hidden by hh)", answer)
                 for value in canary.WORK:
                     self.assertIn(value, answer)
 
@@ -192,7 +196,7 @@ class OnlyTheOwner(Shells):
     def test_the_full_resume_needs_the_setting(self):
         for shell, answer in self.both("hh_resume", {"resume_id": R1}, {FULL: "1"}):
             with self.subTest(shell=shell):
-                self.assertIn("Примеров", answer)
+                self.assertIn("1992-03-14", answer)
                 self.assertIn("+7 (000) 000-00-01", answer)
                 self.assertIn("daily resume-view limit", answer)
         for value in ("0", "", "no"):
@@ -229,7 +233,7 @@ class OnlyTheOwner(Shells):
     def test_the_doctor_says_what_the_model_gets(self):
         from unittest import mock
         with mock.patch("recruiter.boards.hh.oauth.get_me", lambda cfg, access: (200, self.hh.me)):   # it uses urllib
-            for settings, says in ((None, "без полей с именем, контактами"), ({FULL: "1"}, "резюме hh целиком")):
+            for settings, says in ((None, "но без полей с контактами"), ({FULL: "1"}, "резюме hh целиком")):
                 for shell, answer in self.both("recruiter_doctor", {}, settings):
                     with self.subTest(shell=shell, settings=settings):
                         self.assertIn(says, answer)

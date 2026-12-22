@@ -33,7 +33,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 
-from recruiter.assess.source import _safe, _safe_company, from_hh_resume
+from recruiter.assess.source import _clean, _safe, _safe_company, from_hh_resume
 from recruiter.boards.hh import client as hh
 from recruiter.boards.hh.oauth import _SAFE, HHConfig
 from recruiter.core.confirm import OTHER_EMPLOYER, OTHER_MANAGER, TTL_SECONDS, ConfirmError, Draft, Gate
@@ -58,11 +58,11 @@ class Refused(ValueError):
 
 FULL_RESUME = "RECRUITER_HH_FULL_RESUME"
 # Left out of the resume as hh returns it, which the model gets only with FULL_RESUME switched on by the owner. Without
-# it the resume is the text of recruiter.assess.source.from_hh_resume: allowed fields only.
+# it the resume is the text of recruiter.assess.source.from_hh_resume: allowed fields only, and the name
+# as the list of responses gives it with the birth date.
 RESUME_DROP = ("photo", "actions", "download", "paid_services", "owner", "negotiations_history")
-PERSONAL_NOTE = ("The fields with the candidate's name, contacts, birth date, age, gender, citizenship, recommenders "
-                 "and links are left out, and contacts typed into the text are cut out. A name the candidate typed into "
-                 "the text may still be there: do not repeat it. The human sees the person at `url` on hh.ru.")
+PERSONAL_NOTE = ("The fields with the candidate's contacts, gender, citizenship, recommenders and links are left out, "
+                 "and contacts typed into the text are cut out. The human sees them at `url` on hh.ru.")
 PDF_OFF = ("The resume PDF holds the candidate's name and contacts, so it is not downloaded here unless the owner of "
            "this installation sets " + FULL_RESUME + "=1. hh was not asked and no view was spent. Give the human the "
            "link to open and download it on hh.ru: {url}")
@@ -465,7 +465,8 @@ class RecruiterService:
         data = await self.client.resume(resume_id)
         if self.cfg.full_resume:
             return {**{k: v for k, v in data.items() if k not in RESUME_DROP}, "view_limit_note": VIEW_LIMIT_NOTE}
-        return {"id": str(resume_id), "url": resume_url(resume_id), "resume": from_hh_resume(data).text,
+        return {"id": str(resume_id), "candidate": person(data), "birth_date": _clean(data.get("birth_date")) or None,
+                "url": resume_url(resume_id), "resume": from_hh_resume(data).text,
                 "personal_data_note": PERSONAL_NOTE, "view_limit_note": VIEW_LIMIT_NOTE}
 
     async def resume_pdf(self, resume_id: str) -> dict:

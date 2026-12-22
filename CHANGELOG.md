@@ -2,19 +2,20 @@
 
 ## Unreleased
 
-**This changes what your agent answers.** `hh_resume` no longer gives the model the candidate's name, contacts, birth
-date, age, sex, citizenship, recommenders, certificates, portfolio and links, and `hh_resume_pdf` is off. An agent that
-used to read out a phone number now gives the resume's hh.ru link instead. To have the old behaviour back, set
-`RECRUITER_HH_FULL_RESUME=1` in the settings and restart the client.
+**This changes what your agent answers.** `hh_resume` no longer gives the model the candidate's contacts, sex,
+citizenship, recommenders, certificates, portfolio and links; the name and the birth date stay. `hh_resume_pdf` is off.
+An agent that used to read out a phone number now gives the resume's hh.ru link instead. To have the old behaviour
+back, set `RECRUITER_HH_FULL_RESUME=1` in the settings and restart the client.
 
 ### What the model sees of a candidate
 
 - `hh_resume` is built from allowed fields, not by removing forbidden ones: the same text the comparison and the summary
-  read (position, conditions, pay, jobs, education, skills, languages, «О себе»), with the resume id, its hh.ru link and
-  the note about the view limit. A field hh adds later does not reach the model by itself. The answer's shape is new:
-  `id`, `url`, `resume` (text), `personal_data_note`, `view_limit_note`. Left out as well, since that text never had
-  them: professional roles, travel time, the metro station, the medical book.
-- The whole resume (but the photo, the owner's record and service links, as before) and the PDF are the owner's choice, `RECRUITER_HH_FULL_RESUME=1`, off by default; no tool has a
+  read (position, conditions, pay, jobs, education, skills, languages, «О себе»), with the candidate's name and birth
+  date, the resume id, its hh.ru link and the note about the view limit. A field hh adds later does not reach the model by itself. The answer's shape is new:
+  `id`, `candidate`, `birth_date`, `url`, `resume` (text), `personal_data_note`,
+  `view_limit_note`. Left out as well, since that text never had them: professional roles, travel time, the metro station, the medical book.
+- The whole resume (but the photo, the owner's record and service links, as before) and the PDF are the owner's
+  choice, `RECRUITER_HH_FULL_RESUME=1`, off by default; no tool has a
   parameter for it. `hh_resume_pdf` without it asks hh nothing, spends no view and returns the hh.ru link.
   `recruiter_doctor` says which way it is set.
 - Phones, e-mails, messengers and links typed into free text are cut out of what `hh_resume`, the comparison and the
@@ -33,8 +34,8 @@ used to read out a phone number now gives the resume's hh.ru link instead. To ha
   resume, to the model, and a client version was made of nothing.
 - Resume PDFs saved earlier and older than 30 days are deleted at the next call of `hh_resume` or `hh_resume_pdf`, even
   if no new one is downloaded.
-- Not covered: a name typed into free text cannot be removed reliably; the name and the age stay in `hh_responses`; the
-  README lists the rest under «What the model sees of a candidate». This is not anonymisation under 152-FZ and does not
+- Not covered: a name typed into free text (a recommender's, say) cannot be removed reliably; the name and
+  the age stay in `hh_responses`; the README lists the rest under «What the model sees of a candidate». This is not anonymisation under 152-FZ and does not
   lift the restrictions of the hh.ru terms (4.6): the resume still goes to the model's provider.
 - Comparison and summary tasks prepared before the update are refused as stale if the resume has a contact in its text:
   prepare them again.
