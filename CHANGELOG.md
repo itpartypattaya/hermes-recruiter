@@ -1,5 +1,37 @@
 # Changelog
 
+## Unreleased
+
+Errors found by an audit of the whole plugin; all of them were there before 0.1.5.
+
+### A message whose answer was lost
+
+- When hh takes a message but its answer is lost (a 5xx, a timeout), the model is told that the message may have been
+  sent and that the human looks into the chat first; before, it read «hh 504» or «try again». Once the draft expires,
+  the refusal says the same. When hh did not answer before the message went out, the model is told that nothing was sent.
+- The next message to that candidate warns the human in the text they approve, whatever session wrote the first one, and
+  whether the lost one was single or of a batch. The same text within a day goes out with the key of the lost attempt,
+  so that hh does not take it twice. A batch leaves out a response that may have got its text as a single message.
+  Before, ten minutes later the repeat went out as a second message with no warning.
+- A new vacancy draft saved with a lost answer is warned about too, when the next one has the same name.
+
+### Client versions of a resume
+
+- From a file: the name, the post, the city, the age, the education, the courses and the languages with their levels
+  are checked against the file. An invented name, university or level used to pass. A period of the file's work that no
+  job of the version has is named in `warnings`.
+- From a file: a resume that gives the period above the company is accepted, also with the post between them; it was
+  always refused. More ways to write a period are understood («2018-01 — 2024-05», «с 01.2018 по 05.2024», «Jan 2018 –
+  Present»).
+- At L2/L3 «в 2019 г. реализовал» and «1500 грузов» are no longer taken for a year of birth; «г.р. 1985» and «1985 года
+  рождения» are.
+- «01.2018 – 05.2024» and «2018-01 — 2024-05» are no longer cut out as phones. This also hid periods written so in the
+  free text of hh resumes, and in L0 cleanups.
+
+### Vacancies
+
+- Changing an hh draft without a salary shows the salary that stays in hh; the preview said «не указана».
+
 ## 0.1.5 — 2026-12-23
 
 The model gets an hh.ru resume without the candidate's contacts and other personal fields it does not need; the whole

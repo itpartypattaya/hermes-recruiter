@@ -52,7 +52,13 @@ ADDRESS = re.compile(r"(?im)^[ \t]*(?:(?:почтовый[ \t]+)?адрес(?:[ 
                      r"прописка|проживаю)[ \t]*:[ \t]*[^\r\n]{5,160}$")
 THOUSANDS = re.compile(r"\d{1,3}(?:[  ]\d{3})+")      # 1 000 000 000 — an amount, grouped by thousands
 # «2015-2020» in a run of digits is years («1С 8.3 (2015-2020)»), «10 000 - 12 000» a range of amounts: not a phone
-YEARS = re.compile(r"(?<!\d)(?:19|20)\d{2}[" + SPACES + "]*[" + DASHES + "][" + SPACES + r"]*(?:19|20)\d{2}(?!\d)")
+# …and so are months: «01.2018 – 05.2024», «2018-01 — 2024-05»
+YEAR = r"(?:(?:0?[1-9]|1[0-2])\.)?(?:19|20)\d{2}"
+YEAR_FIRST = r"(?:19|20)\d{2}[.-](?:0[1-9]|1[0-2])"           # «8 2018-05-2024» without spaces stays a phone
+_Y, _MY = r"(?:19|20)\d{2}", r"(?:0?[1-9]|1[0-2])\.(?:19|20)\d{2}"
+_DASH, _WIDE = "[" + SPACES + "]*[" + DASHES + "][" + SPACES + "]*", "[" + SPACES + "]+[" + DASHES + "][" + SPACES + "]+"
+YEARS = re.compile(r"(?<!\d)(?:" + "|".join((_Y + _DASH + _Y, _MY + _DASH + _MY, YEAR + _WIDE + YEAR,
+                                             YEAR_FIRST + _WIDE + YEAR_FIRST)) + r")(?!\d)")
 AMOUNT = r"[1-9]\d{0,2}(?:[" + SPACES + r"]\d{3})*[" + SPACES + "]000"
 AMOUNTS = re.compile(AMOUNT + "[" + SPACES + "]*[" + DASHES + "][" + SPACES + "]*" + AMOUNT)
 SOCIAL = re.compile(r"(?i)(?:^|[^\w.])(?:[\w-]+\.)*(?:t\.me|tg\.me|wa\.me|linkedin\.com|vk\.com|ok\.ru|hh\.ru|telegram\.me|"
@@ -100,6 +106,9 @@ def _looks_like_phone(text: str, start: int, end: int) -> bool:
 def _phone_end(text: str, start: int, end: int) -> int:
     """A run of digits longer than a phone («+7 (000) 000-00-09 2024-2025») or followed by a spaced dash
     («+7 (000) 000-00-00 — 5%») holds a phone at its start: cut it at the separator after 10–15 digits."""
+    years = YEARS.search(text, start, end + 12)
+    if years and years.start() < end and 10 <= len(re.sub(r"\D", "", text[start:years.start()])) <= 15:
+        return start + len(text[start:years.start()].rstrip(SPACES + "()." + "-\u2013\u2014\u2212"))    # «8 … 55 2018 – 05.2024»
     for m in re.finditer("[" + SPACES + "]+[" + DASHES + "]+[" + SPACES + "]+", text[start:end]):
         if 10 <= len(re.sub(r"\D", "", text[start:start + m.start()])) <= 15:
             end = start + m.start()

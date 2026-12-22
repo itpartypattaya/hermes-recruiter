@@ -10,6 +10,7 @@ do not both run the same migration.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from pathlib import Path
@@ -274,6 +275,18 @@ class State:
         return self._db.execute("DELETE FROM drafts WHERE created_at < ? AND status IN ('pending', 'done')",
                                 (keep_after,)).rowcount
 
+    def unclear_drafts(self, kind: str, employer: str, stale_before: float) -> list[sqlite3.Row]:
+        """The drafts whose action may have gone through with nobody told: unknown, or confirming since before
+        stale_before (the process died: no request can be running any more), the latest first."""
+        return self._db.execute(
+            "SELECT * FROM drafts WHERE kind = ? AND employer = ? AND (status = 'unknown' OR (status = 'confirming' "
+            "AND created_at < ?)) ORDER BY created_at DESC", (kind, employer, stale_before)).fetchall()
+
+    def settle_unclear(self, draft_id: str, stale_before: float) -> None:
+        """An unclear draft the human was warned of and sent past: done. One being confirmed right now is left alone."""
+        self._db.execute("UPDATE drafts SET status = 'done' WHERE id = ? AND (status = 'unknown' OR "
+                         "(status = 'confirming' AND created_at < ?))", (draft_id, stale_before))
+
     def get_draft(self, draft_id: str) -> sqlite3.Row | None:
         return self._db.execute("SELECT * FROM drafts WHERE id = ?", (draft_id,)).fetchone()
 
@@ -327,8 +340,13 @@ class State:
     def batch_elsewhere(self, employer: str, text_digest: str, negotiations: list[str],
                         operation: str) -> dict[str, str]:
         """The responses among `negotiations` that got this text ('sent') or may have got it ('unknown') in
-        another batch of this employer."""
+        another batch of this employer, or may have got it as a single message whose answer was lost."""
         found: dict[str, str] = {}
+        for row in self.unclear_drafts("hh_message", employer, 0):
+            payload = json.loads(row["payload"])
+            if payload["negotiation_id"] in negotiations and \
+                    hashlib.sha256(payload["text"].encode("utf-8")).hexdigest() == text_digest:
+                found[payload["negotiation_id"]] = "unknown"
         marks = ", ".join("?" * len(negotiations))
         for row in self._db.execute(
                 f"SELECT negotiation, status FROM batch_items WHERE employer = ? AND text_digest = ? AND operation <> ? "
@@ -337,6 +355,11 @@ class State:
             if found.get(row["negotiation"]) != "sent":
                 found[row["negotiation"]] = row["status"]
         return found
+
+    def batch_unclear(self, employer: str, negotiation: str) -> list[sqlite3.Row]:
+        """The messages of batches that may have reached this response and wait for a person's check."""
+        return self._db.execute("SELECT * FROM batch_items WHERE employer = ? AND negotiation = ? AND status = 'unknown'",
+                                (employer, negotiation)).fetchall()
 
     def batch_item(self, operation: str, negotiation: str) -> sqlite3.Row | None:
         return self._db.execute("SELECT * FROM batch_items WHERE operation = ? AND negotiation = ?",

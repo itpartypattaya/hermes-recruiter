@@ -27,6 +27,7 @@ approval, with the same idempotency key.
 from __future__ import annotations
 
 import hashlib
+import json
 import sqlite3
 import time
 import uuid
@@ -36,7 +37,7 @@ from pathlib import Path
 from recruiter.assess.source import _clean, _safe, _safe_company, from_hh_resume
 from recruiter.boards.hh import client as hh
 from recruiter.boards.hh.oauth import _SAFE, HHConfig
-from recruiter.core.confirm import OTHER_EMPLOYER, OTHER_MANAGER, TTL_SECONDS, ConfirmError, Draft, Gate
+from recruiter.core.confirm import OTHER_EMPLOYER, OTHER_MANAGER, STALE_S, TTL_SECONDS, ConfirmError, Draft, Gate
 from recruiter.core.home import ensure_dir
 from recruiter.core.state import State
 from recruiter.vacancy import publish as vacancy
@@ -49,7 +50,6 @@ BATCHES = (BATCH, STAGE_BATCH)
 BATCH_CHECK = "hh_batch_check"
 BATCH_MAX = 20
 JOURNAL_DAYS = 180          # rows of the batch journal untouched this long go
-STALE_S = 600               # a request to hh ends well within this (60 s timeout, a token refresh, Hermes's own wait)
 
 
 class Refused(ValueError):
@@ -72,6 +72,17 @@ VIEW_LIMIT_NOTE = ("Opening the full resume of a response the manager has not op
                    "the hh_responses preview and open full resumes only for those it does not settle; before opening "
                    "several, tell the human how many.")
 
+# What the model is told when hh gave no clear answer to a write that is not safe to repeat with a new draft.
+MAY_HAVE = {
+    MESSAGE: "hh gave no clear answer, so the message may have been sent. Ask the human to look into the chat in hh "
+             "before anything else. Confirming this same draft again while it is fresh is safe: hh does not take one "
+             "message twice. A new draft warns the human about this attempt.",
+    vacancy.SAVE: "hh gave no clear answer, so the vacancy draft may have been saved. Ask the human to look at the "
+                  "drafts in the hh account before saving it again.",
+}
+
+SAME_MESSAGE_S = 86400      # the same words within a day of a lost attempt are its repeat; later, a new message
+
 # The shell's way to ask the human: gets the draft and the preview text, returns True only on approval.
 Approve = Callable[[Draft, str], Awaitable[bool]]
 
@@ -87,7 +98,8 @@ def preview_text(draft: Draft) -> str:
     who = f"{v.get('candidate', '?')}, вакансия «{v.get('vacancy') or '?'}», отклик {p['negotiation_id']}"
     tail = f"\n\nЧерновик {draft.digest[:8]}."
     if draft.kind == MESSAGE:
-        return f"Отправить сообщение кандидату — {who}:\n\n{p['text']}{tail}"
+        warning = f"{v['warning']}\n" if v.get("warning") else ""
+        return f"{warning}Отправить сообщение кандидату — {who}:\n\n{p['text']}{tail}"
     return (f"Сменить стадию отклика — {who}: «{v.get('from_state') or '?'}» → «{v.get('to_state') or p['action']}» "
             f"(действие {p['action']}). Кандидат это увидит.{tail}")
 
@@ -497,26 +509,55 @@ class RecruiterService:
         status = item.get("messaging_status")
         if status not in (None, "ok"):
             raise Refused(f"hh does not let you write in this response now (messaging_status: {code(status)}).")
-        draft = self.gate.draft(MESSAGE, {"negotiation_id": str(negotiation_id), "text": text},
-                                {"candidate": person(item.get("resume")),
-                                 "vacancy": (item.get("vacancy") or {}).get("name")},
-                                *await self.client.current_account())
-        return {"draft_id": draft.id, "negotiation_id": str(negotiation_id), "text": text,
+        employer, manager = await self.client.current_account()
+        preview = {"candidate": person(item.get("resume")), "vacancy": (item.get("vacancy") or {}).get("name")}
+        lost = self.lost_messages(employer, str(negotiation_id))
+        if lost:
+            same = next((x for x in lost if x["digest"] == text_digest(text)), None)
+            shown = vacancy.when((same or lost[0])["at"])
+            # one line of Hermes's card (56 characters): a longer one would push the message itself off it
+            preview.update(unclear=[x["draft"] for x in lost if x["draft"]], warned_of=[x["id"] for x in lost],
+                           warning=f"⚠ Сообщение от {shown[:5]}{shown[10:]} могло дойти, см. чат hh")
+            if same and self._clock() - same["at"] < SAME_MESSAGE_S:
+                preview["key_of"] = same["key_of"]       # hh that has the message does not take it again
+        draft = self.gate.draft(MESSAGE, {"negotiation_id": str(negotiation_id), "text": text}, preview, employer, manager)
+        waiting = sorted({x["key_of"] for x in lost if not x["draft"]} - {preview.get("key_of")})
+        return {**({"warning": preview["warning"]} if lost else {}), "draft_id": draft.id, "negotiation_id": str(negotiation_id), "text": text,
                 "candidate": person(item.get("resume")), "vacancy": (item.get("vacancy") or {}).get("name"),
                 "expires_in_seconds": TTL_SECONDS,
                 "next": "Show the human the candidate, the vacancy and the text exactly as above. When the human "
                         "wants it sent, call hh_message_confirm with the same draft_id, negotiation_id and text; "
-                        "the server then asks the human to approve it in the client."}
+                        "the server then asks the human to approve it in the client."
+                        + (f" The lost message was of a batch (operation {', '.join(waiting)}): when the human has "
+                           "looked into the chat, record it with hh_batch_check_draft, or every message to this "
+                           "candidate is warned about." if waiting else "")}
 
     async def message_confirm(self, draft_id: str, negotiation_id: str, text: str, approve: Approve) -> dict:
         payload = {"negotiation_id": str(negotiation_id), "text": normalize_text(text)}
 
         async def send(draft: Draft) -> tuple[dict, dict]:
             nid, text = draft.payload["negotiation_id"], draft.payload["text"]
-            key = hh.message_key(draft.id, nid)
-            answer = await self.client.send_chat_message(nid, text, key)
-            return ({"message_id": answer.get("id"), "idempotency_key": key},
-                    {"sent": True, "negotiation_id": nid, "message_id": answer.get("id")})
+            newer = {x["id"] for x in self.lost_messages(draft.employer, nid)} - {draft.id}
+            if newer - set(draft.preview.get("warned_of") or []):
+                raise Refused("Nothing was sent: after this draft was made, another message to this response got no clear "
+                              "answer from hh and may have been sent. Ask the human to look into the chat in hh; a new "
+                              "draft shows them the warning.")
+            try:
+                chat = await self.client.chat_of(nid)
+            except Exception as exc:
+                if refused_by_hh(exc):
+                    raise
+                raise Refused(f"Nothing was sent: hh did not answer about the chat ({reason(exc)}). Confirm this draft "
+                              "again.") from exc         # only the message itself can leave the outcome unclear
+            key = hh.message_key(draft.preview.get("key_of") or draft.id, nid)
+            answer = await self.client.send_chat_message(nid, text, key, chat)
+            out = {"sent": True, "negotiation_id": nid, "message_id": answer.get("id")}
+            if draft.preview.get("key_of"):        # the same key: what a batch waits to hear about is there now
+                self.state.batch_mark(draft.preview["key_of"], nid, "sent", self._clock())
+            if answer.get("already_sent"):
+                out["already_there"] = ("hh has this message from an earlier attempt, so the candidate has it once; "
+                                        "nothing new was sent.")
+            return {"message_id": answer.get("id"), "idempotency_key": key}, out
         return await self._confirm(draft_id, MESSAGE, payload, approve, send)
 
     # ── stage of a response ──────────────────────────────────────────────────
@@ -704,8 +745,11 @@ class RecruiterService:
         """The responses that got this text from another batch, or may have, and why each is left out."""
         elsewhere = self.state.batch_elsewhere(account["employer"], digest, ids, operation)
         return elsewhere, [{"negotiation_id": n, "why": "got this text in another batch" if elsewhere[n] == "sent" else
-                            "may have got this text in another batch (no clear answer from hh): check its chat in hh"}
+                            "may have got this text already (no clear answer from hh): check its chat in hh"}
                            for n in ids if n in elsewhere]
+
+    def _lost_single(self, employer: str, digest: str, nid: str) -> bool:
+        return any(x["draft"] and x["digest"] == digest for x in self.lost_messages(employer, nid))
 
     def _batch_rows(self, operation: str, account: dict) -> dict[str, sqlite3.Row]:
         """The pairs of a batch by response; Refused when there is none or it is not this account's."""
@@ -886,6 +930,9 @@ class RecruiterService:
         journal. True when the batch stops here."""
         op, nid = draft.preview["operation"], item["negotiation_id"]
         try:
+            if self._lost_single(draft.employer, text_digest(draft.payload["text"]), nid):
+                return _stop(report, item, "a single message with this text may have reached it since the preview; the "
+                                           "human checks its chat in hh")
             if not self.state.batch_reserve(op, nid, self._clock(), back, item.get("attempt")):
                 return False          # another confirmation took it, it was tried since the preview, or another
                 # batch sent this text to it
@@ -928,7 +975,7 @@ class RecruiterService:
             report["remaining"] = [i["negotiation_id"] for i in view["todo"]]
             report["needs_check"] = view["unknown"]
             report["left_out"] = [{"negotiation_id": n, "why": "another batch sent this text to it" if s == "sent" else
-                                   "another batch is sending this text to it, or may have sent it"}
+                                   "another batch or a single message may have brought this text to it"}
                                   for n, s in view["taken"].items()]
             report["sent_total" if draft.kind == BATCH else "done_total"] = view["sent"]
             open_ = (report["remaining"] or set(view["unknown"]) & set(draft.payload["negotiation_ids"])
@@ -1042,7 +1089,7 @@ class RecruiterService:
         self.gate.claim(draft)
         try:
             await self._approved(draft, approve, preview_text(draft))
-            employer, manager = await self.client.current_account()
+            employer, manager = await self._account_again()
             if employer != draft.employer:
                 raise ConfirmError("other_employer", OTHER_EMPLOYER)
             if manager != draft.manager:
@@ -1053,9 +1100,40 @@ class RecruiterService:
         try:
             result, out = await act(draft)
         except BaseException as exc:
-            self._release(draft, exc, unclear=not refused_by_hh(exc))
+            unclear = not refused_by_hh(exc)
+            self._release(draft, exc, unclear=unclear)
+            if unclear and draft.kind in MAY_HAVE and not draft.payload.get("hh_draft_id"):
+                exc.may_have = MAY_HAVE[draft.kind]           # the shells tell it to the model (`told`)
             raise
         return self._log_done(draft, result, out)
+
+    def lost_before(self, kind: str, employer: str, same: Callable[[dict], bool]) -> list[tuple[sqlite3.Row, dict]]:
+        """Earlier drafts of this employer, of any session, whose action hh may have taken without a clear answer and
+        whose payload is about the same thing: (row, payload), the latest first."""
+        rows = self.state.unclear_drafts(kind, employer, self._clock() - TTL_SECONDS - STALE_S)
+        found = [(row, json.loads(row["payload"])) for row in rows]
+        return [(row, payload) for row, payload in found if same(payload)]
+
+    def lost_messages(self, employer: str, nid: str) -> list[dict]:
+        """The messages to this response, single or of a batch, that hh may have taken without a clear answer, the
+        latest first: an id of the attempt, when, the digest of the text, what its key was made of, and the draft of a
+        single one."""
+        out = [{"id": row["id"], "at": row["created_at"], "digest": text_digest(p["text"]), "draft": row["id"],
+                "key_of": json.loads(row["preview"] or "{}").get("key_of") or row["id"]}
+               for row, p in self.lost_before(MESSAGE, employer, lambda p: p["negotiation_id"] == nid)]
+        out += [{"id": f"{row['operation']}:{row['attempt']}", "at": row["updated_at"], "digest": row["text_digest"], "draft": None, "key_of": row["operation"]}
+                for row in self.state.batch_unclear(employer, nid)]
+        return sorted(out, key=lambda x: -x["at"])
+
+    async def _account_again(self) -> tuple[str, str]:
+        """Who is signed in, right before the write: hh not answering here is no reason to think it was done."""
+        try:
+            return await self.client.current_account()
+        except Exception as exc:
+            if refused_by_hh(exc):
+                raise
+            raise Refused(f"Nothing was done: hh did not answer who is signed in ({reason(exc)}). Confirm this draft "
+                          "again.") from exc
 
     def _release(self, draft: Draft, exc: BaseException, unclear: bool) -> None:
         """Put the draft back. If the database fails here, the caller must still see why the confirmation stopped;
@@ -1069,6 +1147,8 @@ class RecruiterService:
         """hh already accepted: a failure of the local log must not turn the answer into an error."""
         try:
             self.gate.done(draft, result)
+            for old in draft.preview.get("unclear") or []:     # the human was warned of them: settled
+                self.state.settle_unclear(old, self._clock() - TTL_SECONDS - STALE_S)
         except sqlite3.Error:
             self._done_unlogged.add(draft.id)
             out["warning"] = "Done on hh, but the local log could not be updated; do not repeat it with a new draft."
@@ -1096,6 +1176,12 @@ def reason(exc: BaseException) -> str:
     return type(exc).__name__
 
 
+def told(exc: BaseException) -> str:
+    """The words for the model about a write that may have gone through; "" when that is not the case."""
+    may_have = getattr(exc, "may_have", "")
+    return f"{reason(exc).rstrip('. ')}. {may_have}" if may_have else ""
+
+
 OTHER_ACCOUNT = "Another hh account is signed in now than the one that drafted the batch, so nothing more was done."
 
 
@@ -1120,7 +1206,7 @@ def _batch_next(report: dict, operation: str, kind: str = BATCH) -> str:
         parts.append(f"Waiting for a check in hh: {', '.join(check)} — hh may have their message; the batch does "
                      "not send to them again.")
     if report.get("left_out"):
-        parts.append("Left out, another batch has them: "
+        parts.append("Left out, they have this text from elsewhere or may have it: "
                      + ", ".join(x["negotiation_id"] for x in report["left_out"]) + ".")
     if left:
         same = "the same action and text" if kind == STAGE_BATCH else "the same text"

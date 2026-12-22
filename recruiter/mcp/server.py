@@ -41,7 +41,7 @@ from recruiter.mcp import telegram as tg
 from recruiter.mcp.approval import (SETTING, Approval, accepted, ask, client_identity, parse_clients, telegram_for,
                                     telegram_of)
 from recruiter.service import (BATCH, BATCH_CHECK, MESSAGE, STAGE, STAGE_BATCH, RecruiterService, Refused,
-                               batch_payload, check_payload, normalize_text, setup_guide_text, stage_batch_payload)
+                               batch_payload, check_payload, normalize_text, setup_guide_text, stage_batch_payload, told)
 from recruiter.vacancy.service import check_payload as publication_check_payload
 
 INSTRUCTIONS = """\
@@ -120,9 +120,13 @@ async def explained(coro):
     except Rejected as exc:                # an answer or a task the assessment checks refused, with what to do
         raise ToolError(explain_rejected(exc)) from exc
     except EXPLAINED as exc:
-        raise ToolError(str(exc)) from exc
+        raise ToolError(told(exc) or str(exc)) from exc
     except OSError as exc:                 # network failures of aiohttp and timeouts are OSError
-        raise ToolError(f"Network or file error ({type(exc).__name__}); try again.") from exc
+        raise ToolError(told(exc) or f"Network or file error ({type(exc).__name__}); try again.") from exc
+    except Exception as exc:
+        if told(exc):                      # a dropped connection that is no OSError (aiohttp's ServerDisconnectedError)
+            raise ToolError(told(exc)) from exc
+        raise
 
 
 def decided(answer: bool, shown: dict[str, list[str]], draft_id: str):

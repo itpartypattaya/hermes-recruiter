@@ -304,11 +304,12 @@ def check_text(payload: dict, preview: dict, digest: str) -> str:
 
 def save_text(payload: dict, preview: dict, digest: str) -> str:
     f = payload["fields"]
-    lines = ["Сохранить черновик вакансии в кабинете hh — кандидаты его не видят, публикация — отдельно.",
+    lines = [preview["warning"]] if preview.get("warning") else []
+    lines += ["Сохранить черновик вакансии в кабинете hh — кандидаты его не видят, публикация — отдельно.",
              f"Аккаунт: {preview.get('employer_name')}, {preview.get('manager_name')}",
              f"Изменить черновик hh {payload['hh_draft_id']}" if payload["hh_draft_id"] else "Новый черновик",
              f"«{f['name']}»; {preview.get('area')}; роль: {preview.get('role')}",
-             f"Зарплата: {salary_text(f.get('salary'))}"]
+             f"Зарплата: {preview.get('salary') or salary_text(f.get('salary'))}"]
     change = bool(payload["hh_draft_id"])
     if payload["employer_service_id"]:
         lines.append(f"Тип публикации: «{preview.get('variant')}», пакет {payload['employer_service_id']}")

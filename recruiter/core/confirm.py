@@ -37,6 +37,9 @@ TTL_SECONDS = 600
 # downloaded resumes it was written about (30 days), then goes when a new draft is made. Far longer than any
 # confirmation can last (TTL_SECONDS and a request), so a draft that may still be retried is never deleted.
 KEEP_SECONDS = 30 * 86400
+STALE_S = 600               # a request to hh ends well within this (60 s timeout, a token refresh, Hermes's own wait)
+UNCLEAR = ("The draft is older than {minutes} minutes and its outcome is unknown: hh gave no clear answer, so it may have "
+           "gone through. Ask the human to look in hh first, and make a new draft only if it is not there.")
 OTHER_EMPLOYER = "This draft was made under another hh employer account than the one signed in now. Create a new draft."
 OTHER_MANAGER = ("This draft was made by another hh manager of this employer than the one signed in now. Create a new "
                  "draft under the account that will send it.")
@@ -122,9 +125,13 @@ class Gate:
             raise ConfirmError("wrong_kind", f"This draft is a {row['kind']} draft, not {kind}.")
         if row["status"] == "done":
             raise ConfirmError("used", "This draft was already confirmed and done; it cannot be used twice.")
+        age = self.clock() - row["created_at"]
+        if row["status"] == "unknown" and age > TTL_SECONDS or (
+                row["status"] == "confirming" and age > TTL_SECONDS + STALE_S):
+            raise ConfirmError("expired", UNCLEAR.format(minutes=TTL_SECONDS // 60))
         if row["status"] == "confirming":
             raise ConfirmError("in_progress", "This draft is being confirmed right now.")
-        if self.clock() - row["created_at"] > TTL_SECONDS:
+        if age > TTL_SECONDS:
             raise ConfirmError("expired", f"The draft is older than {TTL_SECONDS // 60} minutes. Create a new "
                                           "draft and show it to the human again.")
         try:

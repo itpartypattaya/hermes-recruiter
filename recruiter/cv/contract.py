@@ -57,10 +57,13 @@ PAY_AMOUNT = re.compile(r"(?i)(зарплат|заработн|оклад|дох
 # at L2/L3 an age or a birth date in any wording; «10-летний опыт» is experience, not an age
 AGE_WORDS = re.compile(r"(?i)(возраст\w*\D{0,12}\d{2}|"
                        r"(?<!\d)(?:1[6-9]|[2-7]\d)[ \t]*-?[ \t]*летн\w*(?!\w)(?![ \t]+(?:опыт|стаж|работ|практик))|"
-                       r"дата[ \t]+рождения|родил(?:ся|ась)|(?<!\w)род\.|\d{4}[ \t]*г\.?[ \t]*р\.?)")
+                       r"дата[ \t]+рождения|родил(?:ся|ась)|(?<!\w)род\.|"
+                       # «1985 г.р.»; «2019 г. реализовал» and «1500 грузов» are work
+                       r"(?<!\d)(?:19\d{2}|200\d|201[0-2])[ \t]*(?:г\.[ \t]*р(?:\.|(?![\w/&-]))|год\w*[ \t]+рожд)|"
+                       r"(?<!\w)г\.[ \t]*р\.?[ \t:]*(?:19\d{2}|200\d|201[0-2])(?!\d))")
 # words that only say «an organisation»; a size («крупный»), a reach («федеральный») or a trade («дистрибьютор»)
 # is a claim and must be in the job's own text
-GENERIC = {"компан", "сеть", "сети", "групп", "холди", "предп", "орган", "фирма", "фирмы", "для", "под", "при", "без",
+GENERIC = {"компа", "сеть", "сети", "групп", "холди", "предп", "орган", "фирма", "фирмы", "для", "под", "при", "без",
            "или"}
 AGE = re.compile(r"(?i)(\d{2})\s*(год|года|лет)\b")
 
@@ -272,11 +275,29 @@ def parse(answer, task_id: str, source: CvSource, level: str) -> Draft:
 MONTH_STEMS = ("янв", "фев", "мар", "апр", "мая", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
 MONTH_OF = {"мая": 5, "май": 5, **{m: n for n, m in enumerate(("янв", "фев", "мар", "апр"), 1)},
             **{m: n for n, m in enumerate(("июн", "июл", "авг", "сен", "окт", "ноя", "дек"), 6)}}
-MONTH_YEAR = re.compile(r"(?i)(?:\b(янв|фев|мар|апр|мая|май|июн|июл|авг|сен|окт|ноя|дек)[а-яё]*\.?\s+|"
-                        r"\b(0?[1-9]|1[0-2])[./](?=(?:19|20)\d{2}))((?:19|20)\d{2})")
+MONTHS_EN = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+MONTH_OF |= {m: n for n, m in enumerate(MONTHS_EN, 1)}
+# «Март 2019», «Mar 2019», «03.2019», «3/2019», «2019-03»
+MONTH_YEAR = re.compile(r"(?i)(?:\b(" + "|".join((*MONTH_STEMS, *MONTHS_EN)) + r")[a-zа-яё]*\.?\s+|"
+                        r"\b(0?[1-9]|1[0-2])[./](?=(?:19|20)\d{2}))((?:19|20)\d{2})|"
+                        r"\b((?:19|20)\d{2})[.-](0[1-9]|1[0-2])(?!\d)")
 YEAR = re.compile(r"(?:19|20)\d{2}")
-# a line that opens another place of work: a period of years
-JOB_LINE = re.compile(r"(?i)(?:19|20)\d{2}\s*[-–—]\s*(?:(?:19|20)\d{2}|н\.?\s?в|наст|сейчас|по\s+наст|текущ)")
+# a line that opens another place of work: a period, in the ways people write one
+MONTH_WORD = r"(?:(?:" + "|".join((*MONTH_STEMS, *MONTHS_EN)) + r")[a-zа-яё]*\.?\s+)"
+NOW = r"(?<!\w)(?:н\.?\s?в|наст|сейчас|текущ|present|current|now)"        # not the «нв» of «январь»
+JOB_LINE = re.compile(r"(?i)(?<!\d)(?:19|20)\d{2}(?:[.-](?:0[1-9]|1[0-2])(?!\d))?(?:\s*г(?:ода|\.)?(?!\w))?"
+                      r"\s*(?:[-–—]|по(?=\s))\s*(?:[пд]о\s+)?(?:" + MONTH_WORD + r"|(?:\d{1,2}[./]){1,2})?"
+                      r"(?:(?:19|20)\d{2}(?!\d)|" + NOW + ")")
+IN_PROSE = re.compile(r"(?i)(?<!\w)(?:в|во|за|in|during)\s+(?:" + MONTH_WORD + r"|(?:\d{1,2}[./]){1,2})?$")         # «в 2019–2021 гг. внедрила» is no place of work
+SHORT_LINE = 60
+ABOVE_LINE, LINES_ABOVE = 100, 5     # a period, a post, a town: the lines a file puts between a period and a company
+WORK_HEAD = re.compile(r"(?i)^\W*(?:опыт|карьер|мест[ао] работ|трудов|experience|employment|work)")
+STUDY_HEAD = re.compile(r"(?i)^\W*(?:образован|обучение\W*$|курсы?(?!\w)|повышен|сертифик|education|courses)")
+CEFR = re.compile(r"(?<![0-9a-zа-я])([abcавс])([12])(?![0-9a-zа-я])")       # of a normalised text; Cyrillic letters too
+LEVEL_STEMS = {"родно", "свобо", "базов", "начал", "разго", "элеме", "средн", "продв", "nativ", "fluen", "basic",
+               "inter", "advan", "eleme"}
+# words that only name a line: a file may leave them out
+NEUTRAL = NO_SIGNAL | {"курс", "курсы", "язык", "языки", "образ", "город", "год", "года", "лет", "форма", "урове", "знани"}
 HEADER_AGE = re.compile(r"(?i)\b\d{2}[ \t]*(?:год|года|лет)\b")
 
 
@@ -303,11 +324,13 @@ def _spans(text: str, quote: str) -> list[tuple[int, int]]:
 
 def _months(text: str) -> set[tuple[int, int]]:
     """(year, month) of every «Март 2019», «03.2019», «3/2019» of a text."""
-    out = set()
-    for m in MONTH_YEAR.finditer(text):
-        month = MONTH_OF[m.group(1).lower()[:3]] if m.group(1) else int(m.group(2))
-        out.add((int(m.group(3)), month))
-    return out
+    return set(_dated(text))
+
+
+def _dated(text: str) -> list[tuple[int, int]]:
+    return [(int(m.group(4)), int(m.group(5))) if m.group(4) else
+            (int(m.group(3)), MONTH_OF[m.group(1).lower()[:3]] if m.group(1) else int(m.group(2)))
+            for m in MONTH_YEAR.finditer(text)]
 
 
 def _period_errors(period: str, window: str) -> str:
@@ -315,8 +338,7 @@ def _period_errors(period: str, window: str) -> str:
     years = [int(y) for y in YEAR.findall(period)]
     if not years:
         return "has no year: write the period as the file does"
-    dated = [(int(m.group(3)), MONTH_OF[m.group(1).lower()[:3]] if m.group(1) else int(m.group(2)))
-             for m in MONTH_YEAR.finditer(period)]
+    dated = _dated(period)
     if years != sorted(years) or dated != sorted(dated):
         return "goes backwards"
     if any(str(y) not in window for y in years):
@@ -327,34 +349,67 @@ def _period_errors(period: str, window: str) -> str:
     return ""
 
 
-def _windows(whole: str, company: str, points: list[int], own: list[str] = ()) -> list[str]:
-    """The part of the file about each mention of the company: from its line (and a short line above — a period,
+def _periods(text: str, start: int = 0, end: int | None = None):
+    """The periods of a text, without those a sentence speaks of."""
+    for m in JOB_LINE.finditer(text, start, len(text) if end is None else end):
+        if not IN_PROSE.search(text[text.rfind("\n", 0, m.start()) + 1:m.start()]):
+            yield m
+
+
+def _above(whole: str, start: int, floor: int) -> int | None:
+    """Where the period of a job begins when the file gives it above the company («01.2018 – 05.2024 / Руководитель /
+    ООО …»): the start of its line, up to LINES_ABOVE lines up and never past `floor`; None when it is not there."""
+    begin = company_line = whole.rfind("\n", 0, start) + 1
+    lines = 0
+    while begin > 0 and lines < LINES_ABOVE:
+        previous = whole.rfind("\n", 0, begin - 1) + 1
+        line = whole[previous:begin].strip()
+        if previous <= floor or len(line) > ABOVE_LINE:
+            return None
+        begin, lines = previous, lines + bool(line)
+        if any(_periods(whole, begin, company_line)):
+            return begin
+    return None
+
+
+def _windows(whole: str, company: str, points: list[int], own: list[str] = (), above_company: bool = False) \
+        -> list[tuple[str, str]]:
+    """(the short line above, the part) of the file: the part of the file about each mention of the company: from its line (and a short line above — a period,
     a title) to the line of the next company the draft names, or of the next period of years that is not this
-    job's own (`own`: its years — «Компания / Должность / 2019 — 2022» is one job)."""
+    job's own (`own`: its years — «Компания / Должность / 2019 — 2022» is one job). above_company: read the file as
+    one that gives the period above the company, so the next period always opens the next job."""
     out = []
     for start, stop in _spans(whole, company):
         prev = max((p for p in points if p < start), default=-1)
         begin = whole.rfind("\n", 0, start) + 1
         above = whole.rfind("\n", 0, max(begin - 1, 0)) + 1
-        if begin and above > prev and len(whole[above:begin].strip()) <= 60:
+        if above_company:
+            found = _above(whole, start, prev)
+            begin = begin if found is None else found
+        elif begin and above > prev and len(whole[above:begin].strip()) <= SHORT_LINE:
             begin = above
         line_end = whole.find("\n", stop)                  # the end of the line the name ends on
         line_end = len(whole) if line_end < 0 else line_end
         nxt = next((p for p in points if p > start), None)
         end = whole.rfind("\n", start, nxt) + 1 if nxt is not None else len(whole)
         end = end or len(whole)
-        for m in JOB_LINE.finditer(whole, line_end, end):           # another period opens another job
+        for m in _periods(whole, line_end, end):           # another period opens another job
             stop_line = whole.find("\n", m.start())
             line = whole[whole.rfind("\n", 0, m.start()) + 1:stop_line if stop_line >= 0 else len(whole)]
+            if above_company:                                   # it opens the next job, above its company
+                end = whole.rfind("\n", 0, m.start()) + 1
+                break
             if own and m.start() - line_end < 200 and all(y in line for y in own):
                 continue                                            # this job's own period, under its title
             if whole.rfind("\n", 0, m.start()) + 1 > line_end:
                 end = whole.rfind("\n", 0, m.start()) + 1
                 below_title = whole.rfind("\n", 0, max(end - 1, 0)) + 1
-                if below_title > line_end and len(whole[below_title:end].strip()) <= 60:
+                if below_title > line_end and len(whole[below_title:end].strip()) <= SHORT_LINE:
                     end = below_title                               # its title line above belongs to it
                 break
-        out.append(whole[begin:max(end, line_end)])
+        over = whole.rfind("\n", 0, max(begin - 1, 0)) + 1
+        over = whole[over:begin].strip() if begin and over > prev else ""      # «Должность / 01.2018 – 05.2024 / ООО …»
+        out.append((over if len(over) <= SHORT_LINE else "", whole[begin:max(end, line_end)]))
     return out
 
 
@@ -400,25 +455,146 @@ def ground(draft: Draft, source: CvSource, level: str) -> list[str]:
             if level == "L3":
                 errors += _generalized(dj.generalized, job.text + "\n" + job.industry, [job.company], dj.ref)
         return errors
+    errors += _from_file(draft, whole)
+    # A file gives the period below its company or above it; the jobs of the draft must fit one of the two readings.
+    errors += min((_job_errors(draft, whole, level, above) for above in (False, True)), key=len)
+    left = _left_out(draft, whole)
+    if left:
+        draft.warnings.append("the file has periods no job of this version has: " + "; ".join(left)
+                              + " — a place of work may be left out: ask the human")
+    return errors
+
+
+def _job_errors(draft: Draft, whole: str, level: str, above_company: bool) -> list[str]:
+    errors = []
     points = sorted({p for dj in draft.jobs for p, _ in _spans(whole, dj.company)})
     for n, dj in enumerate(draft.jobs, 1):
-        windows = _windows(whole, dj.company, points, YEAR.findall(dj.period))
+        windows = _windows(whole, dj.company, points, YEAR.findall(dj.period), above_company)
         if not windows:
             errors.append(f"jobs[{n}]: the company «{dj.company}» is not in the file")
             continue
-        why = [_period_errors(dj.period, w) for w in windows]
-        fits = [w for w, e in zip(windows, why) if not e]
+        why = [_period_errors(dj.period, w) for _, w in windows]
+        overs, fits = zip(*[w for w, e in zip(windows, why) if not e]) if not all(why) else ((), ())
         if not fits:
             errors.append(f"jobs[{n}]: the period «{dj.period}» {why[0]}")
             continue
         missing = [c for b in _bullets(dj) for c in claims(b) if not any(supported(c, w) for w in fits)]
         errors += [f"jobs[{n}]: «{c}» is not in the part of the file about «{dj.company}»" for c in missing]
-        if dj.title and not any(grounding.locate(w, dj.title) or _pattern(dj.title).search(w) for w in fits):
+        if dj.title and not any(grounding.locate(w, dj.title) or _pattern(dj.title).search(w) for w in overs + fits):
             errors.append(f"jobs[{n}]: the position «{dj.title}» is not in the part of the file about "
                           f"«{dj.company}»: write it as the file does")
         if level == "L3":
             errors += _generalized(dj.generalized, fits[0], [dj.company], f"jobs[{n}]")
     return errors
+
+
+def _span(period: str) -> tuple:
+    return (*YEAR.findall(period), bool(re.search("(?i)" + NOW, period)))
+
+
+def _left_out(draft: Draft, whole: str) -> list[str]:
+    """The periods of the file's work, not of its studies, that no job of the draft has."""
+    given, left = {_span(dj.period) for dj in draft.jobs}, []
+    headings, start = [], 0                                     # (where the heading ends, does a study follow it)
+    for line in whole.split("\n"):
+        if len(line) <= SHORT_LINE and (WORK_HEAD.search(line) or STUDY_HEAD.search(line)):
+            headings.append((start, start + len(line), not WORK_HEAD.search(line)))
+        start += len(line) + 1
+    study, stop = False, -1
+    for m in _periods(whole):
+        while headings and headings[0][0] <= m.start():
+            _, stop, study = headings.pop(0)
+        if not study and m.start() > stop and _span(m.group()) not in given:      # not in «Опыт работы (2014 — н.в.)»
+            left.append(" ".join(m.group().split()))
+    return list(dict.fromkeys(left))
+
+
+def _plain(text: str) -> str:
+    """Normalised, the levels of a language in Latin letters («В2» of a Russian keyboard is «b2»)."""
+    return CEFR.sub(lambda m: m.group(1).translate(str.maketrans("авс", "abc")) + m.group(2), _norm(text))
+
+
+def _starts(word: str, words) -> bool:
+    """Is the word in one of its forms among `words`? By the first five letters; a short one («Пермь» — «в Перми»)
+    by all but the last."""
+    if len(word) > 5:
+        return any(w.startswith(word[:5]) for w in words)
+    return any(w.startswith(word[:max(2, len(word) - 1)]) and abs(len(w) - len(word)) <= 2 for w in words)
+
+
+def _absent(line: str, words: set[str]) -> list[str]:
+    """The words of a line that a file's words do not have; a number, a level and an abbreviation («ПУ», «HR») are
+    there as they are."""
+    out = []
+    for raw in WORD.findall(line):
+        word = _plain(raw)
+        exact = any(ch.isdigit() for ch in word) or (raw.isupper() and len(raw) in (2, 3))
+        if word[:5] in NEUTRAL or (len(word) < 3 and not exact):
+            continue
+        if word not in words if exact else not _starts(word, words):
+            out.append(raw)
+    return out
+
+
+def _from_file(draft: Draft, whole: str) -> list[str]:
+    """The lines about the person that a file's draft takes from the model hold only what the file says: its words in
+    any form, its age, and a level of a language on the file's own line about that language."""
+    text = whole + "\n" + re.sub(r"(?<=\w)-[ \t]*\n\s*(?=\w)", "", whole)      # a PDF breaks «Екате-\nринбург»
+    words = set(WORD.findall(_plain(text)))
+    errors = []
+    absent = [w for w in re.findall(r"[^\W\d_]+", draft.name) if not (contains(text, w) or names_in(text, w))]
+    if absent:
+        errors.append(f"name: «{' '.join(absent)}» is not in the file: write the name as the file does")
+    ages = {m.group(1) for m in AGE.finditer(whole)}
+    if any(m.group(1) not in ages for m in AGE.finditer(draft.meta)):
+        errors.append("meta: the file does not give this age: leave it out")
+    lines = [("role", draft.role), ("meta", HEADER_AGE.sub("", draft.meta))]
+    lines += [(key, x) for key in ("education", "courses", "languages") for x in getattr(draft, key)]
+    for key, line in lines:
+        absent = _absent(line, words)
+        if absent:
+            errors.append(f"{key}: «{line}» says what the file does not ({', '.join(absent)}): write it as the file does, "
+                          "or leave it out")
+        elif key == "languages" and not _levels_fit(line, text):
+            errors.append(f"languages: «{line}»: the file's line about this language gives another level or none")
+    return errors
+
+
+def _levels(words: list[str]) -> list[str]:
+    return [w[:5] for w in words if w[:5] in LEVEL_STEMS or CEFR.fullmatch(w)]
+
+
+def _levels_fit(line: str, text: str) -> bool:
+    places = []                               # what the file says in one breath: a line up to a comma
+    lines = [x for x in text.split("\n") if x.strip()]
+    for this, following in zip(lines, [*lines[1:], ""]):
+        parts = _parts(this)
+        places += parts
+        if not _levels(parts[-1]):            # a table: the level is on the next line
+            places.append(parts[-1] + WORD.findall(_plain(re.split(r"[,;•|]", following)[0])))
+    for words in _parts(line):
+        if any(not any(level in _levels(place) and all(_starts(n, place) for n in _named(words)) for place in places)
+               for level in _levels(words)):
+            return False
+    return True
+
+
+def _named(words: list[str]) -> list[str]:
+    """The words of a line that name the language, not its level."""
+    return [w for w in words if len(w) >= 3 and w[:5] not in LEVEL_STEMS | NEUTRAL]
+
+
+def _parts(line: str) -> list[list[str]]:
+    """The words of a line, one list for each language: what follows a comma without naming another language («English
+    (fluent, C1)») belongs to the one before it."""
+    out: list[list[str]] = []
+    for part in re.split(r"[,;•|]", line):
+        words = WORD.findall(_plain(part))
+        if out and not _named(words):
+            out[-1] += words
+        else:
+            out.append(words)
+    return out
 
 
 def _generalized(phrase: str, base: str, companies: list[str], where: str) -> list[str]:

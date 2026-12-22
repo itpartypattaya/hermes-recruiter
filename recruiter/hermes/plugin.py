@@ -48,7 +48,7 @@ from recruiter.hermes.approvals import Approvals, Busy, hermes_tool_call_id
 from recruiter.hermes.auth import SIGN_IN, HermesAuth, NotRouted, Request, SignInUnavailable
 from recruiter.service import (BATCH, BATCH_CHECK, BATCHES, MESSAGE, STAGE, STAGE_BATCH, RecruiterService, Refused,
                                _candidates, _responses, batch_payload, batch_preview, batch_text, batch_view,
-                               check_payload, normalize_text, preview_text, stage_batch_payload)
+                               check_payload, normalize_text, preview_text, stage_batch_payload, told)
 from recruiter.vacancy.service import check_payload as publication_check_payload
 from recruiter.vacancy import publish as vacancy
 
@@ -168,7 +168,8 @@ def save_card(draft: Draft, code: str) -> str:
     """The approval card of a save: short, because the whole preview is the plugin's message just above it."""
     what = (f"изменить черновик hh {draft.payload['hh_draft_id']}" if draft.payload["hh_draft_id"]
             else "новый черновик")
-    return (f"Сохранить вакансию в кабинете hh ({what}; кандидаты его не видят): «{draft.payload['fields']['name']}».\n"
+    warning = f"{draft.preview['warning']}\n" if draft.preview.get("warning") else ""
+    return (f"{warning}Сохранить вакансию в кабинете hh ({what}; кандидаты его не видят): «{draft.payload['fields']['name']}».\n"
             + _ends(code, "Весь текст"))
 
 
@@ -300,9 +301,13 @@ class Shell:
                     return _error(refusal)
                 result = await self.run(name, args, str(kwargs.get("session_id") or ""), call)
             except EXPLAINED as exc:
-                return _error(str(exc))
+                return _error(told(exc) or str(exc))
             except OSError as exc:          # network failures (httpx errors arrive as ConnectionError) and files
-                return _error(f"Network or file error ({type(exc).__name__}); try again.")
+                return _error(told(exc) or f"Network or file error ({type(exc).__name__}); try again.")
+            except Exception as exc:
+                if told(exc):               # a dropped connection of another type: the message may still be there
+                    return _error(told(exc))
+                raise
             finally:
                 self.approvals.close(call)  # the call is over, however it ended: what it asked no longer holds the session
             return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
@@ -397,7 +402,12 @@ class Shell:
         kind, payload_of = DRAFTS[name]
         draft = Gate(state, session, clock=self.clock).check(out["draft_id"], kind, payload_of(out))
         why = display.unfit(preview_text(draft), self.platform())
-        if why:
+        if why and out.get("warning"):          # a repeat after a lost answer: other words would be a second message
+            out["next"] = ("Do not confirm this draft here: with the warning it does not fit where the person approves. "
+                           "Do not change the message either: only the same text keeps hh from taking it twice. Ask the "
+                           "person to look into the chat in hh and, if the message is not there, to send it from the "
+                           "hh account.")
+        elif why:
             out["warning"] = why
             out["next"] = "Do not confirm this draft here: " + why
         return out

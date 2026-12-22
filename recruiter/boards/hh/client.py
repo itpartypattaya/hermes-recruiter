@@ -414,10 +414,10 @@ class HHClient:
 
     # ── write: only through a confirmed draft (recruiter.core.confirm) ────────
 
-    async def send_chat_message(self, negotiation_id: str, text: str, idempotency_key: str) -> dict:
-        """A message to the candidate in the chat of their response. The old negotiation messages
-        (`/negotiations/{nid}/messages`) are deprecated by hh; chats are the supported way."""
-        chat_id = await self.chat_of(negotiation_id)
+    async def send_chat_message(self, negotiation_id: str, text: str, idempotency_key: str, chat_id=None) -> dict:
+        """A message to the candidate in the chat of their response (chat_id: when it is known already). The old
+        negotiation messages (`/negotiations/{nid}/messages`) are deprecated by hh; chats are the supported way."""
+        chat_id = chat_id or await self.chat_of(negotiation_id)
         try:
             return (await self.post_chat_message(chat_id, text, idempotency_key))[1]
         except HHError as exc:

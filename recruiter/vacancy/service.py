@@ -128,6 +128,16 @@ class VacancyService:
                 preview[key] = named[key][0]
             elif (current.get(key) or {}).get("name"):
                 preview[key] = f"{current[key]['name']} (как сейчас в черновике hh)"
+        if current and not f.get("salary"):            # …and so does the salary
+            now = P.salary_text(current.get("salary_range") or current.get("salary"))
+            preview["salary"] = f"{now} (как сейчас в черновике hh)" if now != P.salary_text(None) else now
+        lost = self.svc.lost_before(P.SAVE, account["employer"], lambda p: not p["hh_draft_id"]
+                                    and p["fields"].get("name") == f["name"])
+        if lost:
+            preview["unclear"] = [row["id"] for row, _ in lost]    # a change of the draft found in hh settles them too
+            if not hid:
+                shown = P.when(lost[0][0]["created_at"])
+                preview["warning"] = f"⚠ Черновик от {shown[:5]}{shown[10:]} мог сохраниться, см. hh"
         if package:
             found = P.find_package(await self.client.available_publications(f["area_id"], f["professional_role_id"]),
                                    package)
@@ -139,7 +149,8 @@ class VacancyService:
         payload = P.save_payload(f, hid, package)
         self._fits(Draft("", P.SAVE, "", payload, "", 0.0, preview), unfit)
         draft = self.svc.gate.draft(P.SAVE, payload, preview, account["employer"], account["manager"])
-        out = {"draft_id": draft.id, "hh_draft_id": hid or None, "fields": payload["fields"],
+        out = {**({"warning": preview["warning"]} if preview.get("warning") else {}),
+               "draft_id": draft.id, "hh_draft_id": hid or None, "fields": payload["fields"],
                "employer_service_id": package or None, "preview": preview_text(draft),
                "expires_in_seconds": TTL_SECONDS,
                "next": "Show the human the preview as it is. To save it in the hh account, call "

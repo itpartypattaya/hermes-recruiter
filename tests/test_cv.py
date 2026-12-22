@@ -446,12 +446,173 @@ class FromFile(Base):
                              education=[])
         self.assertTrue(Path(self.submit(task, answer)["file"]).is_file())
 
+    def test_the_header_the_education_and_the_languages_come_from_the_file(self):
+        """Audit of 23.12.2026: a version with another person's name, an invented post, university and languages went out."""
+        text = FILE_TEXT + "\nЯзыки\nАнглийский — B1, немецкий — A2\n\nКурсы\nУправление продажами, Пример-школа, 2019\n"
+        path = self.home / "full.txt"
+        path.write_text(text, encoding="utf-8")
+        task = self.prepare(path=str(path))
+        good = {"languages": ["Английский — B1", "Немецкий (A2)"], "courses": ["Управление продажами, 2019"],
+                "education": ["Пример-университет, экономика, 2013"], "name": "Образцова Ирина"}
+        self.assertTrue(Path(self.submit(task, file_answer(task["task_id"], **good))["file"]).is_file())
+        for key, value in (("name", "Пётр Другой"), ("role", "Финансовый директор"), ("meta", "Казань · полная занятость"),
+                           ("education", ["Московский институт примеров, красный диплом, 2013"]),
+                           ("education", ["Пример-университет, экономика, 2015"]), ("courses", ["MBA, 2019"]),
+                           ("languages", ["Английский — C2"]), ("languages", ["Китайский"])):
+            with self.subTest(key=key, value=value):
+                reasons = self.refused(task, file_answer(task["task_id"], **{**good, key: value}))
+                self.assertTrue(any(r.startswith(key) for r in reasons), reasons)
+
+    def check(self, text, **over):
+        """The reasons a version of this file is refused for ([]: accepted) and its warnings."""
+        from recruiter.cv.extract import FileText
+        from recruiter.cv.source import from_file
+        source = from_file(FileText("cv.txt", "txt", text, "d" * 64))
+        over = {"name": "Анна Пример", "role": "Менеджер", "meta": "", "education": [], "profile": "Менеджер.", **over}
+        draft = contract.parse(json.dumps({**json.loads(file_answer("t")), **over}, ensure_ascii=False), "t", source, "L1")
+        return contract.ground(draft, source, "L1"), draft.warnings
+
+    FACTS = ("Анна Пример\nМенеджер по продажам\nПроживает в Перми, готова к работе в офисе\n\nОпыт работы\n"
+             "ООО «Северный Пример», 2018 — 2024\nМенеджер по продажам. Продажи.\n\nОбразование\n"
+             "Пермский универ-\nситет примеров, эконо-\nмика, 2013\nПУ, магистр, 2015\n\nЯзыки\n"
+             "Русский — родной\nАнглийский (базовый), немецкий — C1\nB2 — испанский\nФранцузский\nА2\n"
+             "Свободное владение ПК\nИтальянский (Fluent, C1)\n")
+    ONE = [{"title": "Менеджер по продажам", "company": "ООО «Северный Пример»", "period": "2018 — 2024",
+            "duties": ["Продажи."], "results": []}]
+
+    def test_the_words_of_a_file_may_be_inflected_and_broken_at_a_line_end(self):
+        for over in ({"meta": "Пермь · офис"}, {"education": ["Пермский университет примеров, экономика, 2013"]},
+                     {"education": ["ПУ, магистр, 2015"]}, {"courses": ["Курс: продажи"]},
+                     {"languages": ["Английский язык — базовый", "Немецкий: C1", "Испанский — B2", "Французский — A2"]},
+                     {"languages": ["Русский — родной, английский — базовый"]}, {"name": "ПРИМЕР Анна"},
+                     {"languages": ["Итальянский (Fluent, C1)"]}):
+            with self.subTest(over=over):
+                self.assertEqual(self.check(self.FACTS, jobs=self.ONE, **over)[0], [])
+
+    def test_a_fact_of_another_line_or_none_is_refused(self):
+        for over in ({"meta": "Пермь · 25 лет"}, {"languages": ["Английский — C1"]}, {"languages": ["Немецкий — родной"]},
+                     {"languages": ["Немецкий — C1, испанский — C1"]}, {"languages": ["Немецкий — C1 / C2"]}, {"languages": ["Английский — свободное владение"]},
+                     {"languages": ["Английский и немецкий — C1"]}, {"languages": ["Итальянский (Fluent, C2)"]},
+                     {"courses": ["Английский C2"]}, {"education": ["МУ, магистр, 2015"]}, {"role": "HR"},
+                     {"meta": "Омск"}):
+            with self.subTest(over=over):
+                self.assertTrue(self.check(self.FACTS, jobs=self.ONE, **over)[0])
+
+    LAYOUT = ("Анна Пример\nМенеджер\n\nОпыт работы\n{p1}\nРуководитель отдела корпоративных продаж и развития ключевых "
+              "клиентов региона\nООО «Северный Пример»\nВ 2019–2021 гг. внедрила учёт.\nКоманда 15 человек.\n"
+              "{p2}\nМенеджер по продажам\nООО «Южный Пример»\nРост базы на 40%.\n\nОбразование\n2009 – 2013\n"
+              "Пример-университет\n")
+
+    def layout(self, p1, p2, first=True, second=True):
+        jobs = [{"title": "Руководитель отдела корпоративных продаж и развития ключевых клиентов региона",
+                 "company": "ООО «Северный Пример»", "period": p1, "duties": ["Команда 15 человек."], "results": []},
+                {"title": "Менеджер по продажам", "company": "ООО «Южный Пример»", "period": p2, "duties": [],
+                 "results": ["Рост базы на 40%."]}]
+        return self.check(self.LAYOUT.format(p1=p1, p2=p2), jobs=[j for j, on in zip(jobs, (first, second), strict=True) if on])
+
+    def test_periods_above_the_company_as_people_write_them(self):
+        """With an education after the last job, a long post, years inside a description."""
+        for p1, p2 in (("01.2018 – 05.2024", "03.2014 – 12.2017"), ("2018-01 — 2024-05", "2014-03 — 2017-12"),
+                       ("15.01.2018 – 31.05.2024", "01.03.2014 – 31.12.2017"), ("Jan 2018 – Present", "Mar 2014 – Dec 2017"),
+                       ("с 01.2018 по 05.2024", "с 03.2014 по 12.2017"), ("2018 г. — по н.в.", "2014 г. — 2017 г.")):
+            with self.subTest(period=p1):
+                self.assertEqual(self.layout(p1, p2), ([], []))
+                self.assertTrue(self.layout(p1, p2, second=False)[1])      # the job left out is told to the human
+
+    def test_an_empty_file_is_refused_not_a_crash(self):
+        self.assertTrue(self.check("", jobs=[], languages=["Язык"], role="")[0])
+
+    def test_the_post_above_the_period_above_the_company(self):
+        text = ("Анна Пример\nМенеджер\n\nОпыт работы\nРуководитель отдела продаж\n01.2018 – 05.2024\nООО «Северный Пример»\n"
+                "Команда 15 человек.\nРост на 12%.\nМенеджер по продажам\n03.2014 – 12.2017\nООО «Южный Пример»\nПродажи.\n")
+        jobs = [{"title": "Руководитель отдела продаж", "company": "ООО «Северный Пример»", "period": "01.2018 – 05.2024",
+                 "duties": ["Рост на 12%."], "results": []},
+                {"title": "Менеджер по продажам", "company": "ООО «Южный Пример»", "period": "03.2014 – 12.2017",
+                 "duties": ["Продажи."], "results": []}]
+        self.assertEqual(self.check(text, jobs=jobs), ([], []))
+        jobs[1]["title"] = "Руководитель отдела продаж"
+        self.assertTrue(self.check(text, jobs=jobs)[0])
+
+    def test_a_period_may_be_written_another_way_but_not_with_other_months(self):
+        for given, said, wrong in (("2018-01 — 2024-05", "Январь 2018 — Май 2024", "Март 2018 — Май 2024"),
+                                   ("Jan 2018 – May 2024", "01.2018 — 05.2024", "Jun 2018 – May 2024")):
+            text = self.FACTS.replace("2018 — 2024", given)
+            for period, ok in ((given, True), (said, True), (wrong, False)):
+                with self.subTest(period=period):
+                    self.assertEqual(not self.check(text, jobs=[{**self.ONE[0], "period": period}])[0], ok)
+
+    def test_years_in_a_sentence_do_not_end_a_job(self):
+        for said in ("In 2019–2021 led a team.", "В 01.2019–05.2021 вела проект.", "Обучение новых сотрудников"):
+            text = self.FACTS.replace("Менеджер по продажам. Продажи.", f"Менеджер по продажам\n{said}\nПродажи 15 касс.")
+            jobs = [{**self.ONE[0], "duties": ["Продажи 15 касс."]}]
+            with self.subTest(said=said):
+                self.assertEqual(self.check(text, jobs=jobs), ([], []))
+                text = text.replace("\n\nОбразование", "\n\nИП Тестов, 2011 — 2013\n\nОбразование")
+                self.assertTrue(self.check(text, jobs=jobs)[1])
+
+    def test_a_company_above_its_period_with_a_study_before_the_work(self):
+        text = ("Анна Пример\nМенеджер\n\nОбразование\n2009 — 2013\nПример-университет\n\nОпыт работы (2014 — н.в.)\n"
+                "ООО «Северный Пример»\nПермь\nexample.com\nТорговля\nМенеджер по продажам\n2018 — 2024\nПродажи.\n"
+                "ООО «Южный Пример»\nПермь\nexample.org\nТорговля\nМенеджер по продажам\n2014 — 2017\nПродажи.\n"
+                "Рекомендации: директор ООО «Южный Пример»\n")
+        jobs = [{**self.ONE[0]}, {**self.ONE[0], "company": "ООО «Южный Пример»", "period": "2014 — 2017"}]
+        self.assertEqual(self.check(text, jobs=jobs), ([], []))
+        jobs[0]["period"], jobs[1]["period"] = jobs[1]["period"], jobs[0]["period"]
+        self.assertTrue(self.check(text, jobs=jobs)[0])
+
+    def test_a_short_job_left_out_beside_a_long_one_is_told(self):
+        text = self.FACTS.replace("\n\nОбразование", "\n\nИП Тестов, 2024 — н.в.\nМенеджер.\n\nОбразование")
+        self.assertIn("2024 — н.в", " ".join(self.check(text, jobs=self.ONE)[1]))
+
+    def test_a_place_of_work_left_out_is_told_to_the_human(self):
+        task = self.prepare(path=str(self.file))
+        whole = self.submit(task, file_answer(task["task_id"]))
+        self.assertEqual(whole["warnings"], [])
+        first = json.loads(file_answer(task["task_id"]))["jobs"][:1]
+        out = self.submit(task, file_answer(task["task_id"], jobs=first))
+        self.assertTrue(any("2014" in w and "2018" in w for w in out["warnings"]), out["warnings"])
+
+    def test_a_file_that_gives_the_period_and_the_post_above_the_company(self):
+        """The usual layout «period / post / company», and a PDF of hh.ru, where the length of the job stands between."""
+        layouts = {
+            "period first": ("Анна Пример\nМенеджер\n\nОпыт работы\n"
+                             "01.2018 – 05.2024\nРуководитель отдела продаж\nООО «Северный Пример»\n"
+                             "Команда 15 человек, выручка 80 млн ₽ в год.\nРост на 12%.\n"
+                             "03.2014 – 12.2017\nМенеджер по продажам\nООО «Южный Пример»\n"
+                             "Рост клиентской базы на 40%.\n", "01.2018 – 05.2024", "03.2014 – 12.2017"),
+            "hh pdf": ("Анна Пример\nМенеджер\n\nОпыт работы — 10 лет\n"
+                       "Январь 2018 —\nМай 2024\n6 лет 5 месяцев\nООО «Северный Пример»\nНовосибирск\n"
+                       "Руководитель отдела продаж\nКоманда 15 человек, выручка 80 млн ₽ в год.\nРост на 12%.\n"
+                       "Март 2014 —\nДекабрь 2017\n3 года 10 месяцев\nООО «Южный Пример»\nНовосибирск\n"
+                       "Менеджер по продажам\nРост клиентской базы на 40%.\n",
+                       "Январь 2018 — Май 2024", "Март 2014 — Декабрь 2017")}
+        for name, (body, one, two) in layouts.items():
+            with self.subTest(layout=name):
+                path = self.home / f"{name}.txt"
+                path.write_text(body, encoding="utf-8")
+                task = self.prepare(path=str(path))
+                jobs = json.loads(file_answer("x"))["jobs"]
+                jobs[0].update(period=one, results=["Выручка 80 млн ₽ в год.", "Рост на 12%."])
+                jobs[1].update(period=two)
+                over = {"name": "Анна Пример", "role": "Менеджер", "meta": "", "education": []}
+                out = self.submit(task, file_answer(task["task_id"], jobs=jobs, **over))
+                self.assertEqual(out["warnings"], [])
+                jobs[0]["period"], jobs[1]["period"] = two, one              # each other's period
+                self.assertTrue(any("period" in r for r in self.refused(task, file_answer(task["task_id"], jobs=jobs, **over))))
+                jobs[0]["period"], jobs[1]["period"] = one, two
+                jobs[1]["results"] = ["Рост на 12%."]                        # a number of the other company
+                self.assertTrue(any("12" in r for r in self.refused(task, file_answer(task["task_id"], jobs=jobs, **over))))
+
     def test_the_header_holds_no_pay_and_no_number_but_an_age_at_l1(self):
         task = self.prepare(path=str(self.file))
         reasons = self.refused(task, file_answer(task["task_id"], meta="Москва · ожидания по доходу 120 000"))
         self.assertTrue(any("salary" in r for r in reasons), reasons)
         self.assertTrue(any("numbers" in r for r in self.refused(task, file_answer(task["task_id"],
                                                                                    meta="Москва · 5 проектов"))))
+        # an age of the file itself; one the file does not give is refused (test_a_fact_of_another_line_or_none_is_refused)
+        aged = self.home / "aged.txt"
+        aged.write_text(FILE_TEXT.replace("Москва · полная", "34 года · Москва · полная"), encoding="utf-8")
+        task = self.prepare(path=str(aged))
         out = self.submit(task, file_answer(task["task_id"], meta="Москва · 34 года"))
         self.assertIn("34 года", self.seen(out))
 
@@ -609,6 +770,13 @@ class Recheck(Base):
         self.assertNotIn("the age", contract.level_problems("10-летний опыт продаж", source, "L2", []))
         self.assertNotIn("the age", contract.level_problems("20-летний опыт продаж", source, "L2", []))
         self.assertIn("the age", contract.level_problems("34-летняя кандидатка", source, "L2", []))
+        for line in ("1985 г.р.", "1985 г. р.", "1992 г. р", "Москва, 1978г.р.", "г.р. 1985", "1985 года рождения"):
+            self.assertIn("the age", contract.level_problems(line, source, "L2", []), line)
+        # a year, «г.» and a word on «р», or a number and a word on «гр», is work, not a birth
+        for line in ("В 2019 г. реализовал проект", "Запуск в 2021 г. розничной сети", "Перевёз 1500 грузов",
+                     "Обучил 1200 граждан", "2018 группа компаний",
+                     "Фасовка 2000 гр."):
+            self.assertNotIn("the age", contract.level_problems(line, source, "L2", []), line)
 
     def test_an_employer_in_a_case_form_but_not_another_word(self):
         self.assertTrue(contract.employer_in("Курсы Нового Вектора", "ООО «Новый Вектор»"))

@@ -287,6 +287,19 @@ class SaveDraft(Base):
         self.assertEqual(self.hh.vacancy_drafts[DRAFT]["key_skills"], [])
         self.assertEqual(self.hh.vacancy_drafts[DRAFT]["experience"]["id"], "between1And3")
 
+    def test_a_change_without_a_salary_shows_the_one_that_stays_in_hh(self):
+        """Audit of 23.12.2026: the person approved «Зарплата: не указана», and hh kept 90 000–140 000."""
+        fields = {k: v for k, v in FIELDS.items() if k != "salary"}
+        d = self.save(fields, hh_draft_id=DRAFT)
+        self.assertIn("Зарплата: 90 000–140 000 RUR за месяц, до вычета (как сейчас в черновике hh)", d["preview"])
+        self.confirm(d)
+        self.assertNotIn("salary_range", self.draft_writes()[-1][2])
+        self.assertEqual(self.hh.vacancy_drafts[DRAFT]["salary_range"]["from"], 90000)
+        self.assertIn("Зарплата: 90 000–140 000 RUR за месяц, до вычета\n", self.save(hh_draft_id=DRAFT)["preview"])
+        self.hh.vacancy_drafts[DRAFT]["salary_range"] = None
+        self.assertIn("Зарплата: не указана\n", self.save(fields, hh_draft_id=DRAFT)["preview"])
+        self.assertIn("Зарплата: не указана\n", self.save(fields)["preview"])
+
     def test_hhs_free_text_reaches_the_model_only_as_codes(self):
         dirty = "Поле заполнено неверно, см. <a href='x'>справку</a>"
         save = FakeHH.save_draft
