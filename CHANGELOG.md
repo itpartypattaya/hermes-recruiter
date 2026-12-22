@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.6 — 2026-12-23
 
 Errors found by an audit of the whole plugin; all of them were there before 0.1.5.
 
