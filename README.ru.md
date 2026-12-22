@@ -11,7 +11,7 @@
 Для рекрутеров агентств, фрилансеров и штатных HR, которые и так живут в кабинете работодателя на hh.ru и хотят,
 чтобы агент взял на себя чтение и рутину, а решения остались за ними.
 
-> **Релиз · [v0.1.5](https://github.com/itpartypattaya/hermes-recruiter/releases/tag/v0.1.5).**
+> **Релиз · [v0.1.6](https://github.com/itpartypattaya/hermes-recruiter/releases/tag/v0.1.6).**
 > Чтение hh.ru и сохранение черновиков вакансий проверили через MCP на живом кабинете работодателя. В Hermes вход
 > и чтение вакансий и откликов проверены на живом кабинете. Сообщения кандидатам, смена стадий и платная публикация
 > проверены на имитации сервисов. SuperJob
@@ -32,7 +32,7 @@
 
 Нужны [uv](https://docs.astral.sh/uv/) и Python 3.11 или новее. `uvx` берёт пакет с
 [PyPI](https://pypi.org/project/hermes-recruiter/); чтобы закрепить версию, запускайте
-`uvx --from hermes-recruiter==0.1.5 hermes-recruiter …`. На [странице релиза GitHub](https://github.com/itpartypattaya/hermes-recruiter/releases/tag/v0.1.5) есть wheel и архив исходников.
+`uvx --from hermes-recruiter==0.1.6 hermes-recruiter …`. На [странице релиза GitHub](https://github.com/itpartypattaya/hermes-recruiter/releases/tag/v0.1.6) есть wheel и архив исходников.
 
 Проверьте, что команда запускается, и откройте встроенную инструкцию:
 
