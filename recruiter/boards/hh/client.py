@@ -249,7 +249,6 @@ class HHClient:
     def __init__(self, cfg: oauth.HHConfig, auth: Auth | None = None):
         self.cfg = cfg
         self.auth = auth or TokenFile(cfg)
-        self._employer_id = cfg.employer_id
 
     @property
     def _headers(self) -> dict:
@@ -284,8 +283,8 @@ class HHClient:
         return await self._request_json("GET", "/me")
 
     async def employer_id(self) -> str:
-        """The employer to read vacancies of: HH_EMPLOYER_ID, or the one of the signed-in account."""
-        return self._employer_id or await self.current_employer()
+        """The employer to read vacancies of: HH_EMPLOYER_ID, or the one of the account signed in right now."""
+        return self.cfg.employer_id or await self.current_employer()
 
     async def current_employer(self) -> str:
         """The employer of the account signed in right now. Asks /me every time: the account may have been
@@ -316,7 +315,6 @@ class HHClient:
         if self.cfg.employer_id and emp != self.cfg.employer_id:
             raise HHAuthError(f"The signed-in hh account belongs to employer {emp}, not to HH_EMPLOYER_ID="
                               f"{self.cfg.employer_id}: sign in again with the right account.")
-        self._employer_id = emp
         return emp
 
     async def active_vacancies(self, page: int = 0, per_page: int = 50) -> dict:

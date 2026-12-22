@@ -299,6 +299,81 @@ class Recheck(unittest.TestCase):
         self.assertEqual(d.asked, [])
 
 
+class NoShadowOnTheCandidate(unittest.TestCase):
+    """A register check must not cast doubt where only the way a name or a date is written differs."""
+
+    def check(self, jobs, dadata):
+        return run(V.check(jobs, dadata))
+
+    def test_a_name_with_brackets_or_the_legal_form_at_the_end_is_found(self):
+        card = [party("ООО «РОМАШКА»", inn(41), "1027700000041")]
+        written = {"Ромашка (Москва)": "Ромашка", "ООО «Ромашка» (производство)": "ООО «Ромашка»",
+                   "Ромашка, ООО": "Ромашка, ООО", "«Ромашка» ООО": "«Ромашка» ООО"}
+        d = FakeDadata(by_name={asked: card for asked in written.values()})
+        rows = self.check([job(name) for name in written], d)
+        self.assertEqual([r["status"] for r in rows], ["compatible"] * 4)
+
+    def test_brackets_in_the_registers_name_still_tell_companies_apart(self):
+        d = FakeDadata(by_name={"ООО «Ромашка»": [party("ООО «Ромашка (Центр)»", inn(42), "1027700000042")]})
+        self.assertEqual(self.check([job("ООО «Ромашка»")], d)[0]["status"], "not_found")
+
+    def dated(self, start, end=None):
+        """An entity registered on the 10th of a month and, maybe, liquidated on the 10th of another."""
+        card = party("ООО «Ромашка»", inn(43), "1027700000043", reg=start, liq=end)
+        for key in ("registration_date", "liquidation_date"):
+            if card["data"]["state"][key]:
+                card["data"]["state"][key] += 9 * 86_400_000
+        return FakeDadata(by_name={"ООО «Ромашка»": [card]})
+
+    def test_dates_are_compared_as_exactly_as_the_period_is_written(self):
+        cases = [("05.2018 — 12.2020", (2018, 5), None, "compatible"),        # registered on 10.05.2018
+                 ("2018 — 2020", (2018, 5), None, "compatible"),
+                 ("2018", (2018, 5), None, "compatible"),
+                 ("04.2018 — 12.2020", (2018, 5), None, "partial"),           # a month earlier is a real gap
+                 ("2017 — 2020", (2018, 5), None, "partial"),
+                 ("01.2015 — 05.2018", (2010, 1), (2018, 5), "compatible"),   # liquidated on 10.05.2018
+                 ("2015 — 2018", (2010, 1), (2018, 5), "compatible"),
+                 ("01.2015 — 06.2018", (2010, 1), (2018, 5), "partial"),
+                 ("2015 — по н.в.", (2010, 1), (2018, 5), "partial"),
+                 ("06.2018 — 12.2020", (2010, 1), (2018, 5), "outside")]
+        for period, born, died, status in cases:
+            with self.subTest(period, died=died):
+                jobs = V.jobs_from_list([{"company": "ООО «Ромашка»", "period": period}])
+                self.assertEqual(self.check(jobs, self.dated(born, died))[0]["status"], status)
+        hh_jobs = V.jobs_from_hh({"experience": [{"company": "ООО «Ромашка»", "start": "2018-05-01", "end": None}]})
+        self.assertEqual(self.check(hh_jobs, self.dated((2018, 5)))[0]["status"], "compatible")
+
+    def test_a_city_is_matched_with_the_region_named_after_it_only(self):
+        for area, region, city, same in (
+                ("Кировск", "Кировская обл", "Киров", False), ("Орлов", "Орловская обл", "Орёл", False),
+                ("Калининск", "Калининградская обл", "Калининград", False),
+                ("Тула", "Тульская обл", "Новомосковск", True), ("Орёл", "Орловская обл", "Мценск", True),
+                ("Нижний Новгород", "Нижегородская обл", "Бор", True), ("Пермь", "Пермский край", "Кунгур", True),
+                ("Москва", "Московская обл", "Химки", True), ("Кировская область", "Кировская обл", "Слободской", True),
+                ("Республика Татарстан", "Респ Татарстан", "Казань", True)):
+            with self.subTest(area, region=region):
+                d = FakeDadata(by_name={"ООО «Ромашка»": [party("ООО «Ромашка»", inn(44), "1027700000044",
+                                                                region=region, city=city)]})
+                self.assertEqual(self.check([job("ООО «Ромашка»", area=area)], d)[0]["status"],
+                                 "compatible" if same else "elsewhere")
+
+    def test_a_long_resume_is_checked_from_its_latest_jobs_and_the_rest_is_named(self):
+        """The resume may have cost a view: 14 places of work must not end in a refusal."""
+        years = list(range(2010, 2024))
+        resume = {"experience": [{"company": f"ООО «Цех {y}»", "start": f"{y}-01-01", "end": f"{y}-12-01"} for y in years]}
+
+        class Client:
+            async def resume(self, _):
+                return resume
+        d = FakeDadata()
+        out = run(V.verify(Client(), "key", resume_id="r1", ask=d))
+        self.assertEqual([r["company"] for r in out["jobs"]], [f"ООО «Цех {y}»" for y in years])
+        self.assertEqual([r["status"] for r in out["jobs"]], ["over_limit"] * 2 + ["not_found"] * 12)
+        self.assertEqual(len(d.asked), 12)
+        self.assertIn("| ООО «Цех 2010» |", out["report"])
+        self.assertIn(V.STATUSES["over_limit"], out["report"])
+
+
 class ReferencesReview(RefBase):
     def files_hold(self, marker: bytes) -> list[str]:
         db = self.state.path

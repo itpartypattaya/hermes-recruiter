@@ -206,6 +206,33 @@ class ReviewThreeTest(unittest.TestCase):
         self.assertEqual([f.text for f in result.to_check], [glued["text"], figure_glued["text"]])
         self.assertIn("ТРЕБУЕТ ПРОВЕРКИ", result.report())
 
+    def test_a_number_is_checked_with_what_it_counts(self):
+        text = "ООО «Альфа-Плюс», руководитель группы. Рост продаж на 30%, команда 5 человек. Штат: 12. За 2022 150 сделок."
+        source = from_text("resume", "file:resume-2", text)
+        prepared = prepare_summary(source)
+
+        def told(line):
+            item = fact(line, "e1", organization="ООО «Альфа-Плюс»", quotes=[text])
+            result = submit_summary(prepared.task, [source], self.answer(prepared, profile=[item]))
+            return len(result.profile), [r for d in result.dropped for r in d["reasons"]]
+        kept, reasons = told("Руководил командой из 30 человек")
+        self.assertEqual(kept, 0)
+        self.assertIn("30", reasons[0])
+        self.assertEqual(told("Падение продаж на 30%")[0], 0)
+        for honest in ("Руководил командой из 5 человек", "Рост продаж на 30%", "В штате 12 сотрудников",
+                       "150 сделок за 2022 год"):
+            self.assertEqual(told(honest), (1, []), honest)
+
+    def test_a_strength_needs_a_quote_as_a_risk_does(self):
+        prepared = prepare_summary(self.resume)
+        claimed = fact("Свободно владеет английским и немецким", "e3", organization="ООО «Альфа-Рестотех»")
+        shown = fact("Перевыполняет план", "e3", organization="ООО «Альфа-Рестотех»", quotes=["Выполнение плана 112 %"])
+        answer = {**self.answer(prepared), "strengths": [claimed, shown]}
+        result = submit_summary(prepared.task, [self.resume], answer)
+        self.assertEqual([f.text for f in result.strengths], [shown["text"]])
+        self.assertIn("a strength needs a quote", result.dropped[0]["reasons"][0])
+        self.assertIn("Сильная сторона или риск без цитаты", prepared.prompt)
+
     def test_numbers_keep_decimals_and_groups(self):
         """Codex review 3, finding 4: "30" must not match inside "0,30"."""
         self.assertEqual(numbers("Рост 0,30 % и 1.5 млн, оклад 120 000 руб., 2019-02"),

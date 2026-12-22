@@ -116,6 +116,24 @@ class Rotation(Base):
         self.assertNotIn("A2", str(cm.exception))
 
 
+class SwitchedAccount(Base):
+    def test_vacancies_are_read_of_the_account_signed_in_now(self):
+        """`auth exchange` with another account while the MCP server runs."""
+        asked, send = [], self.client.auth.send
+
+        async def recording(method, url, headers, **kwargs):
+            asked.append(url)
+            return await send(method, url, headers, **kwargs)
+        self.client.auth.send = recording
+        asyncio.run(self.client.active_vacancies())
+        self.hh.me = json.loads(json.dumps(self.hh.me))
+        self.hh.me["employer"]["id"] = "900009"
+        with self.assertRaises(C.HHError):                 # the fake knows the vacancies of the first employer only
+            asyncio.run(self.client.active_vacancies())
+        self.assertEqual([u.split("/employers/")[1].split("/")[0] for u in asked if "/employers/" in u],
+                         ["900001", "900009"])
+
+
 class Transport(Base):
     def test_ids_from_the_model_cannot_reach_another_endpoint(self):
         for call in (lambda: self.client.resume("../me"), lambda: self.client.negotiation("1/../../me"),

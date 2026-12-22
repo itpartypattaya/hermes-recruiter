@@ -553,6 +553,21 @@ class GoingOn(Base):
         other = self.draft(NIDS[:2], text="Другое сообщение: приглашаем на встречу.")
         self.assertEqual(other["negotiation_ids"], NIDS[:2])     # another text is another message
 
+    def test_a_text_sent_as_a_single_message_does_not_go_again_in_a_batch_and_back(self):
+        one = run(self.svc.message_draft(NIDS[0], TEXT))
+        self.assertNotIn("warning", one)
+        run(self.svc.message_confirm(one["draft_id"], NIDS[0], TEXT, self.human))
+        d = self.draft(NIDS[:2])
+        self.assertEqual((d["negotiation_ids"], [x["negotiation_id"] for x in d["left_out"]]), (NIDS[1:2], NIDS[:1]))
+        self.assertIn("got this text already", d["left_out"][0]["why"])
+        self.confirm(d)
+        self.assert_each_got_one(NIDS[:2])
+        again = run(self.svc.message_draft(NIDS[1], TEXT))             # the person may still want it: told, not refused
+        self.assertIn("уже отправлен", again["warning"])
+        run(self.svc.message_confirm(again["draft_id"], NIDS[1], TEXT, self.human))
+        self.assertIn(again["warning"], self.human.previews[-1])
+        self.assertNotIn("warning", run(self.svc.message_draft(NIDS[1], "Другое сообщение.")))
+
     def test_a_batch_drafted_before_another_sent_the_text_leaves_that_response_out_and_ends(self):
         a = self.draft(NIDS[:1])
         b = self.draft(NIDS[:2])                         # both hold the first: nothing was sent yet

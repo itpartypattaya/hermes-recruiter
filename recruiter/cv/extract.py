@@ -17,6 +17,7 @@ MAX_BYTES = 10 * 1024 * 1024
 MAX_PAGES = 40
 KINDS = {".pdf": "pdf", ".docx": "docx", ".txt": "txt", ".md": "txt"}
 W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
 DOCX_TEXT = re.compile(r"word/(document|header\d*|footer\d*|footnotes|endnotes)\.xml")
 DOCX_PROPS = ("docProps/core.xml", "docProps/app.xml", "docProps/custom.xml")
 DOCX_RELS = re.compile(r"word/_rels/[^/]+\.rels")
@@ -80,12 +81,24 @@ def _pdf(data: bytes) -> str:
         raise ExtractError(f"the PDF is damaged: {exc}") from None
 
 
+def _own(node):
+    """The nodes of a paragraph in order, without the paragraphs inside it (a text box): they are read on their own."""
+    for child in node:
+        if child.tag != W + "p":
+            yield child
+            yield from _own(child)
+
+
 def _paragraphs(xml: bytes) -> list[str]:
     root = ElementTree.fromstring(xml)
+    for both in root.iter(MC + "AlternateContent"):         # a text box is written twice: for a new Word and an old one
+        if both.find(MC + "Choice") is not None:
+            for old in both.findall(MC + "Fallback"):
+                both.remove(old)
     out = []
     for p in root.iter(W + "p"):
         parts = []
-        for node in p.iter():
+        for node in _own(p):
             if node.tag == W + "t" and node.text:
                 parts.append(node.text)
             elif node.tag == W + "tab":

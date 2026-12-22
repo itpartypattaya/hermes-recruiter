@@ -489,6 +489,19 @@ class Reading(Base):
         self.sj.answers[f"resumes/received/{VAC}/"] = (200, {"objects": [], "total": 0, "more": False})
         self.assertEqual(self.run_client("responses", VAC)["items"], [])
 
+    def test_the_link_to_the_resume_on_superjob_stays_and_no_other(self):
+        link = f"https://www.superjob.ru/resume/menedzher-po-prodazham-{RES}.html"
+        self.sj.answers[f"resumes/{RES}/"] = (200, {**RESUME, "link": link, "additional_info": f"Моё резюме: {link}"})
+        out = self.run_client("resume", RES)
+        self.assertEqual(out["link"], link)
+        self.assertNotIn("superjob.ru", out["additional_info"])            # typed by the candidate: cut as before
+        for other in ("https://superjob.ru.example.com/resume/1.html", "https://example.com/me",
+                      "https://www.superjob.ru/resume/1.html?phone=70000000041", "@candidate", None, {"a": "@candidate"}):
+            self.sj.answers[f"resumes/{RES}/"] = (200, {**RESUME, "link": other})
+            shown = json.dumps(self.run_client("resume", RES).get("link"), ensure_ascii=False)
+            for secret in ("example.com", "70000000041", "@candidate"):
+                self.assertNotIn(secret, shown)
+
     def test_no_contact_under_an_unknown_field_or_inside_a_text(self):
         card = dict(RESUME, other_contacts="WhatsApp +7 (000) 000-00-43",
                     socialProfiles=[{"type": "vk", "url": "https://vk.com/candidate"}],

@@ -105,6 +105,42 @@ class PostedPreview(HBase):
         self.assertEqual(self.confirm(again).get("sent"), NIDS[:2])
         self.assertEqual(self.hh.delivered(), 2)
 
+    def test_a_code_no_card_was_shown_with_is_not_spent(self):
+        """A confirmation blocked by another open question showed the person nothing: the code still serves."""
+        first, second = self.draft(NIDS[:1]), self.draft(NIDS[1:2])
+        during = []
+
+        def person(message):
+            if not during:
+                during.append(self.confirm(second))
+            return "once"
+        self.hermes.human = person
+        self.assertEqual(self.confirm(first).get("sent"), NIDS[:1])
+        self.assertIn("waiting for the person's answer", during[0].get("blocked", ""))
+        posted = len(self.hermes.posted)
+        self.assertEqual(self.confirm(second).get("sent"), NIDS[1:2])
+        self.assertEqual(len(self.hermes.posted), posted)
+
+    def test_after_a_stop_the_model_is_told_to_draft_the_rest_anew(self):
+        d = self.draft(NIDS[:3])
+        self.hh.fail_next[("POST", f"/common/chats/{CHAT[NIDS[1]]}/messages")] = (429, {"errors": [{"type": "limit"}]})
+        out = self.confirm(d)
+        self.assertEqual((out["sent"], out["remaining"]), (NIDS[:1], NIDS[1:3]), out)
+        self.assertNotIn("confirm this draft again", out["next"])
+        self.assertIn(f"operation={d['operation']}", out["next"])
+        rest = self.draft(NIDS[:3], operation=d["operation"])           # what it was told to do works
+        self.assertEqual(self.confirm(rest).get("sent"), NIDS[1:3])
+
+    def test_a_message_too_long_for_the_card_is_pointed_to_a_batch_of_one(self):
+        text = "Добрый день! " + "Расскажу подробнее о вакансии и команде. " * 14
+        d = self.hermes.call("hh_message_draft", {"negotiation_id": NIDS[0], "text": text})
+        self.assertIn("hh_message_batch_draft", d["next"])
+        blocked = self.hermes.call("hh_message_confirm", {"draft_id": d["draft_id"], "negotiation_id": NIDS[0], "text": d["text"]})
+        self.assertIn("hh_message_batch_draft", blocked["blocked"])
+        batch = self.hermes.call("hh_message_batch_draft", {"negotiation_ids": NIDS[:1], "text": text})
+        self.assertEqual(self.confirm(batch).get("sent"), NIDS[:1])
+        self.assertEqual(self.hh.delivered(), 1)
+
     def test_a_save_of_a_vacancy_follows_the_same_rule(self):
         self.hermes.secrets["RECRUITER_HH_VACANCY_WRITES"] = "1"
         fields = {"name": "Кладовщик на склад", "area_id": "4", "professional_role_id": "70",

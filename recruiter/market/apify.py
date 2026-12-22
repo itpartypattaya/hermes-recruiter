@@ -18,6 +18,7 @@ this module. The token goes only into the Authorization header: never into a URL
 """
 from __future__ import annotations
 
+import asyncio
 import math
 import re
 import time
@@ -33,6 +34,7 @@ RUN_TIMEOUT_S = 300             # Apify ends the run itself after this
 DEADLINE_S = 420                # this side stops waiting, aborts the run and keeps what it has
 WAIT_S = 60                     # Apify's longest wait per poll
 HTTP_TIMEOUT_S = WAIT_S + 30
+RETRY_PAUSE_S, READ_TRIES = 3, 3        # of a request about a run already paid for, when Apify itself fails
 UNREADABLE_SHARE = 0.5
 TERMINAL = {"SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"}
 HH_TERMS = ("hh.ru читается через Apify, потому что входа в hh нет. Условия использования сайтов hh.ru (п. 6.1.38) "
@@ -78,6 +80,9 @@ class Actor:
 _NUM = re.compile(r"\d[\d   ]*")
 _NOT_MONTHLY = ("смен", "час", "в день", "за день", "сутк", "недел", "заказ", "выезд", "/hr", "/hour", "/wk", "/day")
 _SYMBOLS = {"$": "$", "€": "EUR", "£": "GBP"}
+_DOLLARS = {"": "$", "US": "$", "CA": "CAD", "C": "CAD", "A": "AUD", "AU": "AUD", "NZ": "NZD", "HK": "HKD", "S": "SGD",
+            "SG": "SGD", "R": "BRL", "MX": "MXN", "NT": "TWD"}      # «CA$80,000» is not in US dollars
+_DOLLAR = re.compile(r"([A-Za-z]*)\s?\$")
 
 
 def _text(value) -> str:
@@ -134,6 +139,9 @@ def abroad_text(text: str) -> tuple[int | None, int | None, str]:
     sign = next((s for s in _SYMBOLS if s in text), None)
     if not sign or any(m in low_text for m in _NOT_MONTHLY):
         return None, None, "RUB"
+    currency = _DOLLARS.get(_DOLLAR.search(text).group(1).upper()) if sign == "$" else _SYMBOLS[sign]
+    if not currency:
+        return None, None, "RUB"
     per = 12 if ("/yr" in low_text or "/year" in low_text) else 1 if ("/mo" in low_text or "/month" in low_text) else 0
     if not per:
         return None, None, "RUB"
@@ -144,7 +152,7 @@ def abroad_text(text: str) -> tuple[int | None, int | None, str]:
             values.append(round(number / per))
     if not values:
         return None, None, "RUB"
-    return values[0], values[1] if len(values) > 1 else values[0], _SYMBOLS[sign]
+    return values[0], values[1] if len(values) > 1 else values[0], currency
 
 
 def read_avito(item: dict) -> dict | None:
@@ -338,14 +346,21 @@ class Apify:
             exc.run = info
             raise
 
+    async def _patient(self, method: str, path: str, params: dict | None) -> tuple[int, object]:
+        """A request about a run that already costs money: no answer is 503, for the caller to ask again."""
+        try:
+            return await self._request(method, path, params, None)
+        except ApifyError:
+            return 503, None
+
     async def _finish(self, actor: Actor, run_id: str, dataset: str, limit: int, info: dict) -> dict:
-        """Wait for a started run until the deadline — no poll waits past it — then abort it, and read what it
-        collected. An abort Apify did not confirm is said so: the run may go on until its cap."""
+        """Wait for a started run until the deadline — no poll waits past it, and one that fails is asked again — then
+        abort it, and read what it collected. An abort Apify did not confirm is said so: the run may go on until its cap."""
         state, started = info["status"], self.clock()
         while state not in TERMINAL:
             left = self.deadline - (self.clock() - started)
             if left <= 0:
-                status, _ = await self._request("POST", f"/actor-runs/{run_id}/abort", None, None)
+                status, _ = await self._patient("POST", f"/actor-runs/{run_id}/abort", None)
                 if 200 <= status < 300:
                     state = "ABORTED"
                 else:
@@ -353,15 +368,22 @@ class Apify:
                     info["note"] = (f"the abort was not confirmed (Apify answered {status}): the run may go on until "
                                     f"its cap of ${info['cap_usd']:.2f}")
                 break
-            status, body = await self._request("GET", f"/actor-runs/{run_id}",
-                                               {"waitForFinish": max(1, min(WAIT_S, int(left)))}, None)
+            status, body = await self._patient("GET", f"/actor-runs/{run_id}",
+                                               {"waitForFinish": max(1, min(WAIT_S, int(left)))})
+            if status == 429 or status >= 500:
+                await asyncio.sleep(min(RETRY_PAUSE_S, max(0, left)))
+                continue
             if status != 200:
                 raise refusal(status, body)
             data = body.get("data") if isinstance(body, dict) and isinstance(body.get("data"), dict) else {}
             state = str(data.get("status") or state)
         info["status"] = state
-        status, items = await self._request("GET", f"/datasets/{dataset}/items",
-                                            {"clean": "true", "format": "json", "limit": limit}, None)
+        for attempt in range(1, READ_TRIES + 1):
+            status, items = await self._patient("GET", f"/datasets/{dataset}/items",
+                                                {"clean": "true", "format": "json", "limit": limit})
+            if not (status == 429 or status >= 500) or attempt == READ_TRIES:
+                break
+            await asyncio.sleep(RETRY_PAUSE_S)
         if status != 200 or not isinstance(items, list):
             raise ApifyError(f"the listings of the run could not be read (Apify answered {status})")
         rows, unreadable = [], 0

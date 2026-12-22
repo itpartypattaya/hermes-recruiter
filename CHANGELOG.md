@@ -1,5 +1,52 @@
 # Changelog
 
+## Unreleased
+
+The remaining errors found by the audit of the whole plugin.
+
+### Employers of a resume
+
+- «Ромашка (Москва)», «ООО «Ромашка» (производство)» and «Ромашка, ООО» are found; before, they gave «no match».
+- Dates are compared as exactly as the period is written: a company registered on 10.05.2018 no longer casts a doubt on
+  a job «05.2018 — 12.2020» or «2018 — 2020».
+- A city is matched with the region named after it by a list, not by its first letters: «Тула» and «Нижний Новгород» fit
+  their regions, «Кировск» no longer fits Кировская область.
+- A resume with more than 12 places of work is checked from the latest 12 and the rest is named; before, it was refused
+  after the resume had been opened.
+
+### Client version of a resume
+
+- L3: an employer's name is taken out of a position and of the title of an hh resume («Директор магазина Тестоград»);
+  before, such a version was refused whatever the model wrote. L2: the candidate's city may be the same word as the name.
+- A short name is found in its case forms only («Пак» is not in «Пакет»), and «Павла», «Льва», «Цоя», «Яны» are found.
+- True numbers are no longer refused: «в 2020 году» for «2020 — запуск», «150 сделок» after a year, «1C» for «1С»,
+  «от 20 до 30%» for «20-30%».
+- L0 prints the currency of the pay, exams, certificates, the driving licence and the car. A text box of a DOCX is read
+  once, not four times.
+
+### Summary and comparison
+
+- A number of a fact must count the same thing in the resume: «30 человек» does not pass on «рост на 30%». A strength,
+  like a risk, needs a quote.
+- A comparison may say «стоит пригласить кандидата на звонок»; inviting candidate A or B by letter is still refused.
+
+### Messages
+
+- A text sent as a single message is left out of a batch with the same text, and a single message with a text the
+  candidate already got warns the human.
+- Hermes: a message too long for the approval card points to a batch of one response; after a stopped batch the model is
+  told to draft the rest anew, which works, instead of confirming again, which does not; a check code is not spent when
+  no card was shown.
+- Hermes: `text: null` no longer makes a draft with the word «None»; only `retry_unknown: true` asks for a second paid
+  publication (the string `"false"` used to count as a yes); a number given as a word is refused in words.
+
+### Other
+
+- Apify: a failed poll or read of a run already paid for is asked again until the deadline; before, one 502 lost it.
+- Pay in Canadian, Australian and other dollars is no longer counted as US dollars.
+- SuperJob: `sj_resume` keeps SuperJob's link to the resume.
+- MCP: after another employer signs in, `hh_vacancies` reads the new account at once.
+
 ## 0.1.6 — 2026-12-23
 
 Errors found by an audit of the whole plugin; all of them were there before 0.1.5.

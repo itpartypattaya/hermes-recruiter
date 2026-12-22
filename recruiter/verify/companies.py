@@ -9,6 +9,7 @@ the result may claim is limited to what was checked:
 - «неоднозначно» — several legal entities of that name (branches of one entity are merged by OGRN): a list of up
   to five, no verdict;
 - «не найдено» — no match by name: ask for the INN or OGRN; a renamed company is found by its INN only;
+- the dates are compared as exactly as the period is written: a month or a year, not a day;
 - «нужен ИНН» — an individual entrepreneur is looked up by INN/OGRNIP only, never by a person's name;
 - «не проверялось» (no DaData key) and «проверка недоступна» (a limit, an error of the service) are not results.
 Only the company's name and the INN/OGRN go to DaData — never the candidate's name. The current director the
@@ -31,8 +32,10 @@ FNS = "https://egrul.nalog.ru/"
 TIMEOUT_S = 10
 MAX_JOBS = 12
 SHOW = 5
-LEGAL = re.compile(r"(?i)^\s*(ооо|оао|зао|пао|ао|нко|ано|фгуп|муп|гуп|общество с ограниченной ответственностью|"
-                   r"акционерное общество)\b\.?\s*")
+_FORM = (r"(?:ооо|оао|зао|пао|ао|нко|ано|фгуп|муп|гуп|общество с ограниченной ответственностью|"
+         r"акционерное общество)")
+LEGAL = re.compile(rf"(?i)^\s*{_FORM}\b\.?\s*")
+LEGAL_LAST = re.compile(rf"(?i)[\s,]+{_FORM}\.?\s*$")          # «Ромашка, ООО»
 PERSONAL = re.compile(r"(?i)^\s*(?:и\.?\s*п\.?|индивидуальный предприниматель)(?:\b|\s|$)")
 # a name of a person, not of a company: «Иван Примеров», «Примерова Анна Петровна», «самозанятый»; such a line is
 # never sent to DaData — it may carry the candidate's own name
@@ -51,6 +54,7 @@ STATUSES = {
     "not_found": "по этому названию совпадений нет — уточните ИНН или ОГРН",
     "needs_id": "по названию не ищем (ИП или похоже на имя человека) — нужен ИНН или ОГРН",
     "not_checked": "не проверялось: нет ключа DaData",
+    "over_limit": f"не проверялось: за один раз проверяются {MAX_JOBS} последних мест работы",
     "unavailable": "проверка недоступна (лимит или ошибка сервиса)",
 }
 CLAIM = ("Справка по реестру, а не вывод о кандидате: компании переименовываются, работают через другие юрлица и "
@@ -73,18 +77,31 @@ class Job:
     area: str = ""
     identifier: str = ""   # INN or OGRN the human gave
     hh_link: str = ""      # the employer's page on hh, from the resume
+    start_last: str = ""   # the last day the start may mean («05.2018» — 31.05.2018), "" — start itself
+    end_first: str = ""    # the first day the end may mean («05.2018» — 01.05.2018), "" — end itself
 
 
 def core(name: str) -> str:
-    return re.sub(r"[«»\"'“”„]", "", LEGAL.sub("", name or "")).strip().lower().replace("ё", "е")
+    """A company's name without quotes and the legal form, wherever the form stands."""
+    bare = " ".join(re.sub(r"[«»\"“”„]", " ", (name or "").replace("'", "")).split())
+    return LEGAL_LAST.sub("", LEGAL.sub("", bare)).strip(" ,").lower().replace("ё", "е")
+
+
+def _cores(company: str) -> set[str]:
+    """The names a job's company may have in the register: as written and without a note in brackets, which is not
+    sent to DaData either («Ромашка (Москва)»)."""
+    return {core(company), core(_no_brackets(company))} - {""}
+
+
+def _no_brackets(name: str) -> str:
+    return re.sub(r"\([^)]*\)", " ", name or "")
 
 
 def query(company: str, candidate_names: tuple[str, ...] = ()) -> str | None:
     """What may be sent to DaData as a company name, or None when it may hold a person's name: two capitalised
     words in a row, one with a surname's ending («Иван Примеров»), anywhere outside quotes — after a company's name
     too. An unquoted company name that reads like that («ООО Саратов Трейд») needs the INN: a safe miss."""
-    name = re.sub(r"\([^)]*\)", " ", company or "")
-    name = " ".join(name.split())[:MAX_QUERY]
+    name = " ".join(_no_brackets(company).split())[:MAX_QUERY]
     if not name or PERSONAL.match(name) or PERSON_WORDS.search(company or ""):
         return None
     low_name = name.lower().replace("ё", "е")
@@ -138,26 +155,44 @@ def merged(items: list[dict]) -> list[dict]:
     return list(by_ogrn.values())
 
 
-def overlap(e: dict, start: str, end: str) -> str:
-    """compatible | partial | outside | liquidated_undated: the entity's life against the job (YYYY-MM-DD)."""
+def overlap(e: dict, job: Job) -> str:
+    """compatible | partial | outside | liquidated_undated: the entity's life against the job, as exactly as the
+    period is written: a company registered on 10.05.2018 fits a job «05.2018 — 12.2020»."""
     if e["status"] == "LIQUIDATED" and not e["liquidated"]:
         return "liquidated_undated"
     born, died = e["registered"] or "0000-00-00", e["liquidated"] or "9999-99-99"
-    start, end = start or "0000-00-00", end or "9999-99-99"
+    start, end = job.start or "0000-00-00", job.end or "9999-99-99"
     if died < start or born > end:
         return "outside"
-    return "compatible" if born <= start and died >= end else "partial"
+    return "compatible" if born <= (job.start_last or start) and died >= (job.end_first or end) else "partial"
+
+
+# the regions named after their main city; by letters alone «Кировск» and «Орлов» look like such cities too
+_NAMED_AFTER = dict(pair.split(":") for pair in """
+архангельск:архангельская астрахань:астраханская белгород:белгородская брянск:брянская владимир:владимирская
+волгоград:волгоградская вологда:вологодская воронеж:воронежская запорожье:запорожская иваново:ивановская
+иркутск:иркутская калининград:калининградская калуга:калужская кемерово:кемеровская киров:кировская
+кострома:костромская краснодар:краснодарский красноярск:красноярский курган:курганская курск:курская
+липецк:липецкая магадан:магаданская москва:московская мурманск:мурманская новосибирск:новосибирская омск:омская
+орел:орловская оренбург:оренбургская пенза:пензенская пермь:пермский псков:псковская ростов:ростовская
+ростов-на-дону:ростовская рязань:рязанская самара:самарская саратов:саратовская смоленск:смоленская
+ставрополь:ставропольский тамбов:тамбовская тверь:тверская томск:томская тула:тульская тюмень:тюменская
+ульяновск:ульяновская хабаровск:хабаровский херсон:херсонская челябинск:челябинская ярославль:ярославская
+донецк:донецкая луганск:луганская новгород:новгородская""".split())
+_NAMED_AFTER |= {"нижний новгород": "нижегородская", "великий новгород": "новгородская"}
+_REGION_WORD = re.compile(r"(?<!\w)(?:область|обл|край|республика|респ)(?!\w)\.?")
 
 
 def _same_place(e: dict, area: str) -> bool:
     """The job's city is the entity's city or a whole word of its region, or the region is named after it
-    («Киров» — «Кировская обл»); «Кировск» is another city. A card without a place does not contradict."""
-    area, city, region = (" ".join(s.lower().replace("ё", "е").split()) for s in (area, e["city"], e["region"]))
+    («Киров» — «Кировская обл»); «Кировск» is another city. The job's place may be a region itself. A card without
+    a place does not contradict."""
+    area, city, region = (" ".join(_REGION_WORD.sub(" ", s.lower().replace("ё", "е")).split())
+                          for s in (area, e["city"], e["region"]))
     if not area or not (city or region):
         return True
     whole = re.compile(rf"(?<!\w){re.escape(area)}(?!\w)")
-    named_after = re.compile(rf"(?<!\w){re.escape(area[:max(4, len(area) - 3)])}")
-    return bool(whole.search(city) or whole.search(region) or named_after.search(region))
+    return bool(whole.search(city) or whole.search(region) or _NAMED_AFTER.get(area, " ") in region.split())
 
 
 def judge(job: Job, found: list[dict], by_id: str = "") -> dict:
@@ -166,17 +201,22 @@ def judge(job: Job, found: list[dict], by_id: str = "") -> dict:
         same = [e for e in found if by_id in (e["inn"], e["ogrn"])]
         if not same:
             return {"status": "not_found"}
-        fit = overlap(same[0], job.start, job.end)
+        fit = overlap(same[0], job)
         return {"status": "mismatch" if fit == "outside" else fit, "entity": same[0]}
-    wanted = core(job.company)
-    same = [e for e in found if core(e["name"]) == wanted]
+    wanted = _cores(job.company)
+    same = [e for e in found if core(e["name"]) in wanted]
     if not same:
         return {"status": "not_found"}
     if len(same) > 1:
         return {"status": "ambiguous", "candidates": same[:5], "more": max(0, len(same) - 5)}
     if not _same_place(same[0], job.area):
         return {"status": "elsewhere", "entity": same[0]}
-    return {"status": overlap(same[0], job.start, job.end), "entity": same[0]}
+    return {"status": overlap(same[0], job), "entity": same[0]}
+
+
+def _row(job: Job) -> dict:
+    return {"company": job.company, "period": f"{job.start or '?'} — {job.end or 'по наст. время'}",
+            "hh_link": job.hh_link}
 
 
 async def check(jobs: list[Job], ask, candidate_names: tuple[str, ...] = ()) -> list[dict]:
@@ -185,8 +225,7 @@ async def check(jobs: list[Job], ask, candidate_names: tuple[str, ...] = ()) -> 
         raise VerifyError(f"at most {MAX_JOBS} places of work per check")
     out = []
     for job in jobs:
-        row = {"company": job.company, "period": f"{job.start or '?'} — {job.end or 'по наст. время'}",
-               "hh_link": job.hh_link}
+        row = _row(job)
         identifier = re.sub(r"\D", "", job.identifier or "")
         if job.identifier and not ID.fullmatch(identifier):
             raise VerifyError(f"«{job.identifier}» is not an INN (10 or 12 digits) or an OGRN (13 or 15)")
@@ -267,8 +306,17 @@ def jobs_from_hh(resume: dict) -> list[Job]:
         start, end = _clean(job.get("start"))[:7], _clean(job.get("end"))[:7]   # hh: a month, not a day
         company = C.redact_personal(_clean(job["company"]), "")[0].strip()    # a phone typed into the name goes nowhere
         out.append(Job(company, f"{start}-01" if start else "", _month_end(end) if end else "",
-                       _name(job.get("area")), "", _clean(employer.get("alternate_url"))))
+                       _name(job.get("area")), "", _clean(employer.get("alternate_url")),
+                       _month_end(start) if start else "", f"{end}-01" if end else ""))
     return out
+
+
+async def _check_latest(jobs: list[Job], ask, candidate_names: tuple[str, ...]) -> list[dict]:
+    """Every job of a resume in its order: the latest MAX_JOBS checked, the earlier ones named as not checked —
+    opening the resume may have cost a view, so a long one is not refused."""
+    latest = sorted(range(len(jobs)), key=lambda i: (jobs[i].end or "9999", jobs[i].start), reverse=True)[:MAX_JOBS]
+    checked = iter(await check([jobs[i] for i in sorted(latest)], ask, candidate_names))
+    return [next(checked) if i in latest else {**_row(job), "status": "over_limit"} for i, job in enumerate(jobs)]
 
 
 async def verify(client, key: str, resume_id: str | None = None, jobs: list | None = None, ask=None) -> dict:
@@ -286,7 +334,8 @@ async def verify(client, key: str, resume_id: str | None = None, jobs: list | No
         found = jobs_from_hh(resume)
     else:
         found = jobs_from_list(jobs)
-    rows = await check(found, ask or dadata(key), candidate_names=candidate_names)
+    rows = await _check_latest(found, ask or dadata(key), candidate_names) if resume_id else \
+        await check(found, ask or dadata(key), candidate_names=candidate_names)
     return {"jobs": rows, "report": report(rows),
             "next": "Show the human the report as it is: it is a reference from the register, not a verdict on the "
                     "candidate." + ("" if key else " Without RECRUITER_DADATA_KEY nothing was checked.")}
@@ -331,9 +380,9 @@ def jobs_from_list(items: list) -> list[Job]:
         if not dates or len(dates) > 2:
             raise VerifyError(f"the period of «{company}» needs one or two dates with a year")
         start = dates[0][0]
-        end = dates[1][1] if len(dates) == 2 else ("" if NOW.search(period) else dates[0][1])
+        end_first, end = dates[1] if len(dates) == 2 else ("", "") if NOW.search(period) else dates[0]
         if end and end < start:
             raise VerifyError(f"the period of «{company}» goes backwards")
         out.append(Job(company, start, end, str(item.get("city") or "").strip(),
-                       str(item.get("inn") or item.get("ogrn") or "")))
+                       str(item.get("inn") or item.get("ogrn") or ""), "", dates[0][1], end_first))
     return out

@@ -340,13 +340,16 @@ class State:
     def batch_elsewhere(self, employer: str, text_digest: str, negotiations: list[str],
                         operation: str) -> dict[str, str]:
         """The responses among `negotiations` that got this text ('sent') or may have got it ('unknown') in
-        another batch of this employer, or may have got it as a single message whose answer was lost."""
+        another batch of this employer, or as a single message (one whose answer was lost: 'unknown')."""
         found: dict[str, str] = {}
-        for row in self.unclear_drafts("hh_message", employer, 0):
-            payload = json.loads(row["payload"])
-            if payload["negotiation_id"] in negotiations and \
-                    hashlib.sha256(payload["text"].encode("utf-8")).hexdigest() == text_digest:
-                found[payload["negotiation_id"]] = "unknown"
+        sent = self._db.execute("SELECT * FROM drafts WHERE kind = 'hh_message' AND employer = ? AND status = 'done' "
+                                "AND result IS NOT NULL", (employer,)).fetchall()      # no result: only settled
+        for status, rows in (("unknown", self.unclear_drafts("hh_message", employer, 0)), ("sent", sent)):
+            for row in rows:
+                payload = json.loads(row["payload"])
+                if payload["negotiation_id"] in negotiations and \
+                        hashlib.sha256(payload["text"].encode("utf-8")).hexdigest() == text_digest:
+                    found[payload["negotiation_id"]] = status
         marks = ", ".join("?" * len(negotiations))
         for row in self._db.execute(
                 f"SELECT negotiation, status FROM batch_items WHERE employer = ? AND text_digest = ? AND operation <> ? "

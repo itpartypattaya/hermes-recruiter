@@ -358,6 +358,77 @@ class FromHh(Base):
         second = self.prepare(vacancy_id="900000101")
         self.assertNotEqual(first["task_id"], second["task_id"])
 
+class WhatTheProgramWrites(Base):
+    """A version must not be refused for lines the model cannot change, nor for a true number written another way."""
+
+    def l3_jobs(self, task):
+        jobs = json.loads(hh_answer(task["task_id"]))["jobs"]
+        jobs[0]["generalized"], jobs[1]["generalized"] = "Продавец ПО для ресторанов", "Розничная сеть кухонного оборудования"
+        return hh_answer(task["task_id"], jobs=jobs)
+
+    def test_l3_takes_the_employers_name_out_of_a_position_of_hh(self):
+        r = self.hh.resumes[RID]
+        r["experience"][0].update(company="Тестоград", position="Директор магазина Тестоград")
+        r["experience"][1].update(company="ООО «Новый Вектор»", position="Менеджер ООО «Новый Вектор» по продажам")
+        r["title"] = "Директор магазина (Тестоград)"
+        task = self.prepare(level="L3")
+        text = " ".join(self.seen(self.submit(task, self.l3_jobs(task))).split())
+        self.assertIn("Директор магазина", text)
+        self.assertIn("Менеджер по продажам", text)
+        for hidden in ("Тестоград", "Вектор", "«»", "()"):
+            self.assertNotIn(hidden, text)
+        r["experience"][0]["position"] = "Тестоград"                    # nothing but the name
+        task = self.prepare(level="L3")
+        text = self.seen(self.submit(task, self.l3_jobs(task)))
+        self.assertIn("Должность не указана", text)
+        self.assertIn("Тестоград", self.seen(self.submit(t := self.prepare(level="L2"), hh_answer(t["task_id"]))))
+
+    def test_l2_a_city_that_is_also_the_candidates_name_does_not_block_the_version(self):
+        r = self.hh.resumes[RID]
+        r["first_name"], r["area"] = "Владимир", {"id": "23", "name": "Владимир"}
+        task = self.prepare(level="L2")
+        for fmt in ("pdf", "docx"):
+            self.assertIn("Владимир", self.seen(self.submit(task, hh_answer(task["task_id"]), fmt)))
+        reasons = self.refused(task, hh_answer(task["task_id"], profile="Владимир продаёт ПО для ресторанов."))
+        self.assertTrue(any("name must be hidden" in x for x in reasons))
+
+    def test_a_short_name_is_found_in_its_case_forms_only(self):
+        for name, forms, others in (
+                ("Ли", ("Ли", "ЛИ"), ("Лидер", "Линия", "Лиды", "Лист")),
+                ("Тен", ("Тен", "Тена", "Теном"), ("Тендер", "Тендеры", "Тент")),
+                ("Пак", ("Пак", "Пака", "ПАКУ"), ("Пакет", "Пакеты")),
+                ("Цой", ("Цой", "Цоя", "Цоем"), ("Цоколь",)),
+                ("Яна", ("Яна", "Яны", "Яной"), ("Январь", "Янтарь")),
+                ("Марк", ("Марк", "Марка", "Марком"), ("Маркет", "Маркетолог")),
+                ("Клим", ("Клим", "Климу"), ("Климат",)),
+                ("Котов", ("Котов", "Котова", "Котовым", "Котовой"), ("Котовск",)),
+                ("Роман", ("Роман", "Романом"), ("Романтик",)), ("Павел", ("Павел", "Павла", "ПАВЛОМ"), ("Павлин",)),
+                ("Лев", ("Лев", "Льву"), ("Левый", "Львов"))):
+            for word in forms:
+                self.assertTrue(contract.names_in(f"Опыт: {word} и продажи", name), (name, word))
+            for word in others:
+                self.assertFalse(contract.names_in(f"Опыт: {word} и продажи", name), (name, word))
+
+    def test_a_true_number_written_another_way_is_in_the_resume(self):
+        for line, base in (("Запустил филиал в 2020 году", "2020 — запуск филиала"),
+                           ("В 2020 запустил филиал", "2020 — запуск филиала"),
+                           ("С 2019 г. руководил отделом", "2019: руководство отделом"),
+                           ("150 сделок", "За 2022 150 сделок"), ("за 2022 год", "За 2022 150 сделок"),
+                           ("Внедрил 1C", "Внедрение 1С"), ("Внедрил 1С", "Внедрение 1C"),
+                           ("Конверсия от 20 до 30%", "Конверсия 20-30%"),
+                           ("Опыт 1 год", "Опыт: 1 года хватило"), ("120 000 ₽", "120000 руб."),
+                           ("Команда 12 сотрудников", "Команда 12 человек")):
+            for claim in contract.claims(line):
+                self.assertTrue(contract.supported(claim, base), (line, str(claim), base))
+
+    def test_an_invented_number_is_still_refused(self):
+        for line, base in (("30 человек", "рост на 30%"), ("в 2021 году", "2020 — запуск филиала"),
+                           ("2020 ₽", "2020 — запуск филиала"), ("в 2020 году", "оклад 2020 ₽"),
+                           ("2022150 сделок", "За 2022 150 сделок"), ("1С", "1 проект"),
+                           ("за 2020 сделок", "2020 — запуск филиала"), ("12 магазинов", "12 человек"), ("30 млн", "от 20 до 30%")):
+            self.assertFalse(all(contract.supported(c, base) for c in contract.claims(line)), (line, base))
+
+
 class FromFile(Base):
     def test_l1_from_a_file_without_any_job_board(self):
         v = ClientVersions(None, self.state, self.home, clock=lambda: self.now, dirs=(self.home,))
@@ -651,6 +722,41 @@ class Cleanup(Base):
         for secret in ("000-00-55", "000-00-01", "candidate@example.com"):
             self.assertNotIn(secret, text)
         self.assertEqual(out["level"], "L0")
+
+    def test_l0_keeps_the_currency_the_exams_and_the_licence(self):
+        r = self.hh.resumes[RID]
+        r["salary"] = {"amount": 3000, "currency": "USD"}
+        r["education"]["attestation"] = [{"name": "IELTS", "organization": "Центр примеров", "result": "7.5", "year": 2021}]
+        r["certificate"] = [{"title": "Сертификат «Пример-продажи»", "achieved_at": "2020-05-01",
+                             "url": "https://example.com/c/1", "type": "custom", "owner": None}]
+        r["driver_license_types"] = [{"id": "B"}, {"id": "C"}]
+        text = " ".join(self.seen(self.wait(self.v.clean(resume_id=RID))).split())
+        for kept in ("3000 $", "IELTS, Центр примеров, 7.5, 2021", "Сертификат «Пример-продажи», 2020", "B, C",
+                     "Есть личный автомобиль"):
+            self.assertIn(kept, text)
+        self.assertNotIn("example.com", text)
+        r["salary"] = {"amount": 90000, "currency": "RUR"}
+        self.assertIn("90000 ₽", self.seen(self.wait(self.v.clean(resume_id=RID))))
+
+    def test_a_text_box_of_a_docx_is_read_once(self):
+        """Word writes a text box twice (for new and for old versions), inside a paragraph of the page."""
+        import zipfile
+        from recruiter.cv.extract import read as read_cv
+        box = "<w:txbxContent><w:p><w:r><w:t>Навыки в рамке</w:t></w:r></w:p><w:p><w:r><w:t>Вторая строка</w:t></w:r></w:p></w:txbxContent>"
+        xml = ("<w:document xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main' "
+               "xmlns:mc='http://schemas.openxmlformats.org/markup-compatibility/2006'><w:body>"
+               "<w:p><w:r><w:t>Пробный кандидат, менеджер по продажам</w:t></w:r><w:r><mc:AlternateContent>"
+               f"<mc:Choice Requires='wps'>{box}</mc:Choice><mc:Fallback><w:pict>{box}</w:pict></mc:Fallback>"
+               "</mc:AlternateContent></w:r><w:r><w:t> оборудования</w:t></w:r></w:p>"
+               "<w:p><w:r><mc:AlternateContent><mc:Fallback><w:pict><w:txbxContent><w:p><w:r><w:t>Старая рамка</w:t></w:r></w:p>"
+               "</w:txbxContent></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p></w:body></w:document>")
+        path = self.home / "box.docx"
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("word/document.xml", xml.encode("utf-8"))
+        text = read_cv(path).text
+        self.assertEqual([x for x in text.split("\n") if x],
+                         ["Пробный кандидат, менеджер по продажам оборудования", "Навыки в рамке", "Вторая строка",
+                          "Старая рамка"])
 
     def test_l0_from_a_file_is_not_branded(self):
         (self.home / "brand").mkdir()

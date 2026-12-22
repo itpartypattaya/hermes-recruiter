@@ -21,6 +21,8 @@ from recruiter.cv.extract import FileText
 MONTHS = ("январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь",
           "декабрь")
 
+CURRENCY = {"RUR": "₽", "RUB": "₽", "USD": "$", "EUR": "€"}
+
 
 @dataclass(frozen=True)
 class Job:
@@ -58,6 +60,10 @@ class CvSource:
     about: str = ""
     known_contacts: tuple[str, ...] = ()        # the candidate's contacts hh gives: never in any version
     salary: str = ""                            # the amount hh gives: not in a client version
+    currency: str = ""                          # of the salary: «₽», «$», or hh's code («KZT»)
+    exams: tuple[str, ...] = ()                 # these three: printed at L0 only
+    certificates: tuple[str, ...] = ()
+    driving: tuple[str, ...] = ()
     original: str = field(default="", repr=False)   # a file's text as read (contacts in place), for L0 only
 
     @property
@@ -121,6 +127,11 @@ def from_hh(resume: dict) -> CvSource:
     skills = tuple(_safe(s) for s in resume.get("skill_set") or [] if _safe(s))
     about = _redact((resume.get("skills") or "").strip())
     salary = resume.get("salary") or {}
+    certificates = tuple(", ".join(x for x in (_safe(c.get("title")), _clean(c.get("achieved_at"))[:4]) if x)
+                         for c in resume.get("certificate") or [] if isinstance(c, dict) and _safe(c.get("title")))
+    licence = ", ".join(_clean(t.get("id")) for t in resume.get("driver_license_types") or [] if isinstance(t, dict))
+    driving = tuple(x for x in (f"Права категорий {licence}" if licence else "",
+                                "Есть личный автомобиль" if resume.get("has_vehicle") is True else "") if x)
     role = _safe(resume.get("title"))
     blocks = [("Желаемая должность", role), ("Город", area),
               ("Общий стаж", _years((resume.get("total_experience") or {}).get("months")))]
@@ -151,7 +162,9 @@ def from_hh(resume: dict) -> CvSource:
         else None, birth=_clean(resume.get("birth_date")), role=role, meta=meta,
         jobs=tuple(jobs), education=primary, courses=courses, languages=languages, skills=skills,
         about=about, known_contacts=tuple(_contact_values(resume)),
-        salary=str(salary.get("amount")) if salary.get("amount") else "")
+        salary=str(salary.get("amount")) if salary.get("amount") else "",
+        currency=CURRENCY.get(_clean(salary.get("currency")), _clean(salary.get("currency"))),
+        exams=attestation, certificates=certificates, driving=driving)
 
 
 def from_file(f: FileText) -> CvSource:

@@ -11,7 +11,7 @@ import re
 
 from recruiter.assess.source import _plural
 from recruiter.cv import contacts as C
-from recruiter.cv.contract import Draft, employer_in
+from recruiter.cv.contract import Draft, employer_in, without_employers
 from recruiter.cv.source import CvSource
 
 FULL_LEVELS = ("L1",)          # the levels that keep the name and the age
@@ -52,14 +52,15 @@ def cleanup(source: CvSource) -> str:
     if meta:
         out.append(meta)
     if source.salary:
-        out.append(f"Желаемая зарплата: {source.salary}")
+        out.append(f"Желаемая зарплата: {source.salary} {source.currency}".rstrip())
     if source.jobs:
         out += ["", "## Опыт работы"]
         for job in source.jobs:
             out += ["", f"### {job.position or 'Должность не указана'}", f"{job.period} · {job.company}"]
             out += _lines(job.description)
     out += _section("Образование", source.education) + _section("Курсы", source.courses)
-    out += _section("Языки", source.languages)
+    out += _section("Тесты и экзамены", source.exams) + _section("Сертификаты", source.certificates)
+    out += _section("Языки", source.languages) + _section("Права и автомобиль", source.driving)
     if source.skills:
         out += ["", "## Ключевые навыки", ", ".join(source.skills)]
     if source.about:
@@ -72,7 +73,7 @@ def client(source: CvSource, draft: Draft, level: str, alias: str = "A") -> str:
     full = level in FULL_LEVELS
     if source.structured:
         name = source.name if full and source.name else f"Кандидат {alias}"
-        role = source.role
+        role = without_employers(source.role, [j.company for j in source.jobs]) if level == "L3" else source.role
         meta = " · ".join(x for x in (source.meta[:1] + ((age_text(source.age),) if full and source.age else ())
                                       + source.meta[1:]) if x)
     else:
@@ -83,6 +84,7 @@ def client(source: CvSource, draft: Draft, level: str, alias: str = "A") -> str:
     out += _section("Ключевые компетенции", draft.competencies)
     out += ["", "## Опыт работы"]
     jobs = draft.jobs
+    employers = [j.company for j in (source.jobs if source.structured else draft.jobs)] if level == "L3" else []
     if source.structured:
         by_ref = {j.ref: j for j in draft.jobs}
         jobs = [by_ref[j.id] for j in source.jobs if j.id in by_ref]
@@ -93,6 +95,7 @@ def client(source: CvSource, draft: Draft, level: str, alias: str = "A") -> str:
             title, period, company = job.position or "Должность не указана", job.period, job.company
         else:
             title, period, company = dj.title, dj.period, dj.company
+        title = without_employers(title, employers) or "Должность не указана"
         employer = dj.generalized if level == "L3" else company
         out += ["", f"### {title}", f"{period} · {employer}"]
         if dj.duties:

@@ -392,9 +392,16 @@ def _without_contacts(value):
     return value
 
 
+RESUME_LINK = re.compile(r"https://(?:www\.)?superjob\.ru/resume/[\w.-]+")
+
+
 def resume(r: dict) -> dict:
-    """A resume without its contacts and photo; the name stays (the recruiter sees it on SuperJob too)."""
-    return _without_contacts(r)
+    """A resume without its contacts and photo; the name stays (the recruiter sees it on SuperJob too), and so does
+    SuperJob's own link to the resume, for the person to open."""
+    out = _without_contacts(r)
+    if isinstance(r.get("link"), str) and RESUME_LINK.fullmatch(r["link"]):
+        out["link"] = r["link"]
+    return out
 
 
 def response(o: dict, vacancy_id: int | None = None) -> dict:

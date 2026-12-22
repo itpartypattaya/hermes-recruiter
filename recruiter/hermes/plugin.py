@@ -269,7 +269,8 @@ class Shell:
             raise Refused("HH_USER_AGENT is not set in this Hermes profile (hh requires it on every request): "
                           "add it to the profile's .env — see recruiter_setup_guide.")
         return RecruiterService(cfg, state=state, session=session,
-                                client=hh.HHClient(cfg, auth=HermesAuth(self.request)), clock=self.clock)
+                                client=hh.HHClient(cfg, auth=HermesAuth(self.request)), clock=self.clock,
+                                one_approval=True)
 
     def open_state(self) -> State:
         return State(ensure_dir(Path(self.data_dir())) / STATE_FILE)
@@ -291,7 +292,7 @@ class Shell:
 
     def handler(self, name: str):
         async def handle(args: dict, **kwargs) -> str:
-            args = args if isinstance(args, dict) else {}
+            args = _given(args)
             if name == "recruiter_setup_guide":
                 return setup_guide_text()
             call = hermes_tool_call_id() if name in CONFIRMS else ""
@@ -353,7 +354,7 @@ class Shell:
                                                                  unfit=lambda text: display.unfit(text, self.platform()))
             if name == "hh_vacancy_publish_draft":   # refused at once when the person would not see it whole
                 return await service.vacancy.publish_draft(
-                    str(args.get("hh_draft_id", "")), bool(args.get("retry_unknown")),
+                    str(args.get("hh_draft_id", "")), args.get("retry_unknown") is True,
                     unfit=lambda text: display.unfit(text, self.platform()))
             if name in DRAFTS:
                 return self.fit_note(state, session, name, await (
@@ -402,15 +403,22 @@ class Shell:
         kind, payload_of = DRAFTS[name]
         draft = Gate(state, session, clock=self.clock).check(out["draft_id"], kind, payload_of(out))
         why = display.unfit(preview_text(draft), self.platform())
-        if why and out.get("warning"):          # a repeat after a lost answer: other words would be a second message
+        if why and "warned_of" in draft.preview:          # a repeat after a lost answer: other words would be a second message
             out["next"] = ("Do not confirm this draft here: with the warning it does not fit where the person approves. "
                            "Do not change the message either: only the same text keeps hh from taking it twice. Ask the "
                            "person to look into the chat in hh and, if the message is not there, to send it from the "
                            "hh account.")
         elif why:
             out["warning"] = why
-            out["next"] = "Do not confirm this draft here: " + why
+            out["next"] = "Do not confirm this draft here: " + why + self.batch_of_one(draft)
         return out
+
+    def batch_of_one(self, draft: Draft) -> str:
+        """For a message too long for the approval card: the way that posts the whole text to the chat."""
+        if draft.kind != MESSAGE or "warned_of" in draft.preview or self.platform() not in display.MESSAGE_BUDGET:
+            return ""
+        return (" Or send it whole: call hh_message_batch_draft with this one response in negotiation_ids and the same "
+                "text — the plugin posts the preview to the chat, and the card names its check code.")
 
     async def post_preview(self, state: State, session: str, name: str, out: dict) -> dict:
         """A preview longer than Hermes's approval card goes to the chat as the plugin's own message, ending with a
@@ -463,9 +471,8 @@ class Shell:
                 return await self.references(name, args, state)
             if name == "recruiter_market":
                 area = str(args["area_id"]) if args.get("area_id") else None
-                limit, region = args.get("apify_limit"), args.get("rabota_region_id")
                 where = Where(avito_city=str(args.get("avito_city") or "all"),
-                              rabota_region=int(region) if region not in (None, "") else None,
+                              rabota_region=_whole(args, "rabota_region_id"),
                               abroad=str(args["abroad_location"]) if args.get("abroad_location") else None,
                               indeed_country=str(args.get("indeed_country") or "us").lower(), hh_area=area)
                 try:
@@ -475,7 +482,7 @@ class Shell:
                 return await snapshot(hh_client, str(args.get("text") or ""), area,
                                       str(args["trudvsem_region"]) if args.get("trudvsem_region") else None,
                                       boards=args.get("boards") or (), apify=apify_from_settings(self.secret),
-                                      where=where, limit=int(limit) if limit not in (None, "") else None)
+                                      where=where, limit=_whole(args, "apify_limit"))
             a = Assessments(self.service("-", state).client, state, clock=self.clock)
             kind, required = {"recruiter_compare": ("pair", ("resume_a_id", "resume_b_id")),
                               "recruiter_summary": ("summary", ("resume_id",))}[name]
@@ -580,7 +587,7 @@ class Shell:
         if tool_name not in CONFIRMS:
             return None
         try:
-            return self._ask(tool_name, args if isinstance(args, dict) else {}, str(session_id or ""),
+            return self._ask(tool_name, _given(args), str(session_id or ""),
                              str(tool_call_id or ""))
         except Exception as exc:  # noqa: BLE001 - see the docstring: any failure blocks the call
             return {"action": "block", "message": f"{PLUGIN}: the confirmation could not be prepared "
@@ -607,17 +614,19 @@ class Shell:
             state.close()
         card = text
         if kind in AGAIN:   # the whole preview is the plugin's message; the card names its code, which serves one card
-            posted = self.shown.pop(draft.id, None)
+            posted = self.shown.get(draft.id)
             if posted is None or posted[0] != seen(draft, text):
+                self.shown.pop(draft.id, None)
                 return {"action": "block", "message": NOT_SHOWN.format(again=AGAIN[kind])}
             card = batch_card(draft, view, posted[1]) if view is not None else save_card(draft, posted[1])
         why = display.unfit(card, self.platform())
         if why:
-            return {"action": "block", "message": why}
+            return {"action": "block", "message": why + self.batch_of_one(draft)}
         try:
             key = self.approvals.ask(draft.id, session, seen(draft, text), call)
         except Busy as exc:
-            return {"action": "block", "message": str(exc)}
+            return {"action": "block", "message": str(exc)}      # no card was shown: the code still serves
+        self.shown.pop(draft.id, None)
         return {"action": "approve", "message": card, "rule_key": key}
 
     def post_approval_response(self, pattern_key: str = "", choice: str = "", tool_call_id: str = "", **kwargs):
@@ -742,18 +751,38 @@ class Shell:
 
 
 READS = {
-    "hh_vacancies": lambda s, a: s.vacancies(int(a.get("page") or 0)),
+    "hh_vacancies": lambda s, a: s.vacancies(_whole(a, "page") or 0),
     "hh_response_collections": lambda s, a: s.collections(str(a.get("vacancy_id", ""))),
     "hh_responses": lambda s, a: s.responses(str(a.get("vacancy_id", "")), str(a.get("collection") or "response"),
-                                             int(a.get("page") or 0), int(a.get("per_page") or 20)),
+                                             _whole(a, "page") or 0, _whole(a, "per_page") or 20),
     "hh_response": lambda s, a: s.response(str(a.get("negotiation_id", ""))),
     "hh_resume": lambda s, a: s.resume(str(a.get("resume_id", ""))),
     "hh_resume_pdf": lambda s, a: s.resume_pdf(str(a.get("resume_id", ""))),
-    "hh_dictionaries": lambda s, a: s.dictionaries(a.get("names") or None),
+    "hh_dictionaries": lambda s, a: s.dictionaries(_names_of(a.get("names"))),
     "hh_vacancy_check": lambda s, a: _now(s.vacancy.check(a.get("fields") or {})),
     "hh_vacancy_publications": lambda s, a: s.vacancy.publications(str(a.get("area_id", "")),
                                                                    str(a.get("professional_role_id", ""))),
 }
+
+
+def _given(args) -> dict:
+    """The arguments a call really gives: a null is the same as nothing."""
+    return {k: v for k, v in args.items() if v is not None} if isinstance(args, dict) else {}
+
+
+def _whole(args: dict, name: str) -> int | None:
+    """A whole number of the call; None when it is not given."""
+    value = args.get(name)
+    if value in (None, ""):
+        return None
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise Refused(f"{name} must be a whole number.") from None
+
+
+def _names_of(value) -> list[str] | None:
+    return [value] if isinstance(value, str) and value else value or None
 
 
 async def _now(value):

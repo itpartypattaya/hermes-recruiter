@@ -39,12 +39,20 @@ def stems(text: str) -> set[str]:
 
 LEVELS = ("L0", "L1", "L2", "L3")
 MAX = {"profile": 1500, "item": 300, "competency": 90, "line": 200, "generalized": 90, "items": 12, "jobs": 20}
-NUMBER = re.compile(r"(?<![\w.,])\d+(?:[  ]\d{3}(?!\d))*(?:[.,]\d+)?")
+NUMBER = re.compile(r"(?<![\w.,])(?:\d{1,3}(?:[ \u00a0]\d{3}(?!\d))+|\d+)(?:[.,]\d+)?")      # «2022 150 сделок» is two numbers
 UNIT = re.compile(r"\s*(%|₽|\$|€|[A-Za-zА-Яа-яЁё]+\.?)")
 SAME_UNIT = (("проц", "%"), ("руб", "₽"), ("rub", "₽"), ("rur", "₽"), ("тыс", "тыс"), ("миллиа", "млрд"),
-             ("милл", "млн"), ("долл", "$"), ("usd", "$"), ("евро", "€"), ("eur", "€"), ("чел", "чело"))
+             ("милл", "млн"), ("долл", "$"), ("usd", "$"), ("евро", "€"), ("eur", "€"), ("чел", "чело"),
+             ("сотрудн", "чело"), ("подчин", "чело"), ("работник", "чело"))
 SCALES = ("тыс", "млн", "млрд")
 CURRENCIES = ("₽", "$", "€")
+MEASURED = {"%", "чело", *SCALES, *CURRENCIES}
+YEAR_NUMBER = re.compile(r"(?:19|20)\d{2}")
+IN_YEAR = re.compile(r"(?i)(?<!\w)(?:в|с|до|к|in|since)\s+$")
+YEARS_UNIT = {"год", "года", "году", "годы", "годо", "лет"}
+# after a number they say nothing about what is counted: «от 20 до 30 %», «2019 и 2020»
+LINK_WORDS = {"и", "а", "но", "или", "в", "во", "на", "с", "со", "до", "от", "по", "из", "за", "к", "ко", "о", "об", "у",
+              "для", "при", "не"}
 UP = re.compile(r"(?<![а-я])(рост|вырос|увелич|повыс|повыш|прирост|улучш)")
 DOWN = re.compile(r"(?<![а-я])(паден|упал|сниж|снизи|сокращ|сократ|уменьш|потер|отток|спад)")
 # the candidate's own pay: «желаемая зарплата 120 000», «Зарплата: 120 000»; «расчёт оклада 120 000 ₽» is a duty
@@ -107,6 +115,10 @@ def _word(text: str, end: int) -> tuple[str, int]:
     if not m:
         return "", end
     word = m.group(1).lower().replace("ё", "е")
+    if m.start(1) == end and word == "с":                 # «1С» of a Russian keyboard is «1C»
+        word = "c"
+    if word in LINK_WORDS:
+        return "", end
     for prefix, unit in SAME_UNIT:
         if word.startswith(prefix):
             return unit, m.end()
@@ -136,15 +148,26 @@ def claims(text: str) -> list[Claim]:
     out = []
     for m in NUMBER.finditer(text):
         unit, end = _word(text, m.end())
+        if unit not in YEARS_UNIT | MEASURED and YEAR_NUMBER.fullmatch(m.group()) and IN_YEAR.search(text[:m.start()][-12:]):
+            unit = ""                                     # «в 2020 запустил»: a year, not 2020 of something
         currency = _word(text, end)[0] if unit in SCALES else ""
         out.append(Claim(_number(m.group()), unit, currency if currency in CURRENCIES else "",
                          _direction(text, m.start())))
     return out
 
 
+def _same_unit(claim: Claim, base: Claim) -> bool:
+    """«в 2020 году» is the year of «2020 — запуск филиала», «1 год» is «1 года»; «2020 сделок» is no year."""
+    if not claim.unit or claim.unit == base.unit:
+        return True
+    if YEAR_NUMBER.fullmatch(claim.number) and claim.unit in YEARS_UNIT | {"г", "гг"}:
+        return base.unit not in MEASURED
+    return {claim.unit, base.unit} <= YEARS_UNIT
+
+
 def supported(claim: Claim, base: str) -> bool:
     """The same number with the same unit and currency is in the base, and not with the opposite direction."""
-    return any(b.number == claim.number and (not claim.unit or b.unit == claim.unit)
+    return any(b.number == claim.number and _same_unit(claim, b)
                and (not claim.currency or b.currency == claim.currency)
                and not (claim.direction and b.direction and claim.direction != b.direction)
                for b in claims(base))
@@ -163,19 +186,26 @@ def names_in(text: str, name: str) -> bool:
     word = name.strip().replace("ё", "е").replace("Ё", "Е")
     if not word or " " in word:
         return bool(word) and contains(text, word)
+    last = word[-1].lower()
     if len(word) > 5:
         stem, ending = word[:-1], ENDING
-    elif len(word) >= 4 and word[-1].lower() in "аяйь":
-        stem, ending = word[:-1], SHORT_ENDING
-    else:
-        stem, ending = word, ENDING
+    elif last in "аяйь":
+        stem, ending = word[:-1], SHORT_ENDING if len(word) > 3 else FULL_ENDING
+    else:                                   # «Ли» does not change; «Пак» — «Пака», not «Пакет»
+        stem, ending = word, CASE_ENDING if last in "бвгджзклмнпрстфхцчшщ" else NO_ENDING
     stem = stem[:1].upper() + stem[1:].lower()
     body = text.replace("ё", "е").replace("Ё", "Е")
-    return any(re.search(r"(?<![0-9A-Za-zА-Яа-я])" + re.escape(s) + ending, body) for s in (stem, stem.upper()))
+    stems = [stem] + ([FLEETING[stem.lower()]] if stem.lower() in FLEETING else [])
+    return any(re.search(r"(?<![0-9A-Za-zА-Яа-я])" + re.escape(s) + ending, body)
+               for one in stems for s in (one, one.upper()))
 
 
 ENDING = r"[A-Za-zА-Яа-я]{0,3}(?![0-9A-Za-zА-Яа-я])"     # a case ending, not another word: «Вектора», not «Векторизация»
-SHORT_ENDING = r"(?:а|я|е|и|ы|у|ю|ой|ей|ем|ом|ь|й)?(?![0-9A-Za-zА-Яа-я])"
+FLEETING = {"лев": "Льв", "павел": "Павл"}               # «Льва», «Павлу»
+NO_ENDING = r"(?![0-9A-Za-zА-Яа-я])"
+FULL_ENDING = r"(?i:а|я|е|и|ы|у|ю|ой|ей|ем|ом|ь|й)" + NO_ENDING
+SHORT_ENDING = r"(?i:а|я|е|и|ы|у|ю|ой|ей|ем|ом|ь|й)?" + NO_ENDING
+CASE_ENDING = r"(?i:а|у|е|ы|ом|ем|ым|ой|ых|ыми|ам|ами|ах)?" + NO_ENDING      # of a name on a consonant
 
 
 def _word_stem(word: str) -> str:
@@ -614,25 +644,54 @@ def _generalized(phrase: str, base: str, companies: list[str], where: str) -> li
 
 # ── the level ────────────────────────────────────────────────────────────────
 
-def employer_in(text: str, company: str) -> bool:
-    """An employer's name in any case form, written as a name: «Тестоград» also as «Тестограда», «Новый Вектор» as
-    «Нового Вектора»; not «Векторизация» (another word) or «вектор» in lower case."""
-    core = core_name(company)
-    edge = r"(?<![0-9A-Za-zА-Яа-яЁё])"
-    if contains(text, company) or (len(core) >= 3 and any(               # the name as written (or in capitals)
-            re.search(edge + re.escape(c) + r"(?![0-9A-Za-zА-Яа-яЁё])", text) for c in (core, core.upper()))):
-        return True
-    words = core.replace("ё", "е").replace("Ё", "Е").split()
+def _employer_patterns(company: str) -> list[re.Pattern]:
+    """How an employer's name may stand in a text (ё written as е)."""
+    def even(s: str) -> str:
+        return s.replace("ё", "е").replace("Ё", "Е")
+    core, before = even(core_name(company)), r"(?<![0-9A-Za-zА-Яа-я])"
+    out = []
+    if company.strip():                                                 # as written, in any case
+        out.append(re.compile(before + r"\s+".join(re.escape(w) for w in even(company).split()) + NO_ENDING, re.I))
+    if len(core) >= 3:                                                  # the name as written (or in capitals)
+        out += [re.compile(before + re.escape(c) + NO_ENDING) for c in (core, core.upper())]
+    words = core.split()
     if not words or (len(words) == 1 and len(core) < 4):
-        return False
+        return out
     stems = [w[:-1] if len(w) > 5 else w for w in words] if len(words) == 1 else [_word_stem(w) for w in words]
 
     def pattern(parts: list[str]) -> str:
         if len(parts) == 1:                                      # «Рестософт-Приме» → «…-Примера»
             return re.escape(parts[0]) + ENDING
-        return r"\s+".join(re.escape(p) + r"[A-Za-zА-Яа-я]{0,4}" for p in parts) + r"(?![0-9A-Za-zА-Яа-я])"
+        return r"\s+".join(re.escape(p) + r"[A-Za-zА-Яа-я]{0,4}" for p in parts) + NO_ENDING
+    return out + [re.compile(before + pattern(p)) for p in (stems, [s.upper() for s in stems])]
+
+
+def employer_in(text: str, company: str) -> bool:
+    """An employer's name in any case form, written as a name: «Тестоград» also as «Тестограда», «Новый Вектор» as
+    «Нового Вектора»; not «Векторизация» (another word) or «вектор» in lower case."""
     body = text.replace("ё", "е").replace("Ё", "Е")
-    return any(re.search(r"(?<![0-9A-Za-zА-Яа-я])" + pattern(p), body) for p in (stems, [s.upper() for s in stems]))
+    return any(p.search(body) for p in _employer_patterns(company))
+
+
+_LEGAL_FORM = r"(?<!\w)(?:ооо|оао|зао|пао|ао|ип|нко|ано|фгуп|муп|гуп|llc|ltd|inc|gmbh)(?!\w)\.?"
+_EMPTY = re.compile(rf"(?i)(?:{_LEGAL_FORM}\s*)?[«\"“„(]\s*[»\"”“)]")
+_HANGING = re.compile(rf"(?i)(?:[\s,;:·|/–—-]+|(?<!\w)(?:в|во|на|at|компани[ияюей]+)|{_LEGAL_FORM})$")
+
+
+def without_employers(text: str, companies) -> str:
+    """A line the program takes from the resume («Директор магазина Тестоград») without the employers' names; "" when
+    it held nothing else. The model does not write such a line, so it cannot take the name out itself."""
+    out = text
+    for company in companies:
+        for p in _employer_patterns(company):
+            while m := p.search(out.replace("ё", "е").replace("Ё", "Е")):
+                out = out[:m.start()] + " " + out[m.end():]
+    if out == text:
+        return text
+    out = re.sub(r"\s+(?=[,.;:)])", "", " ".join(_EMPTY.sub(" ", out).split())).lstrip(" ,;:·|/–—-")
+    while (shorter := _HANGING.sub("", out)) != out:
+        out = shorter
+    return out
 
 
 def _hidden(text: str, item: str) -> bool:
@@ -643,6 +702,13 @@ def _hidden(text: str, item: str) -> bool:
     if core_name(item) != item.strip() or re.search(r"[«»\"“”„]", item):
         return employer_in(text, item)
     return any(names_in(text, word) for word in item.split() if len(word) >= 3)
+
+
+def _without_header(text: str, source: CvSource) -> str:
+    """The text without the program's own line of the city and the conditions: Vladimir of the city of Vladimir."""
+    if not source.structured or not source.meta:
+        return text
+    return re.sub(r"\s+".join(re.escape(w) for w in " · ".join(source.meta).split()), " ", text, count=1)
 
 
 def level_problems(text: str, source: CvSource, level: str, hide: list[str], allowed: tuple[str, ...] = (),
@@ -672,7 +738,7 @@ def level_problems(text: str, source: CvSource, level: str, hide: list[str], all
             problems.append("the age")
         if source.birth and source.birth in text:
             problems.append("the birth date")
-        if any(names_in(text, name) for name in source.names):
+        if any(names_in(_without_header(text, source), name) for name in source.names):
             problems.append(f"the candidate's name must be hidden at {level}")
     if level == "L3":
         companies = [job.company for job in source.jobs] if source.structured else list(employers)

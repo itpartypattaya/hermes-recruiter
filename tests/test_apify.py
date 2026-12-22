@@ -127,6 +127,9 @@ class Base(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.home = Path(tmp.name)
+        pause = mock.patch.object(A, "RETRY_PAUSE_S", 0, create=True)
+        pause.start()
+        self.addCleanup(pause.stop)
         (self.home / "hh_tokens.json").write_text(json.dumps({"access_token": "A1", "refresh_token": "R1"}),
                                                   encoding="utf-8")
         self.client = HHClient(HHConfig.from_settings(SETTINGS, self.home))
@@ -323,6 +326,19 @@ class Pay(Base):
                                                                 "max": 5_000})
         self.assertEqual(out["sources"]["indeed"]["listings"], 1)
 
+    def test_dollars_of_other_countries_are_not_us_dollars(self):
+        for pay, expected in (("CA$120,000.00/yr - CA$144,000.00/yr", (10_000, 12_000, "CAD")),
+                               ("C$6,000/mo", (6_000, 6_000, "CAD")), ("A$120,000/yr", (10_000, 10_000, "AUD")),
+                               ("AU$120,000/yr", (10_000, 10_000, "AUD")), ("NZ$120,000/yr", (10_000, 10_000, "NZD")),
+                               ("S$6,000/mo", (6_000, 6_000, "SGD")), ("HK$60,000/mo", (60_000, 60_000, "HKD")),
+                               ("US$120,000/yr", (10_000, 10_000, "$")), ("$120,000/yr", (10_000, 10_000, "$")),
+                               ("Q$120,000/yr", (None, None, "RUB"))):
+            self.assertEqual(A.abroad_text(pay), expected, pay)
+        fake = FakeApify([linkedin(1, "$120,000/yr"), linkedin(2, "CA$240,000/yr")])
+        out = self.snap(fake, ["linkedin"], where=A.Where(abroad="Toronto, Canada"))
+        self.assertEqual(out["sources"]["linkedin $"]["from"], {"n": 1, "median": 10_000, "min": 10_000, "max": 10_000})
+        self.assertEqual(out["sources"]["linkedin CAD"]["from"]["median"], 20_000)
+
     def test_hh_table_rows_are_as_before(self):
         out = self.snap(None, [])
         self.assertEqual(list(out["sources"]), ["hh_net", "trudvsem"])
@@ -398,6 +414,51 @@ class Failures(Base):
         self.assertTrue(fake.aborted)
         self.assertEqual(out["apify"][0]["status"], "ABORTED")
         self.assertEqual(out["apify"][0]["items"], 1)
+
+    def flaky(self, fake, failures):
+        """Apify answers each path of `failures` with the errors listed first, then as usual."""
+        now = [0.0]
+
+        async def request(method, path, params, body):
+            now[0] += 1
+            for part, errors in failures.items():
+                if part in path and errors:
+                    error = errors.pop(0)
+                    if isinstance(error, Exception):
+                        raise error
+                    return error, None
+            return await fake(method, path, params, body)
+        return A.Apify(TOKEN, 0.25, request=request, clock=lambda: now[0], deadline=60)
+
+    def test_a_failing_poll_or_read_does_not_lose_a_paid_run(self):
+        fake = FakeApify([avito(1, "от 60 000 ₽")])
+        account = self.flaky(fake, {"/actor-runs/": [502, A.ApifyError("Apify could not be reached (TimeoutError)"), 429],
+                                    "/datasets/": [503]})
+        out = run(M.snapshot(self.client, "менеджер", fetch=tv_fetch([]), boards=["avito"], apify=account))
+        self.assertEqual((out["apify"][0]["status"], out["apify"][0]["items"]), ("SUCCEEDED", 1))
+        self.assertEqual(len(fake.started()), 1)                      # paid once
+
+    def test_polls_that_fail_to_the_deadline_abort_the_run_and_read_what_it_got(self):
+        fake = FakeApify([avito(1, "от 60 000 ₽")])
+        errors = [502] * 500
+        inner = self.flaky(fake, {})
+
+        async def request(method, path, params, body):
+            if method == "GET" and path.startswith("/actor-runs/"):
+                inner.clock()
+                await inner._request("GET", "/actor-runs/RunA1", {}, None)      # time goes
+                return errors.pop(0), None
+            return await inner._request(method, path, params, body)
+        account = A.Apify(TOKEN, 0.25, request=request, clock=inner.clock, deadline=60)
+        out = run(M.snapshot(self.client, "менеджер", fetch=tv_fetch([]), boards=["avito"], apify=account))
+        self.assertTrue(fake.aborted)
+        self.assertEqual((out["apify"][0]["status"], out["apify"][0]["items"]), ("ABORTED", 1))
+
+    def test_a_token_refused_mid_run_is_told_at_once(self):
+        fake = FakeApify([avito(1, "от 60 000 ₽")])
+        out = run(M.snapshot(self.client, "менеджер", fetch=tv_fetch([]), boards=["avito"],
+                             apify=self.flaky(fake, {"/actor-runs/": [401]})))
+        self.assertIn("401", out["failed"][-1])
 
     def test_a_failed_run_with_nothing_is_a_note(self):
         out = self.snap(FakeApify([], statuses=["FAILED"]), ["avito"])

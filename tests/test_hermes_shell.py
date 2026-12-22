@@ -92,6 +92,17 @@ class Approval(Base):
         self.assertIn(d["candidate"], shown)
         self.assertIn(d["vacancy"], shown)
 
+    def test_a_null_text_makes_no_draft(self):
+        """A model may pass null for a text it does not have; the candidate must never get the word «None»."""
+        for name, args in (("hh_message_draft", {"negotiation_id": NID}),
+                           ("hh_message_batch_draft", {"negotiation_ids": [NID]})):
+            with self.subTest(name):
+                self.gateway()
+                out = self.hermes.call(name, {**args, "text": None})
+                self.assertIn("message is empty", out.get("error", ""), out)
+                self.assertNotIn("draft_id", out)
+        self.assertEqual(self.sent(), [])
+
     def test_a_refusal_or_no_answer_sends_nothing_and_the_draft_stays(self):
         d = self.draft()
         for answer in ("deny", "timeout", "cancelled", "notify_failed"):
@@ -536,6 +547,13 @@ class Vacancies(Base):
         self.assertEqual(len(self.hh.publish_writes()), 1)
         self.assertIn("«Стандарт» (доступно: 9); спишется 1 из пакета 6000001 (в нём 7", self.hermes.asked[-1])
 
+    def test_only_a_true_flag_asks_for_a_second_paid_publication(self):
+        """The word «false» is not a yes: the draft is made as if the flag was not given."""
+        out = self.hermes.call("hh_vacancy_publish_draft", {"hh_draft_id": self.DRAFT, "retry_unknown": "false"})
+        self.assertIn("draft_id", out, out)
+        out = self.hermes.call("hh_vacancy_publish_draft", {"hh_draft_id": self.DRAFT, "retry_unknown": True})
+        self.assertIn("retry_unknown is only for", out.get("error", ""), out)
+
     def test_yolo_or_a_skipped_hook_publish_nothing(self):
         d = self.publish_draft()
         out = self.hermes.dispatch("hh_vacancy_publish_confirm", {"draft_id": d["draft_id"], "hh_draft_id": self.DRAFT})
@@ -696,6 +714,22 @@ class ApprovalBelongsToTheCall(Base):
             out = shell.pre_tool_call(tool_name="hh_message_confirm", session_id="s1", tool_call_id="",
                                       args={"draft_id": d["draft_id"], "negotiation_id": NID, "text": d["text"]})
             self.assertEqual(out["action"], "block", out)
+
+
+class ArgumentsOfTheModel(Base):
+    def test_a_value_of_another_type_is_refused_in_words(self):
+        for name, args, field in (("hh_responses", {"vacancy_id": "1", "per_page": "двадцать"}, "per_page"),
+                                  ("hh_vacancies", {"page": "первая"}, "page"),
+                                  ("hh_vacancies", {"page": [1]}, "page"),
+                                  ("recruiter_market", {"text": "менеджер", "apify_limit": "много"}, "apify_limit")):
+            out = self.hermes.call(name, args)
+            self.assertIn(f"{field} must be a whole number", out.get("error", ""), (name, out))
+
+    def test_one_name_may_come_as_a_string_and_a_null_is_not_given(self):
+        listed = self.hermes.call("hh_dictionaries", {"names": ["employment"]})
+        self.assertEqual(self.hermes.call("hh_dictionaries", {"names": "employment"}), listed)
+        self.assertEqual(set(listed), {"employment"})
+        self.assertEqual(self.hermes.call("hh_vacancies", {"page": None}), self.hermes.call("hh_vacancies", {"page": "0"}))
 
 
 class OneQuestionAtATime(Base):

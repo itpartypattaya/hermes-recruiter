@@ -4,7 +4,7 @@ Every fact the model writes names ONE element of the resume (one job, one educat
 on: the organization, the period, the position and quotes. The code looks each of them up inside that element
 only (recruiter.core.grounding.locate_within), so a company of one job with the period or the figures of another
 does not pass even though each exists somewhere in the resume. Every number of the fact's text must stand in the
-same element, and so must a name in quotes. A fact that fails any of this is removed (and listed for the model to
+same element and count the same thing there, and so must a name in quotes. A strength or a risk needs a quote. A fact that fails any of this is removed (and listed for the model to
 fix); a position that is not found word for word stays with a warning, because a fair rewording of a job title
 is allowed. Interview questions may not bring numbers or names the resume does not have.
 """
@@ -18,20 +18,21 @@ from recruiter.assess import comparison as C
 from recruiter.assess.source import MARKER, Source
 from recruiter.assess.task import Prepared, Task, bind, check_echo, new_task
 from recruiter.core.grounding import locate, locate_within
+from recruiter.cv import contract
 
 PROMPT = "summary.txt"
 LIMITS = {"profile": 4, "strengths": 5, "risks": 5, "questions": 6}
 MAX_QUOTES = 3
 HARD = ("organization", "period")
 
-THOUSANDS = re.compile(r"(?<=\d)[   ](?=\d{3}(?!\d))")
+THOUSANDS = re.compile(r"(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)")      # «120 000», not «2022 150»
 NAME_IN_QUOTES = re.compile(r"[«\"„“]([^«»\"„“”]{2,80})[»\"“”]")
 
 
 def numbers(text: str) -> set[str]:
     """Numbers of a text as written: "120 000" is one number, "0,30" and "1.5" keep their decimals (a comma read as
     a dot), so "30" is not found in "0,30"; the "[eN]" labels of the code do not count."""
-    text = THOUSANDS.sub("", MARKER.sub("", text))
+    text = THOUSANDS.sub(lambda m: re.sub(r"\s", "", m.group()), MARKER.sub("", text))
     return {n.replace(",", ".") for n in re.findall(r"\d+(?:[.,]\d+)*", text)}
 
 
@@ -191,13 +192,17 @@ def ground_fact(resume: Source, item: dict, section: str) -> tuple[str, Fact | N
         else:
             anchors += 1
     in_element = numbers(text[start:end])
-    for n in sorted(numbers(item["text"]) - in_element):
-        reasons.append(f"the number {n} is not in {element.id}")
+    missing = sorted(numbers(item["text"]) - in_element)
+    reasons += [f"the number {n} is not in {element.id}" for n in missing]
+    if not missing:
+        body = MARKER.sub("", text[start:end])
+        reasons += [f"«{c}» is not in {element.id}: the number stands there with another unit or direction"
+                    for c in contract.claims(item["text"]) if not _counted(c, body)]
     for name in NAME_IN_QUOTES.findall(item["text"]):
         if locate_within(text, name, start, end) is None:
             reasons.append(f"the name «{name}» is not in {element.id}")
-    if section == "risks" and not quotes:
-        reasons.append("a risk needs a quote of the resume that shows it")
+    if section in ("risks", "strengths") and not quotes:
+        reasons.append(f"a {section[:-1]} needs a quote of the resume that shows it")
     elif not quotes and not anchors:
         reasons.append("nothing found to check the fact against: give the organization, period, position or a "
                        "quote as they stand in the resume")
@@ -209,6 +214,16 @@ def ground_fact(resume: Source, item: dict, section: str) -> tuple[str, Fact | N
     if not resume.structured and not _held_by_one_quote(text, item, quotes):
         return TO_CHECK, fact, notes + ["not_in_one_quote"]
     return KEPT, fact, notes
+
+
+def _counted(claim: contract.Claim, base: str) -> bool:
+    """The number counts the same thing in the base. A plain noun may be missing there («Штат: 12» — «12 человек»), a
+    percent, a currency or a scale may not."""
+    if contract.supported(claim, base):
+        return True
+    return claim.unit not in contract.MEASURED - {"чело"} and any(
+        b.number == claim.number and not b.unit and not (claim.direction and b.direction and claim.direction != b.direction)
+        for b in contract.claims(base))
 
 
 def _held_by_one_quote(text: str, item: dict, quotes: list) -> bool:

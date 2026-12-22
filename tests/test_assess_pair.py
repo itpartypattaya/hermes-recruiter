@@ -118,6 +118,14 @@ class PairTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(ranking_wording({"verdict": text}), [])
 
+    def test_inviting_a_candidate_to_a_call_ranks_only_when_it_names_one(self):
+        for text in ("Стоит пригласить кандидата на звонок и уточнить стаж.",
+                     "Рекомендуется пригласить кандидатов на интервью и сверить цифры."):
+            self.assertEqual(ranking_wording({"verdict": text}), [], text)
+        for text in ("Стоит пригласить кандидата Б.", "Рекомендую пригласить кандидата А на интервью.",
+                     "Рекомендую нанять кандидата с опытом в 1С."):
+            self.assertTrue(ranking_wording({"verdict": text}), text)
+
     def test_ranking_findings_are_refused(self):
         answer = self.answer()
         answer["findings"][0].update(category="requirement_gap", severity="high")
