@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.1.5 — 2026-12-23
+
+The model gets an hh.ru resume without the candidate's contacts and other personal fields it does not need; the whole
+resume and its PDF are the owner's choice.
 
 **This changes what your agent answers.** `hh_resume` no longer gives the model the candidate's contacts, sex,
 citizenship, recommenders, certificates, portfolio and links; the name and the birth date stay. `hh_resume_pdf` is off.
