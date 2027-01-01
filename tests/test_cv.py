@@ -25,6 +25,7 @@ import asyncio
 import copy
 import json
 import os
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -1062,6 +1063,14 @@ class Manifest(unittest.TestCase):
         self.assertIn('"pypdf', project)
         self.assertIn('"reportlab', project)
         self.assertTrue((root / "recruiter" / "cv" / "fonts" / "LICENSE").is_file())
+
+    def test_the_plugin_installs_beside_the_pypdf_hermes_pins(self):
+        """Hermes resolves a plugin's dependencies together with its own exact pins: 6.21.4 in 1.1.2, 7.2.0 on main since
+        28.12.2026. A range without one of them makes the whole environment unsolvable, and the plugin does not load."""
+        project = (Path(__file__).parent.parent / "pyproject.toml").read_text(encoding="utf-8")
+        low, high = re.search(r'"pypdf>=(\d+),<(\d+)"', project).groups()
+        for pinned in ("6.21.4", "7.2.0"):
+            self.assertTrue(int(low) <= int(pinned.split(".")[0]) < int(high), pinned)
 
 
 if __name__ == "__main__":
