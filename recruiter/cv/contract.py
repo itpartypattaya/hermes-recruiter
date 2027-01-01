@@ -191,11 +191,31 @@ def contains(text: str, needle: str) -> bool:
 
 
 def names_in(text: str, name: str) -> bool:
-    """A name in any case form — «Алексей» also as «Алексея», «Примеров» as «Примерова» — written as a name, with
-    a capital (or in capitals): the word «примеров» in «университет примеров» is not the surname."""
-    word = name.strip().replace("ё", "е").replace("Ё", "Е")
-    if not word or " " in word:
-        return bool(word) and contains(text, word)
+    """A name in any case form — «Алексей» also as «Алексея», «Примеров» as «Примерова», «Примеров-Образцов» as
+    «Примерова-Образцова» — written as a name, with a capital: the word «примеров» in «университет примеров» is not
+    the surname. Inside a name the letters may be of any case («МакПример», «ПРИМЕРОВ»)."""
+    parts = NAME_PART.findall(name.replace("ё", "е").replace("Ё", "Е"))
+    if not parts:
+        return False
+    if " " in name.strip() and contains(text, name):                # several words as they are, in any letters
+        return True
+
+    def capital(part: str) -> str:                      # «дер» of «ван дер Пример» is written small
+        return "" if len(parts) > 1 and part[0].islower() else f"(?={re.escape(part[0].upper())})"
+    form = capital(parts[0]) + (_name_form(parts[0]) if len(parts[0]) > 1 or len(parts) > 1
+                                else re.escape(parts[0].upper()) + r"\.")                # an initial, not the word «А»
+    for part in parts[1:]:                              # «Анна-мария» is the name, «Ли на» is not «Ли На»
+        form += rf"(?:{NAME_HYPHEN}|\s{{1,3}}{capital(part)})" + _name_form(part)
+    return re.search(r"(?<![0-9A-Za-zА-Яа-я])" + form, text.replace("ё", "е").replace("Ё", "Е")) is not None
+
+
+def name_parts(name: str) -> list[str]:
+    """«Примеров-Образцов» → «Примеров», «Образцов»: one half of a double surname tells who the person is as well."""
+    return [part for part in NAME_PART.findall(name) if len(part) >= 3]
+
+
+def _name_form(word: str) -> str:
+    """One word of a name (ё written as е) in its case forms, the letters of any case."""
     last = word[-1].lower()
     if len(word) > 5:
         stem, ending = word[:-1], ENDING
@@ -203,16 +223,16 @@ def names_in(text: str, name: str) -> bool:
         stem, ending = word[:-1], SHORT_ENDING if len(word) > 3 else FULL_ENDING
     else:                                   # «Ли» does not change; «Пак» — «Пака», not «Пакет»
         stem, ending = word, CASE_ENDING if last in "бвгджзклмнпрстфхцчшщ" else NO_ENDING
-    whole = word.upper()
-    stem = stem[:1].upper() + stem[1:].lower()
-    body = text.replace("ё", "е").replace("Ё", "Е")
+    if not stem:
+        return word + NO_ENDING
+    if len(stem) == 1 and ending is FULL_ENDING:                    # in capitals «Ия» only as it is: «ИИ» is another word
+        return f"(?:{stem.upper()}{ending}|{word.upper()}{NO_ENDING})"
     stems = [stem] + ([FLEETING[stem.lower()]] if stem.lower() in FLEETING else [])
-    forms = [re.escape(one) + ending for one in stems]
-    # in capitals the endings are capitals too; of «Ия» only the name itself: «ИИ» is another word
-    forms += [re.escape(one.upper()) + f"(?i:{ending})" for one in stems] if len(stem) > 1 else [whole + NO_ENDING]
-    return any(re.search(r"(?<![0-9A-Za-zА-Яа-я])" + form, body) for form in forms)
+    return f"(?i:(?:{'|'.join(map(re.escape, stems))}){ending})"
 
 
+NAME_PART = re.compile(r"[^\W_]+")
+NAME_HYPHEN = r"\s{0,3}[\-\u2010-\u2015\u2212'\u2019\u02bc`]\s{0,3}"        # «О'Пример» too
 ENDING = r"[A-Za-zА-Яа-я]{0,3}(?![0-9A-Za-zА-Яа-я])"     # a case ending, not another word: «Вектора», not «Векторизация»
 FLEETING = {"лев": "Льв", "павел": "Павл"}               # «Льва», «Павлу»
 NO_ENDING = r"(?![0-9A-Za-zА-Яа-я])"
@@ -715,7 +735,10 @@ def _hidden(text: str, item: str) -> bool:
         return True
     if core_name(item) != item.strip() or re.search(r"[«»\"“”„]", item):
         return employer_in(text, item)
-    return any(names_in(text, word) for word in item.split() if len(word) >= 3)
+    words = item.split()
+    if len(words) > 1:                          # a person: a half of the surname too; «Альфа-Банк» alone is not «Банк»
+        words += name_parts(item)
+    return any(names_in(text, word) for word in words if len(word) >= 3)
 
 
 def _without_header(text: str, source: CvSource) -> str:
@@ -752,7 +775,8 @@ def level_problems(text: str, source: CvSource, level: str, hide: list[str], all
             problems.append("the age")
         if source.birth and source.birth in text:
             problems.append("the birth date")
-        if any(names_in(_without_header(text, source), name) for name in source.names):
+        body = _without_header(text, source)
+        if any(names_in(body, x) for name in source.names for x in (name, *name_parts(name))):
             problems.append(f"the candidate's name must be hidden at {level}")
     if level == "L3":
         companies = [job.company for job in source.jobs] if source.structured else list(employers)

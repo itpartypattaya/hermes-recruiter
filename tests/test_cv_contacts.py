@@ -9,6 +9,7 @@ Requirements (plan v0.2, «Клиентская версия резюме»):
   one of them does.
 - Redaction changes nothing outside the found spans.
 """
+import time
 import unittest
 
 from recruiter.cv import contacts as C
@@ -127,7 +128,7 @@ class Find(unittest.TestCase):
         # the same hyphen before a contact itself, or a spaced one before a handle, still marks a contact
         # a handle is Latin, a compound word is Russian: «Telegram-samplehandle» in a contact line is a contact
         for text in ("Telegram-@ivan_jobs", "WhatsApp-+7 (000) 000-45-67", "ТГ-t.me/ivan_jobs", "Telegram - ivan_jobs",
-                     "Skype-ivan.petrov99", "Contact: Telegram-samplehandle", "Skype-ivanpetrov"):
+                     "Skype-ivan.petrov99", "Contact: Telegram-samplehandle", "Skype-ivanpetrov", "Telegram-bot"):
             with self.subTest(text=text):
                 self.assertEqual([c.kind for c in C.personal(text)], ["messenger"], text)
 
@@ -163,10 +164,74 @@ class Find(unittest.TestCase):
                            ("Почта ivan@example.com. Готов к переезду.", "Почта [контакт удалён]. Готов к переезду."),
                            ("ivan@example.org!", "[контакт удалён]!"),
                            ("WhatsApp: 000 000-00-34", "[контакт удалён]"),
-                           ("(020) 2015-2020", "([контакт удалён]"),          # a code in brackets, then years-like digits
+                           ("(020) 2015-2020", "[контакт удалён]"),           # a code in brackets, then years-like digits
                            ("020 794-60 123", "[контакт удалён]")):
             with self.subTest(text=text):
                 self.assertEqual(C.redact(text)[0], left)
+
+    def test_a_nick_of_a_messenger_leaves_nothing_for_the_model(self):
+        """Review of 01.01.2027: 0.1.5 promised to cut messengers out of free text, and these went to the model."""
+        cut = C.MARKER
+        for text, left in (
+                ("skype: live:ivan.petrov", cut), ("Skype: live:.cid.1a2b3c4d5e6f7a8b", cut), ("Skype live:ivan.petrov", cut),
+                ("Skype live:.cid.1a2b3c", cut), ("Skype: ivan.petrov@example.com", cut), ("Skype: live:ivan.petrov@example.com", cut),
+                ("Контакты — Telegram: 123456", f"Контакты — {cut}"),               # a number is a Telegram id too
+                ("discord: ivan#1234", cut), ("Дискорд: ivan#1234", cut), ("Discord ivan#1234", cut),
+                ("max: ivanpetrov", cut), ("Telegram/Max: ivanpetrov", f"Telegram/{cut}"), ("Zoom: ivan.petrov", cut),
+                ("Telegram ivanpetrov", cut), ("Skype ivan.petrov", cut), ("мой телеграм ivanpetrov", f"мой {cut}"),
+                ("О себе\nTelegram ivanpetrov\nОпыт 10 лет", f"О себе\n{cut}\nОпыт 10 лет"),
+                ("Тула, Telegram ivanpetrov, готов к переезду", f"Тула, {cut}, готов к переезду"),
+                ("Пишите в телеграм IvanPetrov, отвечу", f"Пишите в {cut}, отвечу"),
+                ("My Telegram is ivanpetrov", f"My {cut}"), ("Контакты в телеграме: ivan_jobs", f"Контакты в {cut}"),
+                ("+7 (000) 000-00-55 / Telegram ivanpetrov", f"{cut} / {cut}"),
+                ("ivan@example.com Telegram ivanpetrov", f"{cut} {cut}"),
+                ("Skype ivan.petrov Telegram ivanpetrov", f"{cut} {cut}")):
+            with self.subTest(text=text):
+                self.assertEqual(C.redact(text)[0], left)
+                self.assertTrue(C.personal(text))                       # nor is a client version released with it
+
+    def test_work_with_a_messenger_stays_in_the_text(self):
+        """A recruiter selects by it, and a client version that names it must not be refused as holding a contact."""
+        for text in ("Telegram Ads", "ТГ-канал", "WhatsApp - рассылки", "Skype for Business", "Telegram bot", "Telegram Premium",
+                     "Telegram marketing", "Telegram automation", "WhatsApp Business API", "Zoom API, Telegram Bot API",
+                     "Навыки: Telegram outreach, cold calls", "Настройка Telegram retargeting кампаний",
+                     "Telegram performance-маркетинг", "Python, Telegram aiogram", "telegram whatsapp viber",
+                     "Managed clients in WhatsApp daily.", "Мой Telegram Premium аккаунт", "Связь с клиентами в Telegram Business",
+                     "Discord-сервер на 5 000 участников", "Telegram — 300 подписчиков", "Discord: 1500 участников",
+                     "Discord: community moderation and onboarding", "Telegram: Ads и боты", "Skills: Telegram commerce, Excel", "Вёл Discord, Slack", "Discord community managers",
+                     "min/max: float32", "3ds Max: corona, vray", "Max: 500", "iPhone 15 Pro Max: продажи",
+                     "Zoom: вебинары и встречи", "Zoom: webinars, calls", "Zoom calls, Telegram chats", "go live: january"):
+            with self.subTest(text=text):
+                self.assertEqual(C.redact(text)[0], text)
+                self.assertEqual(C.personal(text), ())
+
+    def test_a_city_code_in_brackets_and_a_second_phone(self):
+        cut = C.MARKER
+        for text, left in (("(000) 123-45-67", cut), ("Тел. (000) 123-45-67, звоните", f"Тел. {cut}, звоните"),
+                           # the words about people made a figure of it, and the phone stayed whole
+                           ("Команда 12 человек (000) 123-45-67", f"Команда 12 человек {cut}"),
+                           ("8 000 000 00 55 8 000 000 00 66", f"{cut} {cut}"),
+                           ("(8 000 000 00 55)", f"({cut})"),
+                           ("Тел.: +7 (000)" + " " * 72 + "000-00-55", f"Тел.: {cut}"),       # a PDF spreads a line
+                           ("Отдел (2019) 2020-2024 проектов", "Отдел (2019) 2020-2024 проектов")):
+            with self.subTest(text=text):
+                self.assertEqual(C.redact(text)[0], left)
+
+    def test_the_tax_number_of_a_company_is_not_a_phone_a_persons_own_stays_cut(self):
+        for text in ("ООО Пример, ИНН 4000000001", "ИНН/КПП: 4000000001", "ОГРН 1000000000001"):
+            self.assertEqual(C.redact(text)[0], text)
+        for text, left in (("ИНН 400000000112", "ИНН [контакт удалён]"), ("ОГРНИП 300000000000001", "ОГРНИП [контакт удалён]"),
+                           ("ИНН 4000000001, тел. 8 000 000 00 55", "ИНН 4000000001, тел. [контакт удалён]")):
+            self.assertEqual(C.redact(text)[0], left)
+
+    def test_a_hostile_text_does_not_hang_the_search(self):
+        """A candidate types what they like; the time must grow with the length, not with its square. The limit is ~50
+        times what these take on a laptop: a search that looks at the whole run for each number took 20 seconds."""
+        for text in ("8 000 000 00 55 " * 30_000, "1 " * 20_000, "1-" * 20_000 + "x", "(1)" * 15_000, "skype: live:" * 4_000, "telegram" + " " * 50_000 + "!",
+                     "telegram a" + "." * 40_000, "max: a-" * 7_000, "мой telegram " * 4_000, "a." * 20_000 + "@", "zoom -" * 8_000):
+            started = time.perf_counter()
+            C.find(text)
+            self.assertLess(time.perf_counter() - started, 10, text[:20])
 
     def test_a_personal_page_is_personal_on_any_host_of_the_network(self):
         for link in ("https://www.linkedin.com/in/test_user", "ru.linkedin.com/in/test_user", "https://m.vk.com/test_user",
@@ -198,6 +263,7 @@ class Personal(unittest.TestCase):
         header = ("Подготовлено Demo Recruiting · hello@example.com · 8 000 000 00 09 · "
                   "Telegram: @demo_recruiting · https://t.me/demo_recruiting/")
         self.assertEqual(C.personal(header, brand), ())
+        self.assertEqual(C.personal("Max: demorecruiting, Skype: hello@example.com", ("demorecruiting", "hello@example.com")), ())
         near = "Telegram: @demo_recruiting2 · candidate@example.org · +7 000 000 00 08"
         self.assertEqual(len(C.personal(near, brand)), 3)
 

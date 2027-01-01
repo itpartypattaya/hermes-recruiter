@@ -409,6 +409,48 @@ class WhatTheProgramWrites(Base):
             for word in others:
                 self.assertFalse(contract.names_in(f"Опыт: {word} и продажи", name), (name, word))
 
+    def test_a_double_name_and_a_capital_inside_a_name(self):
+        """Review of 01.01.2027: a surname was sought as «Примеров-образцов», so a blind version went out with it."""
+        for name, forms, others in (
+                ("Примеров-Образцов", ("Примеров-Образцов", "Примерова-Образцова", "Примеровым-Образцовым", "ПРИМЕРОВ-ОБРАЗЦОВ",
+                                       "Примеров-образцов", "Примеров\u2011Образцов", "Примеров–Образцов", "Примеров - Образцов",
+                                       "Примеров-\nОбразцов", "Примерову Образцову"),
+                 ("примеров-образцов", "примеров образцов", "Примерный-Образцовый")),
+                ("Примеров Образцов", ("Примерова-Образцова", "Примерову Образцову"), ("примеров и образцов",)),
+                ("МакПример", ("МакПример", "МакПримера", "МАКПРИМЕР", "Макпример"), ("макпример", "МакПримерная")),
+                ("McPrimer", ("McPrimer", "MCPRIMER", "McPrimer's"), ("mcprimer", "McPrimerLand")),
+                ("О'Пример", ("О'Пример", "О’Примера"), ("о примере", "О примере")),
+                ("Анна-Мария", ("Анна-Мария", "Анны-Марии", "Анна-мария"), ("Анна и Мария",)),
+                ("ван дер Пример", ("ван дер Примера", "Ван дер Пример"), ("дер",)),
+                ("Анна Мария", ("анна мария", "Анны Марии"), ("Анна и Мария",)), ("А. И. Ли", ("А. И. Ли",), ("А также Ли",)),
+                ("Ли-На", ("Ли-На", "Ли На"), ("есть ли на складе", "Ли на складе"))):
+            for form in forms:
+                self.assertTrue(contract.names_in(f"Отмечает: {form} и коллеги", name), (name, form))
+            for other in others:
+                self.assertFalse(contract.names_in(f"Отмечает: {other} и коллеги", name), (name, other))
+        self.assertFalse(contract.names_in("А также И в Я", "А."))       # an initial names nobody by itself
+
+    def test_a_blind_version_with_a_double_surname_or_a_half_of_it_is_refused(self):
+        r = self.hh.resumes[RID]
+        for surname, said in (("Примеров-Образцов", "Примерова-Образцова"), ("Примеров-Образцов", "Образцова"),
+                              ("Примерова (Образцова)", "Образцовой"), ("МакПример", "МакПримера")):
+            r["last_name"] = surname
+            task = self.prepare(level="L2")
+            with self.subTest(surname=surname, said=said):
+                reasons = self.refused(task, hh_answer(task["task_id"], profile=f"Клиенты ценят {said} за честность."))
+                self.assertTrue(any("name must be hidden" in x for x in reasons), reasons)
+                self.assertNotIn(said, " ".join(reasons))
+                # the same letters as an ordinary word are not the surname
+                self.submit(task, hh_answer(task["task_id"], profile="Клиенты ценят университет примеров и образцов."))
+
+    def test_what_the_human_hides_a_double_surname_and_a_company_with_a_hyphen(self):
+        hidden = contract._hidden
+        for said in ("Отзыв Примеровой-Образцовой", "Отзыв Образцовой", "Отзыв Анны"):
+            self.assertTrue(hidden(said, "Анна Примерова-Образцова"), said)
+        self.assertTrue(hidden("Работа с Примеровым-Образцовым", "Примеров-Образцов"))
+        self.assertTrue(hidden("Менеджер Фикто-Банка", "Фикто-Банк"))
+        self.assertFalse(hidden("Банк как клиент", "Фикто-Банк"))        # «Банк» alone is not that company
+
     def test_a_name_on_a_soft_sign_and_a_name_of_two_letters(self):
         self.assertTrue(contract.names_in("Награждён Осью", "Ось"))
         self.assertTrue(contract.names_in("Письмо Ие, резюме Ии", "Ия"))

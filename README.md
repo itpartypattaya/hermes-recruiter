@@ -227,8 +227,9 @@ The model gets what a recruiter selects by; the person's own data you look at on
   portfolio or links. The program passes on a list of allowed fields, so a field hh adds later stays out.
 - **Free text.** Phones, e-mails, messenger names with a handle and links the candidate typed into the text are replaced
   with «[контакт удалён]», in the list of responses too. This is pattern matching, and it misses some: a number written
-  in words or without a city code, «name (собака) mail», a bare nickname, a site without `www` or `https`, an address
-  without the word «Адрес». **A name in free text cannot be removed reliably** — the candidate's («ИП Иванов»), or a
+  in words or without a city code, «name (собака) mail», a nickname without a messenger's name, or after it without a
+  colon where it may be a product or a word of the trade («Telegram IvanPetrov» reads like «Telegram Premium»), a site
+  without `www` or `https`, an address without the word «Адрес». **A name in free text cannot be removed reliably** — the candidate's («ИП Иванов»), or a
   recommender's — and neither can an age the candidate wrote themselves.
 - **The list of responses** (`hh_responses`, `hh_response`) give the name and the age: you recognise the candidate
   by the name, and the age is for sorting. The drafts of messages and stage changes name the person too, so you see whom
