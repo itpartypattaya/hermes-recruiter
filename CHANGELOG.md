@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.9 — 2027-01-01
+
+- The plugin installs on the next Hermes: its development branch pins pypdf 7.2.0 since 28.12.2026, and the plugin allowed
+  only versions below 7, so Hermes could not put the two together and the plugin did not load. Hermes 1.1.2 with pypdf
+  6.21.4 is served as before. 0.1.8 and earlier have the old limit.
+
 ## 0.1.8 — 2027-01-01
 
 Findings of a review of 0.1.5–0.1.7; the first two were there before those releases.
