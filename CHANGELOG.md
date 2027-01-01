@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.8 — 2027-01-01
 
 Findings of a review of 0.1.5–0.1.7; the first two were there before those releases.
 
