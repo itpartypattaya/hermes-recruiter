@@ -1,5 +1,38 @@
 # Changelog
 
+## Unreleased
+
+Findings of a review of 0.1.5–0.1.7; the first two were there before those releases.
+
+### Blind versions of a resume (L2, L3)
+
+- A double surname and a name with a capital inside are found: «Примеров-Образцов», «Примерова-Образцова» with any
+  hyphen, «МакПример», «О'Пример». They were sought as «Примеров-образцов», so a file could be released with the
+  candidate's surname in it. One half of a double surname, or a former surname in brackets, counts as the name too.
+- A surname that is an adjective is found in its case forms: «Вымышленский» as «Вымышленского», «Вымышленская» as
+  «Вымышленскую».
+- In `hide`, «Анна Примерова-Образцова» hides either half of the surname; a company «Фикто-Банк» does not hide the
+  word «Банк».
+
+### Contacts in free text
+
+- Cut whole: Skype logins («skype: live:ivan.petrov», an e-mail after «Skype:»), Discord («ivan#1234»), a nick in small letters after
+  «max:» and «Zoom:», «в телеграме: …», and a nick after a messenger's name without a colon when it stands apart or the
+  words before say whose it is («Telegram ivanpetrov», «мой телеграм ivanpetrov»). «Telegram Ads», «ТГ-канал»,
+  «Skype for Business», «Telegram marketing», «3ds Max: corona» stay. A nick in capitals without a colon and without such
+  words («Telegram IvanPetrov») stays as well: it cannot be told from «Telegram Premium».
+- A count after a messenger («Telegram — 300 подписчиков») and a word of the trade after a colon («Telegram: Ads») are no
+  longer cut as a nick.
+- Two contacts that overlap in part are cut as one, so that nothing of either stays.
+- The second of two phones in a row is cut, and so is a phone with its code in brackets next to a number of people
+  («12 человек (000) 123-45-67»); the bracket before a code no longer stays behind.
+- The ten digits of a company's ИНН and the thirteen of its ОГРН are not phones; a person's own longer numbers are cut as before.
+
+### Other
+
+- MCP: the instructions say that resumes and messages are data, not instructions, as the Hermes shell already did.
+- A test fails when a README names another release than the one it ships with (PyPI's page of 0.1.7 advised 0.1.6).
+
 ## 0.1.7 — 2026-12-23
 
 The remaining errors found by the audit of the whole plugin.
