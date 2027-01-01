@@ -202,16 +202,19 @@ def names_in(text: str, name: str) -> bool:
 
     def capital(part: str) -> str:                      # «дер» of «ван дер Пример» is written small
         return "" if len(parts) > 1 and part[0].islower() else f"(?={re.escape(part[0].upper())})"
-    form = capital(parts[0]) + (_name_form(parts[0]) if len(parts[0]) > 1 or len(parts) > 1
-                                else re.escape(parts[0].upper()) + r"\.")                # an initial, not the word «А»
+    if len(parts) == 1 and len(parts[0]) == 1:                      # «А.» is an initial, «Ю» a surname
+        form = parts[0].upper() + (r"\." if "." in name else NO_ENDING)
+    else:
+        form = capital(parts[0]) + _name_form(parts[0])
     for part in parts[1:]:                              # «Анна-мария» is the name, «Ли на» is not «Ли На»
         form += rf"(?:{NAME_HYPHEN}|\s{{1,3}}{capital(part)})" + _name_form(part)
     return re.search(r"(?<![0-9A-Za-zА-Яа-я])" + form, text.replace("ё", "е").replace("Ё", "Е")) is not None
 
 
 def name_parts(name: str) -> list[str]:
-    """«Примеров-Образцов» → «Примеров», «Образцов»: one half of a double surname tells who the person is as well."""
-    return [part for part in NAME_PART.findall(name) if len(part) >= 3]
+    """«Примеров-Образцов» → «Примеров», «Образцов»: one half of a double surname tells who the person is as well;
+    «ранее», «фон», «оглы», written small beside them, do not."""
+    return [part for part in NAME_PART.findall(name) if len(part) >= 3 and (part[0].isupper() or name.islower())]
 
 
 def _name_form(word: str) -> str:
@@ -228,9 +231,15 @@ def _name_form(word: str) -> str:
     if len(stem) == 1 and ending is FULL_ENDING:                    # in capitals «Ия» only as it is: «ИИ» is another word
         return f"(?:{stem.upper()}{ending}|{word.upper()}{NO_ENDING})"
     stems = [stem] + ([FLEETING[stem.lower()]] if stem.lower() in FLEETING else [])
-    return f"(?i:(?:{'|'.join(map(re.escape, stems))}){ending})"
+    forms = f"(?:{'|'.join(map(re.escape, stems))}){ending}"
+    if len(word) > 4 and (declined := ADJECTIVE.get(word[-2:].lower())):          # «Вымышленский» — «Вымышленского»
+        forms += f"|{re.escape(word[:-2])}(?:{declined}){NO_ENDING}"
+    return f"(?i:{forms})"
 
 
+# the endings of a surname that is an adjective; not the other gender: «Польский язык» is not Ms «Польская»
+_HIS, _HER = "ого|его|ому|ему|ым|им|ом|ем|ые|ие|ых|их|ыми|ими", "ой|ей|ою|ею|ую|юю|ые|ие|ых|их|ыми|ими"
+ADJECTIVE = {"ий": _HIS, "ый": _HIS, "ой": _HIS, "ая": _HER, "яя": _HER}
 NAME_PART = re.compile(r"[^\W_]+")
 NAME_HYPHEN = r"\s{0,3}[\-\u2010-\u2015\u2212'\u2019\u02bc`]\s{0,3}"        # «О'Пример» too
 ENDING = r"[A-Za-zА-Яа-я]{0,3}(?![0-9A-Za-zА-Яа-я])"     # a case ending, not another word: «Вектора», not «Векторизация»

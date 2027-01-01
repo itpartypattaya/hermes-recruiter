@@ -176,6 +176,10 @@ class Find(unittest.TestCase):
                 ("skype: live:ivan.petrov", cut), ("Skype: live:.cid.1a2b3c4d5e6f7a8b", cut), ("Skype live:ivan.petrov", cut),
                 ("Skype live:.cid.1a2b3c", cut), ("Skype: ivan.petrov@example.com", cut), ("Skype: live:ivan.petrov@example.com", cut),
                 ("Контакты — Telegram: 123456", f"Контакты — {cut}"),               # a number is a Telegram id too
+                # a link after the messenger's name goes whole, not its first word
+                ("Мой Telegram https://t.me/ivan_petrov", f"Мой {cut}"), ("Связь: WhatsApp wa.me/70000000055", f"Связь: {cut}"),
+                ("Мой Zoom: https://zoom.us/my/ivan.petrov", f"Мой {cut}"), ("Discord: ivan#1234 8 000 000 00 55", cut),
+                ("мой телеграм petrov.sales", f"мой {cut}"), ("Max: petrov_marketing", cut),
                 ("discord: ivan#1234", cut), ("Дискорд: ivan#1234", cut), ("Discord ivan#1234", cut),
                 ("max: ivanpetrov", cut), ("Telegram/Max: ivanpetrov", f"Telegram/{cut}"), ("Zoom: ivan.petrov", cut),
                 ("Telegram ivanpetrov", cut), ("Skype ivan.petrov", cut), ("мой телеграм ivanpetrov", f"мой {cut}"),
@@ -198,7 +202,10 @@ class Find(unittest.TestCase):
                      "Telegram performance-маркетинг", "Python, Telegram aiogram", "telegram whatsapp viber",
                      "Managed clients in WhatsApp daily.", "Мой Telegram Premium аккаунт", "Связь с клиентами в Telegram Business",
                      "Discord-сервер на 5 000 участников", "Telegram — 300 подписчиков", "Discord: 1500 участников",
-                     "Discord: community moderation and onboarding", "Telegram: Ads и боты", "Skills: Telegram commerce, Excel", "Вёл Discord, Slack", "Discord community managers",
+                     "Discord: community moderation and onboarding", "Telegram: Ads и боты",
+                     "Навыки: Python, aiogram, Telegram webhook, Redis", "Telegram proxy", "WhatsApp catalog", "Skype teacher",
+                     "Трафик: Telegram organic", "Grew my Telegram audience to 10k", "Clients reach me on WhatsApp daily",
+                     "Discord: gaming", "Discord: roles, bots, webhooks", "Веду мой Telegram podcast", "Skills: Telegram commerce, Excel", "Вёл Discord, Slack", "Discord community managers",
                      "min/max: float32", "3ds Max: corona, vray", "Max: 500", "iPhone 15 Pro Max: продажи",
                      "Zoom: вебинары и встречи", "Zoom: webinars, calls", "Zoom calls, Telegram chats", "go live: january"):
             with self.subTest(text=text):
@@ -217,6 +224,15 @@ class Find(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(C.redact(text)[0], left)
 
+    def test_dates_in_a_row_are_not_a_phone(self):
+        for text in ("Курс 01.02.2020-15.03.2021 1200 часов", "Обучение: 01.09.2015-30.06.2019 01.09.2019-30.06.2021",
+                     "Период 01.02.2020-15.03.2021 (2021) диплом"):
+            self.assertEqual(C.redact(text)[0], text)
+
+    def test_a_link_to_a_company_that_runs_into_a_phone_is_personal(self):
+        text = "Сайт https://example.com/+7 (000) 000-00-55"
+        self.assertEqual(C.redact_personal(text)[0], f"Сайт {C.MARKER}")
+
     def test_the_tax_number_of_a_company_is_not_a_phone_a_persons_own_stays_cut(self):
         for text in ("ООО Пример, ИНН 4000000001", "ИНН/КПП: 4000000001", "ОГРН 1000000000001"):
             self.assertEqual(C.redact(text)[0], text)
@@ -228,7 +244,8 @@ class Find(unittest.TestCase):
         """A candidate types what they like; the time must grow with the length, not with its square. The limit is ~50
         times what these take on a laptop: a search that looks at the whole run for each number took 20 seconds."""
         for text in ("8 000 000 00 55 " * 30_000, "1 " * 20_000, "1-" * 20_000 + "x", "(1)" * 15_000, "skype: live:" * 4_000, "telegram" + " " * 50_000 + "!",
-                     "telegram a" + "." * 40_000, "max: a-" * 7_000, "мой telegram " * 4_000, "a." * 20_000 + "@", "zoom -" * 8_000):
+                     "telegram a" + "." * 40_000, "max: a-" * 7_000, "мой telegram " * 4_000, "a." * 20_000 + "@", "zoom -" * 8_000,
+                     "Тел. 8" + " " * 40_000 + "000 000 00 55", ("1" + " " * 2_000) * 100, "1" + " -" * 30_000 + " 1"):
             started = time.perf_counter()
             C.find(text)
             self.assertLess(time.perf_counter() - started, 10, text[:20])

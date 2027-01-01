@@ -428,6 +428,15 @@ class WhatTheProgramWrites(Base):
                 self.assertTrue(contract.names_in(f"Отмечает: {form} и коллеги", name), (name, form))
             for other in others:
                 self.assertFalse(contract.names_in(f"Отмечает: {other} и коллеги", name), (name, other))
+        for name, forms, others in (
+                ("Вымышленский", ("Вымышленского", "Вымышленскому", "Вымышленским", "Вымышленском"), ("Вымышленная",)),
+                ("Вымышленская", ("Вымышленской", "Вымышленскую", "ВЫМЫШЛЕНСКУЮ"), ("Вымышленный",)),
+                ("Примерная", ("Примерной", "Примерную"), ("Примерный", "примерной")),
+                ("Дмитрий", ("Дмитрия", "Дмитрием"), ("Дмитровка",)), ("Ю", ("Ю",), ("Юг", "ю"))):
+            for form in forms:
+                self.assertTrue(contract.names_in(f"Отзыв: {form} и коллеги", name), (name, form))
+            for other in others:
+                self.assertFalse(contract.names_in(f"Отзыв: {other} и коллеги", name), (name, other))
         self.assertFalse(contract.names_in("А также И в Я", "А."))       # an initial names nobody by itself
 
     def test_a_blind_version_with_a_double_surname_or_a_half_of_it_is_refused(self):
@@ -442,6 +451,11 @@ class WhatTheProgramWrites(Base):
                 self.assertNotIn(said, " ".join(reasons))
                 # the same letters as an ordinary word are not the surname
                 self.submit(task, hh_answer(task["task_id"], profile="Клиенты ценят университет примеров и образцов."))
+
+    def test_a_small_word_inside_a_name_is_not_a_half_of_it(self):
+        self.assertEqual(contract.name_parts("Примерова (ранее Образцова)"), ["Примерова", "Образцова"])
+        self.assertEqual(contract.name_parts("фон Примерберг"), ["Примерберг"])
+        self.assertEqual(contract.name_parts("примеров-образцов"), ["примеров", "образцов"])        # typed without capitals
 
     def test_what_the_human_hides_a_double_surname_and_a_company_with_a_hyphen(self):
         hidden = contract._hidden

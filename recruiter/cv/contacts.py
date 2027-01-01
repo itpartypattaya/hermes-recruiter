@@ -32,7 +32,8 @@ SPACES = " \t    "                    # a phone may be spaced with narrow
 DASHES = r"\-\u2013\u2014\u2212"        # ASCII hyphen, en-dash, em-dash, minus
 PHONE = re.compile(r"(?<!\w)(?:\+?\d[\d" + SPACES + r"()." + DASHES + r"]{7,}\d)(?!\w)")       # within one line
 NUMBER_START = re.compile(r"(?<!\w)\+?\d")
-FORTY_DIGITS = re.compile(r"(?:\D*\d){1,40}")
+NUMBER_APART = re.compile(r"(?<=[" + SPACES + r"(])\+?\d")            # not the month inside «15.03.2021»
+FORTY_DIGITS = re.compile(r"(?:\D{0,100}\d){1,40}")
 HANDLE = re.compile(r"(?<![\w@])@[A-Za-zА-Яа-яЁё0-9_][A-Za-zА-Яа-яЁё0-9_.-]{2,31}(?![\w@])")
 # a messenger with a separator («Telegram: ivan», «Skype — ivan.petrov»), or with a handle-like word after it
 # («Telegram test_user», «WhatsApp ivan2024», «Discord ivan#1234»); «Telegram Ads» is a product, not a contact.
@@ -61,8 +62,8 @@ MESSENGER = re.compile(r"(?im)(?<!\w)" + MESSENGER_NAMES
 # commas or on a line — and is no word of the trade. Otherwise it stays: the experience is not lost.
 PLAIN = re.compile(r"(?i)(?<!\w)(?:(?P<weak>max|zoom)|" + MESSENGER_NAMES + r")(?P<sep>[ \t]*[:\u2013\u2014-][ \t]*|[ \t]+)"
                    r"(?P<nick>[a-z][a-z0-9_.-]{4,31})(?![\w@])")
-CUE = re.compile(r"(?i)(?<!\w)(?:мой|мо[её]м|мне|меня|my|me|ник|логин|nick|nickname|username|login|контакты?|contacts?|связь|"
-                 r"связаться|пиши|пишите|писать|написать)(?:[ \t]+(?:со[ \t]+мной|можно|лучше|в|на|через|via|on|in|is)){0,4}"
+CUE = re.compile(r"(?i)(?<!\w)(?:мой|мо[её]м|мне|меня|my|ник|логин|nick|nickname|username|login|контакты?|contacts?|связь|"
+                 r"связаться|пиши|пишите|писать|написать)(?:[ \t]+(?:со[ \t]+мной|можно|лучше|в|на|через|via|is)){0,4}"
                  r"[ \t]*[:\u2013\u2014-]?[ \t]*$")
 _LABEL_WORD = r"(?:" + MESSENGER_NAMES + r"|max|zoom|e-?mail|mail|почта|тел(?:ефон)?|phone|моб)"
 APART_BEFORE = re.compile(r"(?i)(?:^|[,;:|•·(.!?])[ \t]*(?:[*\u2013\u2014-][ \t]*)?$|"
@@ -71,6 +72,11 @@ APART_AFTER = re.compile(r"(?i)[ \t]*(?:$|[\r\n,;|•·)]|[.!?](?:\s|$)|[/+&]?[ 
 TRADE = frozenset("""
     ads bot bots api app apps chat web commerce ecommerce e-commerce retail delivery loyalty security strategy strategies
     creative creatives feedback survey surveys stickers script scripts tools plugin plugins moderation research orders
+    webhook webhooks proxy promo catalog catalogs sender senders teacher tutor marketer marketers seller sellers profile
+    profiles organic podcast podcasts audience followers subscribers daily weekly mostly actively gaming gamedev roles
+    assistant consultant recruiter recruiters agent agents quiz games donations giveaway giveaways search payment notifier
+    notifications alerts reports dashboard database module modules library framework interface product products project
+    projects company companies agency startup brand brands public private local global mobile remote system systems
     channel channels group groups chats chatbot chatbots premium business desktop mobile webapp webapps miniapp miniapps
     sales support stories stars community communities messenger messengers telegram whatsapp viber skype discord slack
     setka instagram facebook youtube tiktok vkontakte linkedin google yandex trello notion figma photoshop outlook excel
@@ -89,15 +95,17 @@ def _is_nick(text: str, m: re.Match) -> bool:
     """Is the plain word of a `PLAIN` match the person's nick rather than a product or a word of the trade?"""
     nick = m["nick"].rstrip(".-")
     parts = re.split(r"[.-]", nick.lower())
-    if len(nick) < 5 or parts[0] in TRADE or parts[-1] in TRADE | {"js", "net"} or TRADE_ENDING.search(nick.lower()):
+    if len(nick) < 5 or parts[0] in TRADE or parts[-1] in {"js", "net"} or nick.isalpha() and TRADE_ENDING.search(nick.lower()):
         return False
+    end = m.start("nick") + len(nick)
     before = re.split(r"[\r\n]", text[max(0, m.start() - 60):m.start()])[-1]
-    if CUE.search(before):
-        return True
+    apart_after = APART_AFTER.match(text, end)
+    if CUE.search(before):                                          # «my Telegram audience grew» is a phrase
+        return bool(apart_after or not re.compile(r"[ \t]+[A-Za-z]").match(text, end))
     if m["weak"] and not m["sep"].strip():                          # «max speed», «Zoom calls»
         return False
     by_form = nick.islower() or re.search(r"\w[._\d]\w", nick)        # «Telegram Premium» may be a product: it stays
-    return bool(by_form and APART_BEFORE.search(before) and APART_AFTER.match(text, m.start("nick") + len(nick)))
+    return bool(by_form and APART_BEFORE.search(before) and apart_after)
 
 
 ADDRESS = re.compile(r"(?im)^[ \t]*(?:(?:почтовый[ \t]+)?адрес(?:[ \t]+\w+){0,2}|место[ \t]+(?:проживания|жительства)|"
@@ -166,9 +174,9 @@ def _phone_end(text: str, start: int, end: int) -> int:
     years = YEARS.search(text, start, end + 12)
     if years and years.start() < end and 10 <= len(re.sub(r"\D", "", text[start:years.start()])) <= 15:
         return start + len(text[start:years.start()].rstrip(SPACES + "()." + "-\u2013\u2014\u2212"))    # «8 … 55 2018 – 05.2024»
-    for m in re.finditer("[" + SPACES + "]+[" + DASHES + "]+[" + SPACES + "]+", text[start:end]):
+    for m in re.finditer("(?<=[" + SPACES + "])[" + DASHES + "]+(?=[" + SPACES + "])", text[start:end]):
         if 10 <= len(re.sub(r"\D", "", text[start:start + m.start()])) <= 15:
-            end = start + m.start()
+            end = start + len(text[start:start + m.start()].rstrip(SPACES))
             break
     if len(re.sub(r"\D", "", text[start:end])) <= 15:
         return end
@@ -194,9 +202,10 @@ def _candidates(text: str):
             end = _phone_end(text, start, FORTY_DIGITS.match(text, start, m.end()).end())     # a run may be a whole page
             if start and CITY_CODE.match(text, start - 1):
                 start -= 1
-            if _looks_like_phone(text, start, end):
+            found = _looks_like_phone(text, start, end)
+            if found:
                 yield Contact("phone", start, end, text[start:end])
-            next_number = NUMBER_START.search(text, end, m.end())
+            next_number = (NUMBER_START if found else NUMBER_APART).search(text, end, m.end())
     for m in HANDLE.finditer(text):
         end = m.end()
         while end > m.start() and text[end - 1] in ".-_":
@@ -221,13 +230,17 @@ def _candidates(text: str):
 
 
 def find(text: str) -> tuple[Contact, ...]:
-    """Every contact, without overlaps (the widest labelled span wins)."""
+    """Every contact, without overlaps: the widest span wins, and two that overlap in part («Telegram https» of
+    «Telegram https://t.me/…» and the link) are one, so that nothing of either stays."""
     result: list[Contact] = []
     for c in sorted(_candidates(text), key=lambda c: (c.start, -(c.end - c.start), c.kind)):
         if not result or result[-1].end <= c.start:             # in order of their starts only the last one may overlap
             result.append(c)
         elif c.start <= result[-1].start and c.end >= result[-1].end:
             result[-1] = c
+        elif c.end > result[-1].end:
+            last = result[-1]
+            result[-1] = Contact(last.kind if last.kind in PERSONAL else c.kind, last.start, c.end, text[last.start:c.end])
     return tuple(result)
 
 
